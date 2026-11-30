@@ -1,0 +1,33 @@
+# TECH_STACK.md
+
+Resolved, locked versions (npm, installed 2026-12-01). Node v22.16.0 for
+development tooling. Versions verified against peer dependencies at install
+time; peer-check reported no conflicts (`npm ls` clean).
+
+| Package | Version | Notes |
+|---|---|---|
+| react / react-dom | 19.3.1 | R3F v9 requires React 19 (SDD 12.2 pairing rule) |
+| three | 0.187.0 | Procedural geometry only; no external GLB assets |
+| @react-three/fiber | 9.8.2 | Pairs with React 19 |
+| @react-three/drei | 10.7.9 | Peers: react ^19, fiber ^9, three >=0.159 |
+| vite | 8.4.0 | Node engines ^20.19 \|\| >=22.12 — satisfied |
+| @cloudflare/vite-plugin | 1.70.2 | Peers vite ^6 \|\| ^7 \|\| ^8, wrangler ^4.168 |
+| wrangler | 4.169.1 (root) / 4.168.0 (nested) | Cloudflare CLI + types |
+| tailwindcss + @tailwindcss/vite | 4.3.5 | Tailwind v4 Vite integration (SDD 12.2) |
+| zustand | 5.1.0 | Low-frequency global state only |
+| typescript | 5.9.3 | v7.0.2 exists but 5.9.x chosen for ecosystem stability (SDD 12.2.8) |
+| vitest | 5.1.2 | Peers vite ^6.4 \|\| ^7 \|\| ^8 — satisfied |
+| @vitejs/plugin-react | 6.3.0 | |
+| @mediapipe/tasks-vision | 1.2.3 | Member 3 pins WASM/model assets to this version |
+| lucide-react | 1.84.0 | |
+
+Compatibility decisions:
+
+- React 19 + R3F 9 + Drei 10 confirmed as a matching set by `npm ls` (no
+  UNMET/invalid peers).
+- Vite 8 is supported by both the Cloudflare plugin (peer range includes ^8)
+  and Vitest 5 (peer range includes ^8).
+- TypeScript deliberately stays on the 5.9.x line per SDD 12.2.8: prefer the
+  stable release with complete ecosystem support, not the newest major.
+- Cloudflare plugin must load AFTER the React plugin in `vite.config.ts`
+  (SDD 12.3) — plugin order there is `react(), tailwindcss(), cloudflare()`.

@@ -1,0 +1,6 @@
+# Copy to .dev.vars for local Worker development. NEVER commit the real .dev.vars.
+# Exact base URL, model ID, and auth format must be confirmed from the hackathon
+# dashboard before use (SDD Section 9.2 / Open verification item 1).
+LLM_API_KEY=your-hackathon-api-key
+LLM_BASE_URL=https://confirmed-ilmu-endpoint.example
+LLM_MODEL=confirmed-exact-model-id
