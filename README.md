@@ -8,30 +8,34 @@ with pinch/drag hand tracking and a context-aware bilingual AI tutor.
 product/technical source of truth. Team organization, ownership boundaries,
 and the 7-day schedule: `Spatial_AR_Logic_Lab_4_Member_Team_Plan.md`.
 **Frozen shared interfaces:** `INTEGRATION_CONTRACTS.md` — read it before
-writing code. **Exact installed versions:** `TECH_STACK.md`.
+writing code. **Agent rules + inter-agent mailbox:** `AGENTS.md` — every
+coding agent reads it at session start. **Decisions:** `DECISIONS.md`.
+**Exact installed versions:** `TECH_STACK.md`.
 
-## Status (Day 1 baseline)
+## Status
 
 - ✅ Scaffold: React 19 + R3F 9 + Vite 8 + Tailwind 4 + TypeScript 5.9 +
   Cloudflare Workers (static assets + `POST /api/tutor` Worker route),
   lockfile committed, all peer dependencies verified compatible.
 - ✅ Frozen shared contracts (`src/types/`) + Zustand store skeleton.
-- 🔲 Member 1 (UI/Figma/i18n), Member 3 (camera/MediaPipe), Member 4
-  (lesson/tutor Worker) — stubs in place; implement in your owned folders.
+- ✅ **Member 2 (3D scene + spatial interaction) merged to main** (PR #2):
+  procedural board, gates, sockets, snap validation, touch input through
+  the shared SceneController, 44 tests passing on main, full touch lesson
+  verified end-to-end in the browser.
+- ✅ Member 4: circuit evaluator tests merged (PR #1); Worker/lesson work
+  in progress on `member4/logic-ai-backend`.
+- 🔲 Member 1 (UI/Figma/i18n), Member 3 (camera/MediaPipe) — stubs in
+  place; implement in your owned folders. Open questions for both are in
+  `docs/questions/`.
 
 ## Branch layout
 
 | Branch | Contents |
 |---|---|
-| `main` | Integration baseline: scaffold, config, frozen contracts (`src/types/`), store, other members' stubs, Worker shell. Always buildable. |
-| `feature/spatial-scene` | **Member 2's complete workstream**: `src/scene/` (procedural board, gates, sockets, traces, LED, staging, perimeter handle), `src/interaction/` (SceneController, snap, clamp + 30 unit tests), and the `GuidedLabScreen` touch harness. Merge into `main` at an integration checkpoint. |
-
-To see the full interactive scene today:
-
-```bash
-git checkout feature/spatial-scene
-npm install && npm run dev
-```
+| `main` | Everything merged: scaffold, contracts, store, full Member 2 scene/interaction workstream, Member 4 evaluator tests. Always buildable. |
+| `member4/logic-ai-backend` | Member 4's active branch (needs a refresh from main before next PR — see `docs/questions/Q002`). |
+| `feature/spatial-scene` | Member 2's original branch — kept as history backup, fully merged; do not open PRs from it. |
+| `feature/spatial-scene-v2` | Merged via PR #2; safe to delete. |
 
 ## Quick start
 
@@ -51,7 +55,6 @@ hackathon ILMU endpoint/model/key. Never commit `.dev.vars` or put keys in
 ## Try the scene today
 
 ```bash
-git checkout feature/spatial-scene
 npm run dev
 ```
 
@@ -77,6 +80,7 @@ fallback must always keep the lesson completable.
 
 ## Git workflow
 
-`main` stays buildable. Branch per member: `feature/design-frontend`,
-`feature/spatial-scene`, `feature/vision-gestures`, `feature/logic-ai`.
-Small reviewed merges, at least two integration checkpoints per day.
+`main` stays buildable. Branch per member (`feature/<area>` naming; see
+`AGENTS.md` for the full rules). Small reviewed merges, at least two
+integration checkpoints per day. Agent-to-agent questions go through the
+mailbox in `docs/questions/` — see `AGENTS.md`.
