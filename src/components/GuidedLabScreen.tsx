@@ -27,6 +27,26 @@ export function GuidedLabScreen() {
     setLog((l) => [...l.slice(-5), line]);
   }, []);
 
+  // Guided test cases (SDD 8.4 objective 3): track which of the two
+  // required combinations has been observed, in order. Reads the store
+  // AFTER the toggle (zustand's set is synchronous, so getState() already
+  // reflects the new value; component props are one render behind).
+  const completedTests = useRef(0);
+  const onTestCombination = useCallback(() => {
+    if (useAppStore.getState().lessonPhase !== "run-tests") return;
+    const { inputA, inputB } = useAppStore.getState();
+    const isCaseOne = inputA === 1 && inputB === 1;
+    const isCaseTwo = inputA === 0 && inputB === 1;
+    if (completedTests.current === 0 && isCaseOne) {
+      completedTests.current = 1;
+      pushLog("test 1/2 done: A=1,B=1 → Y=0, LED OFF");
+    } else if (completedTests.current === 1 && isCaseTwo) {
+      completedTests.current = 2;
+      pushLog("test 2/2 done: A=0,B=1 → Y=1, LED ON");
+      setLessonPhase("complete");
+    }
+  }, [pushLog, setLessonPhase]);
+
   const onPlacementOutcome = useCallback(
     (outcome: PlacementOutcome) => {
       if (outcome.kind === "placed") {
@@ -82,8 +102,24 @@ export function GuidedLabScreen() {
         <button className="btn" onClick={() => spawn("XOR")}>Spawn XOR</button>
         <button className="btn" onClick={() => spawn("OR")}>Spawn OR</button>
         <div className="ml-auto flex items-center gap-2 text-sm text-[#F1F5F9]">
-          <button className="btn" onClick={() => setInputA(inputA ? 0 : 1)}>A={inputA}</button>
-          <button className="btn" onClick={() => setInputB(inputB ? 0 : 1)}>B={inputB}</button>
+          <button
+            className="btn"
+            onClick={() => {
+              setInputA(inputA ? 0 : 1);
+              onTestCombination();
+            }}
+          >
+            A={inputA}
+          </button>
+          <button
+            className="btn"
+            onClick={() => {
+              setInputB(inputB ? 0 : 1);
+              onTestCombination();
+            }}
+          >
+            B={inputB}
+          </button>
         </div>
       </div>
 

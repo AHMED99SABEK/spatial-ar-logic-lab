@@ -25,8 +25,13 @@ import { findSnapCandidate, type SocketAnchor, type SnapCandidate } from "./snap
 import { clampComponentPosition, clampWorkspaceTransform, type WorkspaceTransform } from "./clamp";
 import type { GateType, SocketOccupancy } from "../types/circuit";
 
-/** Seconds without a frame before an active drag is cancelled (grace window). */
-export const TRACKING_LOSS_GRACE_MS = 350;
+/**
+ * Seconds without a frame before an active drag is cancelled (grace window).
+ * Generous on purpose: a touch user may press, hesitate, then drag; and
+ * pointermove dispatch cadence varies by browser/device. Hand tracking
+ * (15–20 FPS) can also have 60ms+ gaps; 350ms cancelled healthy drags.
+ */
+export const TRACKING_LOSS_GRACE_MS = 1200;
 
 export interface ComponentEntity {
   id: string;
@@ -65,6 +70,11 @@ export interface SceneState {
     grabbedPalmYaw: number | null;
     lastFrameTime: number;
     moved: boolean;
+    /** Frozen drag-plane anchor: the component's position at grab time
+     *  (SDD 7.1 "camera-facing drag plane at the object's initial depth").
+     *  Recomputing it from the moving position each frame makes the plane
+     *  jitter and drags diverge from the pointer. */
+    grabPlaneY: number;
   } | null;
   hoverTarget: InteractionTarget | null;
   snapPreview: SnapCandidate | null;
@@ -73,7 +83,21 @@ export interface SceneState {
 export type SceneEvent =
   | { type: "transform"; command: TransformCommand }
   | { type: "placement"; outcome: PlacementOutcome }
-  | { type: "tracking-lost-cancel" };
+  | { type: "tracking-lost-cancel" }
+  | {
+      /** Live snap preview during a component drag: the socket the gate
+       *  would land in, and whether it would be accepted. null on clear. */
+      type: "snap-preview";
+      targetId: string;
+      preview: { socketId: string; compatible: boolean } | null;
+    }
+  | {
+      /** Transient visual pulse after a rejected drop (SDD 6.5 red feedback).
+       *  The renderer clears it; the controller carries no timers. */
+      type: "invalid-flash";
+      targetId: string;
+      reason: string;
+    };
 
 export class SceneController {
   private state: SceneState;
@@ -177,6 +201,7 @@ export class SceneController {
     if (!drag) return;
     this.emit({ type: "tracking-lost-cancel" });
     if (drag.target.kind === "component") {
+      this.emit({ type: "snap-preview", targetId: drag.target.id, preview: null });
       const component = this.findComponent(drag.target.id);
       if (component && !component.locked) {
         this.emit({
@@ -224,6 +249,10 @@ export class SceneController {
         grabbedPalmYaw: palmYaw,
         lastFrameTime: frame.timestamp,
         moved: false,
+        grabPlaneY:
+          hit.target.kind === "component"
+            ? (this.findComponent(hit.target.id)?.position[1] ?? 0)
+            : 0,
       },
     };
     this.emit({
@@ -240,7 +269,7 @@ export class SceneController {
       return;
     }
 
-    const planeY = component.position[1];
+    const planeY = drag.grabPlaneY;
     const world = this.deps.pointerToWorld(frame.normalizedPointer, planeY);
     const clamped = clampComponentPosition(world, planeY);
 
@@ -256,17 +285,23 @@ export class SceneController {
     drag.lastFrameTime = frame.timestamp;
     drag.moved = true;
 
-    this.state = {
-      ...this.state,
-      snapPreview: findSnapCandidate(
-        yaw,
-        clamped,
-        this.deps.socketAnchors,
-        occupancy,
-        component.gateType,
-        this.deps.snapRadius
-      ),
-    };
+    const preview = findSnapCandidate(
+      yaw,
+      clamped,
+      this.deps.socketAnchors,
+      occupancy,
+      component.gateType,
+      this.deps.snapRadius
+    );
+    this.state = { ...this.state, snapPreview: preview };
+
+    this.emit({
+      type: "snap-preview",
+      targetId: drag.target.id,
+      preview: preview
+        ? { socketId: preview.socketId, compatible: preview.compatible }
+        : null,
+    });
 
     this.emit({
       type: "transform",
@@ -321,6 +356,10 @@ export class SceneController {
     const drag = this.state.activeDrag!;
     const target = drag.target;
 
+    if (drag.target.kind === "component") {
+      this.emit({ type: "snap-preview", targetId: drag.target.id, preview: null });
+    }
+
     if (target.kind === "workspace-handle") {
       this.emit({ type: "transform", command: { target, phase: "release" } });
       this.state = { ...this.state, activeDrag: null, snapPreview: null };
@@ -356,6 +395,11 @@ export class SceneController {
     if (!candidate.compatible) {
       component.position = [...component.stagingPosition] as [number, number, number];
       component.yaw = 0;
+      this.emit({
+        type: "invalid-flash",
+        targetId: target.id,
+        reason: candidate.reason,
+      });
       this.emit({
         type: "transform",
         command: { target, position: component.stagingPosition, phase: "release" },

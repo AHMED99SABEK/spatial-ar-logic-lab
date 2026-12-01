@@ -197,6 +197,99 @@ describe("SceneController — grab/drag/release (SDD 7.2)", () => {
     vi.useRealTimers();
   });
 
+  it("emits snap-preview events with compatibility during a drag", () => {
+    const deps = makeDeps();
+    deps.hitTest = vi.fn((): HitTestResult => ({ target: { kind: "component", id: "gate-AND-0" }, depth: 3 }));
+    // Pointer at x<0.4 maps near slot 1 (in snap range); x>=0.4 is far away.
+    deps.pointerToWorld = vi.fn(
+      (p: { x: number; y: number }, planeY: number): [number, number, number] => {
+        if (p.x < 0.4) return [0.1, planeY, 0];
+        return [5, planeY, 5];
+      }
+    );
+    const controller = new SceneController(deps);
+    controller.spawnGate("AND", [5, 0, 5], "gate-AND-0");
+    const { events } = collect(controller);
+
+    controller.handleFrame(frame(0.9, 0.5, true, 100), EMPTY); // grab far from sockets
+    controller.handleFrame(frame(0.2, 0.5, true, 110), EMPTY); // drag into slot 1 range
+    controller.handleFrame(frame(0.9, 0.5, true, 120), EMPTY); // drag out again
+
+    const previews = events.filter((e) => e.type === "snap-preview");
+    // Grab emits no preview; each drag move emits exactly one.
+    expect(previews).toHaveLength(2);
+    const inRange = previews[0];
+    expect(inRange.type === "snap-preview" && inRange.preview?.socketId).toBe("gate_slot_1");
+    expect(inRange.type === "snap-preview" && inRange.preview?.compatible).toBe(true);
+    const outOfRange = previews[1];
+    expect(outOfRange.type === "snap-preview" && outOfRange.preview).toBeNull();
+  });
+
+  it("emits snap-preview with compatible=false for a wrong gate over a socket", () => {
+    const deps = makeDeps();
+    deps.hitTest = vi.fn((): HitTestResult => ({ target: { kind: "component", id: "gate-XOR-0" }, depth: 3 }));
+    deps.pointerToWorld = vi.fn(
+      (_p: { x: number; y: number }, planeY: number): [number, number, number] => [0.1, planeY, 0]
+    );
+    const controller = new SceneController(deps);
+    controller.spawnGate("XOR", [5, 0, 5], "gate-XOR-0");
+    const { events } = collect(controller);
+
+    controller.handleFrame(frame(0.5, 0.5, true, 100), EMPTY);
+    controller.handleFrame(frame(0.2, 0.5, true, 110), EMPTY);
+
+    const preview = events.find((e) => e.type === "snap-preview" && e.preview !== null);
+    expect(preview?.type === "snap-preview" && preview.preview?.compatible).toBe(false);
+  });
+
+  it("emits invalid-flash on a rejected drop before the placement event", () => {
+    const deps = makeDeps();
+    deps.hitTest = vi.fn((): HitTestResult => ({ target: { kind: "component", id: "gate-XOR-0" }, depth: 3 }));
+    deps.pointerToWorld = vi.fn(
+      (p: { x: number; y: number }, planeY: number): [number, number, number] => {
+        if (p.x < 0.4) return [0, planeY, 0]; // slot 1 anchor
+        return [3, planeY, 1];
+      }
+    );
+    const controller = new SceneController(deps);
+    controller.spawnGate("XOR", [3, 0, 1], "gate-XOR-0");
+    const { events } = collect(controller);
+
+    controller.handleFrame(frame(0.9, 0.5, true, 100), EMPTY);
+    controller.handleFrame(frame(0.2, 0.5, true, 110), EMPTY);
+    controller.handleFrame(frame(0.2, 0.5, false, 120), EMPTY);
+
+    const flash = events.find((e) => e.type === "invalid-flash");
+    expect(flash?.type === "invalid-flash" && flash.reason).toBe("wrong-gate");
+    // Flash precedes the placement outcome so the renderer can sequence them.
+    const flashIndex = events.findIndex((e) => e.type === "invalid-flash");
+    const placementIndex = events.findIndex((e) => e.type === "placement");
+    expect(flashIndex).toBeLessThan(placementIndex);
+  });
+
+  it("clears the snap preview when the drag is cancelled by tracking loss", () => {
+    vi.useFakeTimers();
+    const deps = makeDeps();
+    deps.hitTest = vi.fn((): HitTestResult => ({ target: { kind: "component", id: "gate-AND-0" }, depth: 3 }));
+    deps.pointerToWorld = vi.fn(
+      (_p: { x: number; y: number }, planeY: number): [number, number, number] => [0.1, planeY, 0]
+    );
+    const controller = new SceneController(deps);
+    controller.spawnGate("AND", [5, 0, 5], "gate-AND-0");
+    const { events } = collect(controller);
+
+    controller.handleFrame(frame(0.5, 0.5, true, 1000), EMPTY);
+    controller.handleFrame(
+      frame(0.5, 0.5, true, 1000 + TRACKING_LOSS_GRACE_MS + 50),
+      EMPTY
+    );
+
+    const previews = events.filter((e) => e.type === "snap-preview");
+    const last = previews.at(-1);
+    expect(last?.type === "snap-preview" && last.preview).toBeNull();
+    vi.useRealTimers();
+  });
+
   it("applies wrist (palm quaternion) yaw delta to the held component", () => {
     const deps = makeDeps();
     const controller = new SceneController(deps);

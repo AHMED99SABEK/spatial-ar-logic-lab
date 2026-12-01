@@ -8,7 +8,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
-import { Canvas, useThree, type ThreeEvent } from "@react-three/fiber";
+import { Canvas, useThree } from "@react-three/fiber";
 import { useAppStore } from "../store/useAppStore";
 import { evaluateCircuit } from "../types/circuit";
 import type {
@@ -22,6 +22,7 @@ import {
   type HitTestResult,
   type SceneEvent,
 } from "../interaction/SceneController";
+import type { SocketAnchor } from "../interaction/snap";
 import {
   SNAP_RADIUS,
   SOCKET_ANCHORS,
@@ -30,6 +31,7 @@ import {
 import { CircuitBoard } from "./CircuitBoard";
 import { GateModule, type GateVisualState } from "./GateModule";
 import { WorkspaceHandle, type HandleVisualState } from "./WorkspaceHandle";
+import { bindContextLossRecovery } from "./sceneResources";
 
 interface SceneVisualComponent {
   id: string;
@@ -37,19 +39,46 @@ interface SceneVisualComponent {
   position: [number, number, number];
   yaw: number;
   state: GateVisualState;
+  /** Live drag follow (no smoothing) vs eased motion (placement/return). */
+  dragging: boolean;
 }
 
 const DEFAULT_CAMERA: [number, number, number] = [0, 2.2, 3.2];
 const DESK_ROTATION: [number, number, number] = [-0.55, 0, 0];
+
+/**
+ * Socket anchors transformed into WORLD space through the workspace root's
+ * default pose. The controller compares drag positions (world) against
+ * these anchors, so both must share one coordinate space.
+ */
+const WORLD_SOCKET_ANCHORS: readonly SocketAnchor[] = (() => {
+  const rootMatrix = new THREE.Matrix4().compose(
+    new THREE.Vector3(0, -0.8, -4),
+    new THREE.Quaternion().setFromEuler(new THREE.Euler(DESK_ROTATION[0], 0, 0)),
+    new THREE.Vector3(1, 1, 1)
+  );
+  return SOCKET_ANCHORS.map((a) => {
+    const p = new THREE.Vector3(...a.position).applyMatrix4(rootMatrix);
+    return {
+      socketId: a.socketId,
+      position: [p.x, p.y, p.z] as [number, number, number],
+      allowedYaw: a.allowedYaw,
+    };
+  });
+})();
 
 export interface LabSceneProps {
   onPlacementOutcome?: (outcome: PlacementOutcome) => void;
   /** Member 3's hand tracking will call this through a ref-registered
    *  emitter once the vision pipeline lands (contract in INTEGRATION_CONTRACTS.md). */
   handFrameEmitterRef?: React.MutableRefObject<((frame: InteractionFrame) => void) | null>;
+  /** Camera-feed video element owned by Member 3's CameraFeed. When null
+   *  (no camera / denied / touch-only), the scene renders over the dark
+   *  fallback background instead — composition boundary per SDD 6.1. */
+  videoElement?: HTMLVideoElement | null;
 }
 
-export function LabScene({ onPlacementOutcome, handFrameEmitterRef }: LabSceneProps) {
+export function LabScene({ onPlacementOutcome, handFrameEmitterRef, videoElement }: LabSceneProps) {
   const sockets = useAppStore((s) => s.sockets);
   const inputA = useAppStore((s) => s.inputA);
   const inputB = useAppStore((s) => s.inputB);
@@ -64,22 +93,39 @@ export function LabScene({ onPlacementOutcome, handFrameEmitterRef }: LabScenePr
   const [components, setComponents] = useState<SceneVisualComponent[]>([]);
   const [handleState, setHandleState] = useState<HandleVisualState>("idle");
   const [workspace, setWorkspace] = useState({ position: [0, -0.8, -4] as [number, number, number], yaw: 0 });
+  const [contextLost, setContextLost] = useState(false);
 
   const controllerRef = useRef<SceneController | null>(null);
   const spawnCounter = useRef(0);
+  // Transient invalid-flash timeout per component; kept in a ref so event
+  // handling never re-creates the subscription.
+  const flashTimers = useRef(new Map<string, ReturnType<typeof setTimeout>>());
 
   // --- SceneController wiring ---------------------------------------------
   // Stub deps; the in-canvas SceneBridge injects raycast-backed
   // implementations once mounted (SceneController.setDeps).
   const controller =
     controllerRef.current ?? (controllerRef.current = new SceneController({
-      socketAnchors: SOCKET_ANCHORS,
+      socketAnchors: WORLD_SOCKET_ANCHORS,
       snapRadius: SNAP_RADIUS,
       hitTest: () => null,
       pointerToWorld: () => [0, 0, 0] as [number, number, number],
     }));
 
   useEffect(() => {
+    const clearFlash = (id: string) => {
+      const timers = flashTimers.current;
+      const existing = timers.get(id);
+      if (existing) clearTimeout(existing);
+      const timer = setTimeout(() => {
+        setComponents((cs) =>
+          cs.map((c) => (c.id === id && c.state === "invalid-flash" ? { ...c, state: "idle" } : c))
+        );
+        timers.delete(id);
+      }, 700);
+      timers.set(id, timer);
+    };
+
     const onEvent = (event: SceneEvent) => {
       if (event.type === "placement") {
         if (event.outcome.kind === "placed") {
@@ -87,7 +133,7 @@ export function LabScene({ onPlacementOutcome, handFrameEmitterRef }: LabScenePr
           setSocketGate(outcome.socketId as "gate_slot_1" | "gate_slot_2", outcome.gateType);
           setComponents((cs) => cs.map((c) =>
             c.gateType === outcome.gateType
-              ? { ...c, state: "locked" as GateVisualState }
+              ? { ...c, state: "locked" as GateVisualState, dragging: false }
               : c
           ));
         }
@@ -104,6 +150,9 @@ export function LabScene({ onPlacementOutcome, handFrameEmitterRef }: LabScenePr
                     position: (cmd.position ?? c.position) as [number, number, number],
                     yaw: cmd.quaternion ? yawFromQuaternion(cmd.quaternion) : c.yaw,
                     state: cmd.phase === "start" || cmd.phase === "move" ? "grabbed" : c.state,
+                    // Eased motion after release/cancel (placement animation,
+                    // return-to-staging); 1:1 follow while dragging.
+                    dragging: cmd.phase === "start" || cmd.phase === "move",
                   }
                 : c
             )
@@ -112,8 +161,35 @@ export function LabScene({ onPlacementOutcome, handFrameEmitterRef }: LabScenePr
           setWorkspace({ position: cmd.position as [number, number, number], yaw: cmd.quaternion ? yawFromQuaternion(cmd.quaternion) : workspace.yaw });
         }
       }
+      if (event.type === "snap-preview") {
+        setComponents((cs) =>
+          cs.map((c) => {
+            if (c.id !== event.targetId) return c;
+            if (event.preview === null) {
+              return c.state === "snap-ok" || c.state === "snap-bad"
+                ? { ...c, state: "grabbed" }
+                : c;
+            }
+            return {
+              ...c,
+              state: event.preview.compatible ? "snap-ok" : "snap-bad",
+            };
+          })
+        );
+      }
+      if (event.type === "invalid-flash") {
+        setComponents((cs) =>
+          cs.map((c) => (c.id === event.targetId ? { ...c, state: "invalid-flash" } : c))
+        );
+        clearFlash(event.targetId);
+      }
     };
-    return controller.subscribe(onEvent);
+    const unsubscribe = controller.subscribe(onEvent);
+    return () => {
+      unsubscribe();
+      for (const timer of flashTimers.current.values()) clearTimeout(timer);
+      flashTimers.current.clear();
+    };
   }, [controller, onPlacementOutcome, setSocketGate, workspace.yaw]);
 
   // --- Command channel (spawn / reset) ------------------------------------
@@ -126,7 +202,7 @@ export function LabScene({ onPlacementOutcome, handFrameEmitterRef }: LabScenePr
         controller.spawnGate(command.gateType, staging, id);
         setComponents((cs) => [
           ...cs,
-          { id, gateType: command.gateType, position: staging, yaw: 0, state: "idle" },
+          { id, gateType: command.gateType, position: staging, yaw: 0, state: "idle", dragging: false },
         ]);
       }
       if (command.type === "reset-workspace") {
@@ -149,13 +225,28 @@ export function LabScene({ onPlacementOutcome, handFrameEmitterRef }: LabScenePr
     lessonPhase === "place-and" ? "gate_slot_1" : lessonPhase === "place-xor" ? "gate_slot_2" : null;
 
   return (
-    <div className="absolute inset-0">
+    <div className="absolute inset-0 overflow-hidden">
+      {/* Camera-overlay composition boundary (SDD 6.1): Member 3's video
+          feed sits UNDER a fully transparent canvas. When no camera is
+          available, the dark fallback background shows through instead. */}
+      {videoElement ? (
+        <VideoBackdrop videoElement={videoElement} />
+      ) : (
+        <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_50%_120%,#1b2a44_0%,#0B1220_70%)]" />
+      )}
       <Canvas
+        className="absolute inset-0"
         camera={{ position: DEFAULT_CAMERA, fov: 50, near: 0.1, far: 50 }}
         dpr={[1, 1.3]}
         gl={{ antialias: true, alpha: true, powerPreference: "high-performance" }}
         onCreated={({ gl }) => {
-          gl.setClearColor(new THREE.Color("#0B1220"), 0.35);
+          // Transparent so the camera feed / fallback shows through.
+          gl.setClearColor(0x000000, 0);
+          bindContextLossRecovery(
+            gl.domElement,
+            () => setContextLost(true),
+            () => setContextLost(false)
+          );
         }}
         onPointerMissed={() => {
           // Tap on empty space: not an error; hover clears naturally.
@@ -184,6 +275,7 @@ export function LabScene({ onPlacementOutcome, handFrameEmitterRef }: LabScenePr
               yaw={c.yaw}
               state={c.state}
               interactionId={c.id}
+              animating={!c.dragging}
             />
           ))}
         </group>
@@ -193,8 +285,35 @@ export function LabScene({ onPlacementOutcome, handFrameEmitterRef }: LabScenePr
           onCommand={handleCommand}
         />
       </Canvas>
+      {contextLost && (
+        <div className="pointer-events-auto absolute inset-x-3 top-3 z-10 rounded-lg border border-[#F87171]/60 bg-[#151F30]/95 p-3 text-sm text-[#F1F5F9]">
+          3D context lost. Tap to attempt recovery, or reload the page.
+          <button className="btn ml-3" onClick={() => window.location.reload()}>
+            Reload
+          </button>
+        </div>
+      )}
     </div>
   );
+}
+
+/**
+ * Renders Member 3's live camera video element as the scene backdrop.
+ * The element is owned by CameraFeed; we only mount it here, mirrored
+ * only for front cameras (presentation choice handled by the owner).
+ */
+function VideoBackdrop({ videoElement }: { videoElement: HTMLVideoElement }) {
+  const hostRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const host = hostRef.current;
+    if (!host) return;
+    videoElement.className = "absolute inset-0 h-full w-full object-cover";
+    host.appendChild(videoElement);
+    return () => {
+      if (videoElement.parentElement === host) host.removeChild(videoElement);
+    };
+  }, [videoElement]);
+  return <div ref={hostRef} className="absolute inset-0" />;
 }
 
 function SceneLights() {
@@ -223,6 +342,12 @@ function SceneBridge({
   const raycaster = useMemo(() => new THREE.Raycaster(), []);
   const interactiveCache = useRef<THREE.Object3D[]>([]);
   const lastPointer = useRef<{ x: number; y: number }>({ x: 0.5, y: 0.5 });
+
+// Shared temp objects: no per-frame allocations in input handlers (SDD 7.5).
+const PLANE_UP_TMP = new THREE.Vector3();
+const BOARD_PLANE_TMP = new THREE.Plane();
+/** Workspace home: the board surface plane is anchored through the root. */
+const WORKSPACE_HOME = new THREE.Vector3(0, -0.8, -4);
 
   // Refresh the interactive-object cache when the scene graph changes.
   const refreshCache = useCallback(() => {
@@ -265,37 +390,113 @@ function SceneBridge({
     [camera, raycaster]
   );
 
+  // Drag mapping: the pointer ray intersects a HORIZONTAL plane at the
+  // socket-row world height. Well-conditioned geometry (the camera looks
+  // down at ~40°, so the ray always crosses a horizontal plane cleanly),
+  // and the gate position on that plane is what the snap check compares
+  // against socket anchors — release lands within snap range of the socket
+  // under the pointer. SDD 7.1 permits "another stable depth mapping
+  // selected during implementation".
   const pointerToWorld = useCallback(
-    (pointer: { x: number; y: number }, planeY: number): [number, number, number] => {
+    (pointer: { x: number; y: number }): [number, number, number] => {
       raycaster.setFromCamera(new THREE.Vector2(pointer.x, pointer.y), camera);
-      const plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -planeY);
+      const plane = BOARD_PLANE_TMP.set(
+        PLANE_UP_TMP.set(0, 1, 0),
+        -WORLD_SOCKET_ANCHORS[0].position[1]
+      );
       const out = new THREE.Vector3();
       if (raycaster.ray.intersectPlane(plane, out)) {
         return [out.x, out.y, out.z];
       }
-      return [0, planeY, -3];
+      return [WORKSPACE_HOME.x, WORKSPACE_HOME.y, WORKSPACE_HOME.z];
     },
     [camera, raycaster]
   );
 
   // Patch the controller deps (contract: hitTest/pointerToWorld are the
   // canvas-owning implementations; the pure controller stays testable).
+  // socketAnchors stays the world-space set the controller was built with.
   useEffect(() => {
     controller.setDeps({
-      socketAnchors: SOCKET_ANCHORS,
+      socketAnchors: WORLD_SOCKET_ANCHORS,
       snapRadius: SNAP_RADIUS,
       hitTest,
       pointerToWorld,
     });
   }, [controller, hitTest, pointerToWorld]);
 
-  const toFrame = (e: ThreeEvent<PointerEvent>, grabActive: boolean): InteractionFrame => ({
+  const toFrame = (
+    normalized: { x: number; y: number },
+    grabActive: boolean
+  ): InteractionFrame => ({
     source: "pointer",
-    normalizedPointer: { x: e.pointer.x, y: e.pointer.y },
+    normalizedPointer: normalized,
     grabActive,
     confidence: 1,
     timestamp: performance.now(),
   });
+
+  // Pointer input attaches to the CANVAS ELEMENT directly (SDD 7.3: one
+  // pointer controller for mouse/touch/stylus). An R3F mesh-based listener
+  // would only fire when the pointer ray intersects that specific mesh,
+  // which is not guaranteed for drags across empty space.
+  useEffect(() => {
+    const canvasEl = gl.domElement;
+
+    const toNormalized = (e: PointerEvent): { x: number; y: number } => {
+      const rect = canvasEl.getBoundingClientRect();
+      return {
+        x: ((e.clientX - rect.left) / rect.width) * 2 - 1,
+        y: -(((e.clientY - rect.top) / rect.height) * 2 - 1),
+      };
+    };
+
+    const onPointerDown = (e: PointerEvent) => {
+      const normalized = toNormalized(e);
+      lastPointer.current = normalized;
+      canvasEl.setPointerCapture(e.pointerId);
+      controller.handleFrame(toFrame(normalized, true), useAppStore.getState().sockets);
+      const hit = hitTest(normalized);
+      setHandleState(hit?.target.kind === "workspace-handle" ? "grabbed" : "idle");
+    };
+    const onPointerMove = (e: PointerEvent) => {
+      const normalized = toNormalized(e);
+      lastPointer.current = normalized;
+      if (!controller.getState().activeDrag) {
+        const hit = hitTest(normalized);
+        setHandleState(hit?.target.kind === "workspace-handle" ? "hover" : "idle");
+      }
+      controller.handleFrame(
+        toFrame(normalized, isDragging(controller)),
+        useAppStore.getState().sockets
+      );
+    };
+    const onPointerUp = (e: PointerEvent) => {
+      if (canvasEl.hasPointerCapture(e.pointerId)) {
+        canvasEl.releasePointerCapture(e.pointerId);
+      }
+      controller.handleFrame(toFrame(toNormalized(e), false), useAppStore.getState().sockets);
+      setHandleState("idle");
+    };
+    const onPointerCancel = (e: PointerEvent) => {
+      if (canvasEl.hasPointerCapture(e.pointerId)) {
+        canvasEl.releasePointerCapture(e.pointerId);
+      }
+      controller.handleFrame(toFrame(toNormalized(e), false), useAppStore.getState().sockets);
+      setHandleState("idle");
+    };
+
+    canvasEl.addEventListener("pointerdown", onPointerDown);
+    canvasEl.addEventListener("pointermove", onPointerMove);
+    canvasEl.addEventListener("pointerup", onPointerUp);
+    canvasEl.addEventListener("pointercancel", onPointerCancel);
+    return () => {
+      canvasEl.removeEventListener("pointerdown", onPointerDown);
+      canvasEl.removeEventListener("pointermove", onPointerMove);
+      canvasEl.removeEventListener("pointerup", onPointerUp);
+      canvasEl.removeEventListener("pointercancel", onPointerCancel);
+    };
+  }, [controller, gl, hitTest]);
 
   // Expose commands upward via canvas events (custom DOM event channel).
   useEffect(() => {
@@ -308,40 +509,7 @@ function SceneBridge({
     return () => canvasEl.removeEventListener("scene-command", onSceneCommand as EventListener);
   }, [gl, onCommand]);
 
-  return (
-    <mesh
-      visible={false}
-      position={[0, -10, 0]}
-      onPointerMove={(e) => {
-        e.stopPropagation();
-        lastPointer.current = { x: e.pointer.x, y: e.pointer.y };
-        if (!controller.getState().activeDrag) {
-          const hit = hitTest(e.pointer);
-          setHandleState(hit?.target.kind === "workspace-handle" ? "hover" : "idle");
-        }
-        controller.handleFrame(toFrame(e, isDragging(controller)), useAppStore.getState().sockets);
-      }}
-      onPointerDown={(e) => {
-        e.stopPropagation();
-        lastPointer.current = { x: e.pointer.x, y: e.pointer.y };
-        controller.handleFrame(toFrame(e, true), useAppStore.getState().sockets);
-        const hit = hitTest(e.pointer);
-        if (hit?.target.kind === "workspace-handle") setHandleState("grabbed");
-      }}
-      onPointerUp={(e) => {
-        e.stopPropagation();
-        controller.handleFrame(toFrame(e, false), useAppStore.getState().sockets);
-        setHandleState("idle");
-      }}
-      onPointerCancel={(e) => {
-        e.stopPropagation();
-        controller.handleFrame(toFrame(e, false), useAppStore.getState().sockets);
-        setHandleState("idle");
-      }}
-    >
-      <boxGeometry args={[0.01, 0.01, 0.01]} />
-    </mesh>
-  );
+  return null;
 }
 
 function isDragging(controller: SceneController): boolean {

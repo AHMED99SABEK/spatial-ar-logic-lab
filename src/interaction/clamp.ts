@@ -43,16 +43,20 @@ export function clampWorkspaceTransform(
   };
 }
 
-/** Constrain a dragged component to its camera-facing drag plane and to
- *  a generous staging/placement envelope around the board. */
+/** Constrain a dragged component to a generous envelope around the board
+ *  workspace. The y-range must include BOTH the staging height (~0.35) and
+ *  the socket height (~-0.6 in world space), otherwise a geometrically
+ *  correct drag can never reach snap range. */
+export const COMPONENT_Y_RANGE: readonly [min: number, max: number] = [-1.5, 3.0];
+
 export function clampComponentPosition(
   position: readonly [number, number, number],
-  planeY: number,
+  _planeY: number,
   limit: number = 6
 ): [number, number, number] {
   return [
     clamp(position[0], -limit, limit),
-    clamp(position[1], planeY - 0.5, planeY + 3),
+    clamp(position[1], COMPONENT_Y_RANGE[0], COMPONENT_Y_RANGE[1]),
     clamp(position[2], -limit, limit),
   ];
 }

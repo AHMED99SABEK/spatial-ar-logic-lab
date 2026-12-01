@@ -6,10 +6,11 @@
  */
 
 import * as THREE from "three";
-import { useMemo, useRef } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import { useFrame } from "@react-three/fiber";
 import type { GateType } from "../types/circuit";
 import { GATE_SIZE } from "./boardLayout";
+import { disposeResource, registerResource } from "./sceneResources";
 
 const BODY_COLOR = "#1c2f45";
 const PIN_COLOR = "#91A1B5";
@@ -17,7 +18,10 @@ const SELECT_COLOR = "#27C5D9";
 const SNAP_OK_COLOR = "#4ADE80";
 const SNAP_BAD_COLOR = "#F87171";
 
-export type GateVisualState = "idle" | "hover" | "grabbed" | "snap-ok" | "snap-bad" | "locked";
+// Shared temp vector: no per-frame allocations in the render loop (SDD 7.5).
+const POSITION_TMP = new THREE.Vector3();
+
+export type GateVisualState = "idle" | "hover" | "grabbed" | "snap-ok" | "snap-bad" | "locked" | "invalid-flash";
 
 const STATE_TINT: Record<GateVisualState, { color: string; emissive: number }> = {
   idle: { color: BODY_COLOR, emissive: 0 },
@@ -25,6 +29,7 @@ const STATE_TINT: Record<GateVisualState, { color: string; emissive: number }> =
   grabbed: { color: SELECT_COLOR, emissive: 0.35 },
   "snap-ok": { color: SNAP_OK_COLOR, emissive: 0.5 },
   "snap-bad": { color: SNAP_BAD_COLOR, emissive: 0.5 },
+  "invalid-flash": { color: SNAP_BAD_COLOR, emissive: 0.8 },
   locked: { color: "#2f6b52", emissive: 0.12 },
 };
 
@@ -85,6 +90,10 @@ export interface GateModuleProps {
   state?: GateVisualState;
   /** Stable interaction ID; sockets pin to this via userData. */
   interactionId: string;
+  /** True while the user is actively dragging this gate: the transform is
+   *  applied 1:1 with no smoothing. When false (placement animation,
+   *  return-to-staging), the gate eases toward `position`/`yaw`. */
+  animating?: boolean;
 }
 
 export function GateModule({
@@ -93,6 +102,7 @@ export function GateModule({
   yaw = 0,
   state = "idle",
   interactionId,
+  animating = true,
 }: GateModuleProps) {
   const groupRef = useRef<THREE.Group>(null);
   const geometry = useMemo(() => gateSilhouetteGeometry(gateType), [gateType]);
@@ -100,21 +110,39 @@ export function GateModule({
 
   const bodyMaterial = useMemo(
     () =>
-      new THREE.MeshStandardMaterial({
-        color: new THREE.Color(tint.color),
-        emissive: new THREE.Color(tint.color),
-        emissiveIntensity: tint.emissive,
-        roughness: 0.55,
-        metalness: 0.2,
-      }),
+      registerResource(
+        new THREE.MeshStandardMaterial({
+          color: new THREE.Color(tint.color),
+          emissive: new THREE.Color(tint.color),
+          emissiveIntensity: tint.emissive,
+          roughness: 0.55,
+          metalness: 0.2,
+        })
+      ),
     [tint]
   );
 
-  useFrame(() => {
+  // Materials are created outside R3F's declarative ownership (useMemo),
+  // so disposal is explicit and single-owner via the registry.
+  useEffect(() => () => disposeResource(bodyMaterial), [bodyMaterial]);
+
+  useFrame((_, delta) => {
     const group = groupRef.current;
     if (!group) return;
-    group.position.set(position[0], position[1], position[2]);
-    group.rotation.y = yaw;
+    if (animating) {
+      // Eased placement / return-to-staging motion. Rate-limited exponential
+      // smoothing; frame-rate independent via delta clamping.
+      const t = Math.min(1, delta * 10);
+      group.position.lerp(POSITION_TMP.set(...position), t);
+      // Shortest-path yaw interpolation
+      let yawDelta = yaw - group.rotation.y;
+      yawDelta = Math.atan2(Math.sin(yawDelta), Math.cos(yawDelta));
+      group.rotation.y += yawDelta * t;
+    } else {
+      // Live drag: follow the pointer exactly.
+      group.position.set(position[0], position[1], position[2]);
+      group.rotation.y = yaw;
+    }
   });
 
   // Center extrusions (they extrude along +Z from origin).
