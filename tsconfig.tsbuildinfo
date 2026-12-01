@@ -1,1 +1,0 @@
-{"root":["./src/app.tsx","./src/main.tsx","./src/camera/cameraservice.ts","./src/logic/circuitevaluator.ts","./src/services/tutorclient.ts","./src/store/useappstore.ts","./src/types/app.ts","./src/types/circuit.test.ts","./src/types/circuit.ts","./src/types/interaction.ts","./src/types/tutor.ts","./worker/index.ts","./vite.config.ts"],"version":"5.9.3"}
