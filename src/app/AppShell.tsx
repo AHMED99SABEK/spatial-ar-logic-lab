@@ -6,11 +6,12 @@ import { useAppStore } from "../store/useAppStore";
 import { LanguageProvider } from "../i18n";
 import { HomeView } from "../components/lab/HomeView";
 import { LabSelectView } from "../components/lab/LabSelectView";
+import { LessonIntroView } from "../components/lab/LessonIntroView";
 import { OnboardingView } from "../components/lab/OnboardingView";
 import { WorkspaceView } from "../components/lab/WorkspaceView";
 import { SettingsView } from "../components/lab/SettingsView";
 
-export type AppView = "home" | "lab-select" | "onboarding" | "workspace" | "settings";
+export type AppView = "home" | "lab-select" | "intro" | "onboarding" | "workspace" | "settings";
 
 /** Explicit theme choice; module-scoped so it survives view changes (the
  *  frozen AppSettings contract has no theme field). "system" = follow OS. */
@@ -61,6 +62,11 @@ export function AppShell() {
   // Whether the next "open lab" goes through onboarding (first entry) or
   // straight into the workspace (re-entry).
   const [firstLabEntry, setFirstLabEntry] = useState(true);
+  // Scene state (placed gates/positions) is component-local to LabScene and
+  // does NOT survive leaving the workspace (verified: LabScene keeps
+  // components in useState/useRef). Only lessonPhase persists in the store.
+  // Honest UX: re-entry always goes through intro → setup → fresh workspace,
+  // and the lab card says "Start lesson", never "Resume" — correction C.
   const theme = useResolvedTheme();
 
   // Apply theme + font-size preference to <html> (tokens read data-theme /
@@ -92,11 +98,17 @@ export function AppShell() {
           {view === "lab-select" && (
             <LabSelectView
               onBack={() => setView("home")}
-              onOpenLab={() => setView(firstLabEntry ? "onboarding" : "workspace")}
+              onOpenLab={() => setView(firstLabEntry ? "intro" : "workspace")}
               onOpenSettings={() => {
                 setSettingsReturn("lab-select");
                 setView("settings");
               }}
+            />
+          )}
+          {view === "intro" && (
+            <LessonIntroView
+              onBack={() => setView("lab-select")}
+              onContinue={() => setView("onboarding")}
             />
           )}
           {view === "onboarding" && <OnboardingView onDone={() => setView("workspace")} />}

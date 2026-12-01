@@ -2,6 +2,7 @@ import { Bot, Send } from "lucide-react";
 import { useState } from "react";
 import { useT } from "../../i18n";
 import { useAppStore } from "../../store/useAppStore";
+import { evaluateCircuit } from "../../types/circuit";
 import { IconButton, Popover, PopoverContent, PopoverTrigger, Badge } from "../ui";
 
 interface TutorMessage {
@@ -33,19 +34,31 @@ export function TutorPanel() {
     setUnavailable(false);
     try {
       // Structured facts only — TutorRequest contract (src/types/tutor.ts).
-      // Built from the store at send time; no output calculation here beyond
-      // reading evaluateCircuit-derived state the UI already holds.
-      const { inputA, inputB, settings } = useAppStore.getState();
+      // Context = what the UI already holds (phase, objective id, socket
+      // occupancy, inputs, actual evaluator result). The tutor never
+      // computes outputs or validates placement; it only explains facts.
+      // recentMistake is omitted: LessonEngine (Member 4) is not yet
+      // store-adopted, so no mistake data exists to send honestly.
+      const s = useAppStore.getState();
+      const { andOutput, finalOutput } = evaluateCircuit({ a: s.inputA, b: s.inputB });
       const res = await fetch("/api/tutor", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          language: settings.language,
+          language: s.settings.language,
           intent: "user-question",
+          objectiveId: s.lessonPhase,
+          gate1: s.sockets.gate_slot_1 === "AND" ? "AND" : null,
+          gate2: s.sockets.gate_slot_2 === "XOR" ? "XOR" : null,
+          inputA: s.inputA,
+          inputB: s.inputB,
+          // Actual evaluator result (sole source of truth) — the tutor
+          // explains it; it never computes outputs itself.
+          andOutput,
+          finalOutput,
           userMessage: text,
-          // gate/inputs snapshot is added at integration (Member 2/3 wiring);
-          // omitted fields are optional in TutorRequest.
-          inputs: { a: inputA, b: inputB },
+          // recentMistake omitted: LessonEngine (Member 4) is not yet
+          // store-adopted, so no mistake data exists to send honestly.
         }),
       });
       const data = (await res.json()) as { reply?: string; error?: string };
@@ -62,7 +75,7 @@ export function TutorPanel() {
   };
 
   return (
-    <div className="pointer-events-auto absolute bottom-24 right-3 z-30">
+    <div className="pointer-events-auto absolute bottom-3 right-3 z-30 -translate-y-[4.75rem]">
       <Popover>
         <PopoverTrigger asChild>
           <button

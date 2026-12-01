@@ -47,6 +47,21 @@ export const en = {
     startLab: "Enter the lab",
     skipTutorial: "Enter with touch only",
   },
+  intro: {
+    heading: "What you'll learn",
+    gatesTitle: "A logic gate decides",
+    gatesBody:
+      "A gate is a tiny decision machine. Give it two inputs and it produces one output, following a fixed rule.",
+    andNote: "1 only if both inputs are 1",
+    xorNote: "1 when the two inputs differ",
+    circuitTitle: "The circuit you'll build",
+    circuitBody:
+      "Two gates work together: the AND gate combines A and B into G1, then the XOR gate combines G1 with B to produce Y.",
+    outcomeTitle: "What you'll achieve",
+    outcomeBody:
+      "You'll place both gates in the AR lab, then test the circuit with the guided cases and explore what the inputs do. The LED shows the circuit's real output.",
+    continue: "Continue",
+  },
   workspace: {
     objectiveLabel: "Objective",
     objectives: {
@@ -72,6 +87,19 @@ export const en = {
     testHeading: "Test the circuit",
     testProgress: "{done} of 2 test cases verified",
     input: "Input",
+    exploreTitle: "Try the inputs",
+    exploreBody: "Flip A and B to see how the target circuit would respond. The real LED becomes active once both gates are placed.",
+    explorePreview: "Preview of the target circuit — not your circuit yet",
+    circuitReady: "Circuit ready — test it below",
+    circuitIncomplete: "Circuit incomplete — place both gates first",
+    invalidPlacement: "That gate didn't fit there. Try the highlighted socket.",
+    cancelledPlacement: "Gate returned to the tray. Drag it onto a socket to place it.",
+    trackingLostBanner: "Hand tracking paused — keep your hand visible, or continue with touch.",
+    cameraInterruptedBanner: "Camera interrupted — the lesson continues with touch controls.",
+    exitConfirmTitle: "Leave the lesson?",
+    exitConfirmBody: "Your lesson progress resets when you leave. You can restart the lab anytime.",
+    exitStay: "Stay",
+    exitLeave: "Leave",
     testPassed:
       "Y = 0 — the LED is off. With A=1, B=1 the AND gate outputs 1, and 1 XOR 1 = 0.",
     testPassed2:
@@ -83,6 +111,12 @@ export const en = {
       "You built Y = (A AND B) XOR B and verified both cases. The XOR of the AND result with B decides the LED.",
     caseBadge1: "Case 1: A=1, B=1 → LED off",
     caseBadge2: "Case 2: A=0, B=1 → LED on",
+    guidedNote:
+      "These two cases are guided checkpoints — there are four possible input combinations in total. Try them all!",
+    truthTableTitle: "All four combinations",
+    truthTableHeaderA: "A",
+    truthTableHeaderB: "B",
+    truthTableHeaderY: "Y",
     completionNext: "What's next? Rebuild the circuit to practise, or head back home.",
     backToHome: "Back to home",
     restart: "Try the lab again",

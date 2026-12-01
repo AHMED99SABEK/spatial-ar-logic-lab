@@ -50,6 +50,21 @@ export const ms: TranslationKeys = {
     startLab: "Masuk ke makmal",
     skipTutorial: "Masuk dengan sentuhan sahaja",
   },
+  intro: {
+    heading: "Apa yang anda akan pelajari",
+    gatesTitle: "Gerbang logik membuat keputusan",
+    gatesBody:
+      "Gerbang ialah mesin keputusan yang kecil. Berikan dua input dan ia menghasilkan satu output mengikut peraturan yang tetap.",
+    andNote: "1 hanya jika kedua-dua input ialah 1",
+    xorNote: "1 apabila kedua-dua input berbeza",
+    circuitTitle: "Litar yang akan anda bina",
+    circuitBody:
+      "Dua gerbang bekerja bersama: gerbang AND menggabungkan A dan B menjadi G1, kemudian gerbang XOR menggabungkan G1 dengan B untuk menghasilkan Y.",
+    outcomeTitle: "Apa yang akan anda capai",
+    outcomeBody:
+      "Anda akan meletakkan kedua-dua gerbang di makmal AR, kemudian menguji litar dengan kes berpandukan dan meneroka apa yang dilakukan oleh input. Lampu LED menunjukkan output sebenar litar.",
+    continue: "Teruskan",
+  },
   workspace: {
     objectiveLabel: "Objektif",
     objectives: {
@@ -75,6 +90,19 @@ export const ms: TranslationKeys = {
     testHeading: "Uji litar",
     testProgress: "{done} daripada 2 kes ujian disahkan",
     input: "Input",
+    exploreTitle: "Cuba input tersebut",
+    exploreBody: "Tukar A dan B untuk melihat cara litar sasaran bertindak balas. LED sebenar menjadi aktif apabila kedua-dua gerbang diletakkan.",
+    explorePreview: "Pratonton litar sasaran — bukan litar anda lagi",
+    circuitReady: "Litar sedia — uji di bawah",
+    circuitIncomplete: "Litar belum lengkap — letakkan kedua-dua gerbang dahulu",
+    invalidPlacement: "Gerbang itu tidak sesuai di situ. Cuba soket yang diserlahkan.",
+    cancelledPlacement: "Gerbang kembali ke dulang. Seret ia ke atas soket untuk meletakkannya.",
+    trackingLostBanner: "Penjejakan tangan berhenti — kekalkan tangan anda kelihatan, atau teruskan dengan sentuhan.",
+    cameraInterruptedBanner: "Kamera terganggu — pelajaran diteruskan dengan kawalan sentuhan.",
+    exitConfirmTitle: "Tinggalkan pelajaran?",
+    exitConfirmBody: "Kemajuan pelajaran anda akan ditetapkan semula apabila anda keluar. Anda boleh memulakan makmal semula pada bila-bila masa.",
+    exitStay: "Kekal",
+    exitLeave: "Keluar",
     testPassed:
       "Y = 0 — lampu LED tidak menyala. Dengan A=1, B=1, gerbang AND mengeluarkan 1, dan 1 XOR 1 = 0.",
     testPassed2:
@@ -86,6 +114,12 @@ export const ms: TranslationKeys = {
       "Anda telah membina Y = (A AND B) XOR B dan mengesahkan kedua-dua kes. XOR keputusan AND dengan B menentukan lampu LED.",
     caseBadge1: "Kes 1: A=1, B=1 → LED tidak menyala",
     caseBadge2: "Kes 2: A=0, B=1 → LED menyala",
+    guidedNote:
+      "Kedua-dua kes ini ialah titik semak berpandukan — terdapat empat kombinasi input secara keseluruhan. Cuba semuanya!",
+    truthTableTitle: "Keempat-empat kombinasi",
+    truthTableHeaderA: "A",
+    truthTableHeaderB: "B",
+    truthTableHeaderY: "Y",
     completionNext: "Apa seterusnya? Bina semula litar untuk berlatih, atau kembali ke halaman utama.",
     backToHome: "Kembali ke halaman utama",
     restart: "Cuba makmal lagi",

@@ -34,6 +34,7 @@ export function CompletionOverlay({
           <Badge tone="success">{t("workspace.caseBadge1")}</Badge>
           <Badge tone="success">{t("workspace.caseBadge2")}</Badge>
         </div>
+        <p className="mt-2 text-caption text-text-secondary">{t("workspace.guidedNote")}</p>
         <p className="mt-3 text-caption text-text-secondary">{t("workspace.completionNext")}</p>
         <div className="mt-4 flex flex-col gap-2">
           <Button block onClick={onRestart} icon={<RotateCcw className="size-4" aria-hidden />}>
