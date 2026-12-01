@@ -1,0 +1,201 @@
+import { Home, RotateCcw, FlaskConical, Wrench } from "lucide-react";
+import { useCallback, useMemo, useRef, useState } from "react";
+import { LabScene } from "../../scene/LabScene";
+import { useAppStore } from "../../store/useAppStore";
+import { useT } from "../../i18n";
+import { Dialog, DialogContent, DialogTrigger, IconButton, Tooltip, Button } from "../ui";
+import { ObjectiveCard } from "./ObjectiveCard";
+import { TrackingChip } from "./TrackingChip";
+import { TutorPanel } from "./TutorPanel";
+import { CompletionOverlay } from "./CompletionOverlay";
+import { GateSelector } from "./GateSelector";
+import { createLessonFlow, describeTestResult } from "./lessonFlow";
+import type { PlacementOutcome } from "../../types/interaction";
+
+/**
+ * Main AR workspace (the product). Owns UI only: mounts Member 2's LabScene,
+ * emits SceneCommands over the frozen scene-command channel, and advances the
+ * lesson through the shared store. Circuit interaction lives in the scene.
+ */
+export function WorkspaceView({ onExit }: { onExit: () => void }) {
+  const t = useT();
+  const inputA = useAppStore((s) => s.inputA);
+  const inputB = useAppStore((s) => s.inputB);
+  const setInputA = useAppStore((s) => s.setInputA);
+  const setInputB = useAppStore((s) => s.setInputB);
+  const lessonPhase = useAppStore((s) => s.lessonPhase);
+  const labMode = useAppStore((s) => s.labMode);
+  const setLessonPhase = useAppStore((s) => s.setLessonPhase);
+  const setLabMode = useAppStore((s) => s.setLabMode);
+  const cameraHostRef = useRef<HTMLDivElement>(null);
+  // Feedback line for the latest test combination (read from evaluateCircuit).
+  const [testFeedback, setTestFeedback] = useState<"case1" | "case2" | "other" | null>(null);
+
+  const lessonFlow = useMemo(() => createLessonFlow(), []);
+
+  const onPlacementOutcome = useCallback(
+    (outcome: PlacementOutcome) => {
+      lessonFlow.onPlacementOutcome(outcome);
+    },
+    [lessonFlow]
+  );
+
+  const toggleInput = useCallback(
+    (which: "a" | "b") => {
+      if (which === "a") setInputA(inputA ? 0 : 1);
+      else setInputB(inputB ? 0 : 1);
+      lessonFlow.onTestCombination();
+      // Read the store synchronously (zustand set is sync; props lag a render).
+      const s = useAppStore.getState();
+      setTestFeedback(describeTestResult(s.inputA, s.inputB));
+    },
+    [inputA, inputB, setInputA, setInputB, lessonFlow]
+  );
+
+  const restartLesson = useCallback(() => {
+    const canvas = cameraHostRef.current?.querySelector("canvas");
+    canvas?.dispatchEvent(
+      new CustomEvent("scene-command", { detail: { type: "reset-workspace" } })
+    );
+    setLessonPhase("place-and");
+    setLabMode("build");
+    setTestFeedback(null);
+  }, [setLabMode, setLessonPhase]);
+
+  const inBuild = labMode === "build" && lessonPhase !== "complete";
+
+  return (
+    <div className="relative h-full w-full overflow-hidden bg-[#0B1220]">
+      {/* Scene host: LabScene renders its own dark fallback when no camera
+          feed is attached (videoElement stays null until Member 3 wiring).
+          The full-height canvas keeps the board visually central; HUD panels
+          float over its edges, not its middle. */}
+      <div ref={cameraHostRef} className="absolute inset-0">
+        <LabScene onPlacementOutcome={onPlacementOutcome} />
+      </div>
+
+      {/* Top HUD — objective card full-width for readability; mode pill +
+          status chips + controls in a slim row below it so the board's
+          midsection (where sockets sit) stays clear. */}
+      <div className="pointer-events-none absolute inset-x-3 top-3 z-10 flex flex-col gap-2">
+        <ObjectiveCard />
+        <div className="flex items-center justify-between gap-2">
+          <TrackingChip />
+          <div className="pointer-events-auto flex items-center gap-1.5">
+            <span
+              className="flex items-center gap-1.5 rounded-full border border-border bg-surface-overlay/90 px-2.5 py-1.5
+                text-caption font-medium text-text-primary shadow-elevation-1"
+            >
+              {inBuild ? (
+                <Wrench className="size-3.5 text-primary" aria-hidden />
+              ) : (
+                <FlaskConical className="size-3.5 text-accent" aria-hidden />
+              )}
+              {inBuild ? t("workspace.buildMode") : t("workspace.testMode")}
+            </span>
+            <Tooltip content={t("workspace.reset")}>
+              <Dialog>
+                <DialogTrigger asChild>
+                  <IconButton
+                    aria-label={t("workspace.reset")}
+                    className="bg-surface-overlay/90 shadow-elevation-2"
+                  >
+                    <RotateCcw className="size-5" aria-hidden />
+                  </IconButton>
+                </DialogTrigger>
+                <DialogContent
+                  title={t("workspace.resetConfirmTitle")}
+                  closeLabel={t("workspace.cancel")}
+                >
+                  <p>{t("workspace.resetConfirmBody")}</p>
+                  <div className="mt-4 flex gap-2">
+                    <Button variant="secondary" block onClick={onExit}>
+                      {t("workspace.cancel")}
+                    </Button>
+                    <Button variant="danger" block onClick={restartLesson}>
+                      {t("workspace.resetConfirm")}
+                    </Button>
+                  </div>
+                </DialogContent>
+              </Dialog>
+            </Tooltip>
+            <IconButton
+              aria-label={t("workspace.backToHome")}
+              onClick={onExit}
+              className="bg-surface-overlay/90 shadow-elevation-2"
+            >
+              <Home className="size-5" aria-hidden />
+            </IconButton>
+          </div>
+        </div>
+      </div>
+
+      {/* Bottom controls: gate selector (build) or test panel (test). */}
+      <div className="absolute inset-x-3 bottom-3 z-10 rounded-lg border border-border bg-surface-overlay/95 p-3 shadow-elevation-2">
+        {inBuild ? (
+          <GateSelector canvasHostRef={cameraHostRef} />
+        ) : (
+          <div className="flex flex-col gap-2">
+            <p className="text-caption font-medium text-text-secondary">{t("workspace.testHeading")}</p>
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-body text-text-primary">{t("workspace.input")}</span>
+              <button
+                aria-pressed={inputA === 1}
+                onClick={() => toggleInput("a")}
+                className={`min-h-11 min-w-14 rounded-md border px-3 font-mono text-body font-semibold
+                  transition-colors focus-visible:outline-2 focus-visible:outline-primary focus-visible:outline-offset-2
+                  ${
+                    inputA === 1
+                      ? "border-primary bg-primary text-on-primary"
+                      : "border-border bg-surface-raised text-text-primary hover:border-border-strong"
+                  }`}
+              >
+                A = {inputA}
+              </button>
+              <button
+                aria-pressed={inputB === 1}
+                onClick={() => toggleInput("b")}
+                className={`min-h-11 min-w-14 rounded-md border px-3 font-mono text-body font-semibold
+                  transition-colors focus-visible:outline-2 focus-visible:outline-primary focus-visible:outline-offset-2
+                  ${
+                    inputB === 1
+                      ? "border-primary bg-primary text-on-primary"
+                      : "border-border bg-surface-raised text-text-primary hover:border-border-strong"
+                  }`}
+              >
+                B = {inputB}
+              </button>
+              <p className="ml-auto text-caption text-text-secondary">
+                {t("workspace.testProgress", { done: lessonFlow.guidedTestStep() })}
+              </p>
+            </div>
+            {testFeedback && lessonPhase === "run-tests" && (
+              <p
+                role="status"
+                className={`rounded-md px-3 py-2 text-caption ${
+                  testFeedback === "other"
+                    ? "bg-warning-soft text-warning"
+                    : "bg-success-soft text-success"
+                }`}
+              >
+                {testFeedback === "case1"
+                  ? t("workspace.testPassed")
+                  : testFeedback === "case2"
+                    ? t("workspace.testPassed2")
+                    : t("workspace.testWrong")}
+              </p>
+            )}
+          </div>
+        )}
+      </div>
+
+      {/* AI Tutor — floating button + compact panel (ADR-009). Bottom-right,
+          above the control panel; the panel opens upward away from the board. */}
+      <TutorPanel />
+
+      {lessonPhase === "complete" && (
+        <CompletionOverlay onRestart={restartLesson} onExit={onExit} />
+      )}
+    </div>
+  );
+}

@@ -1,0 +1,104 @@
+import { Check, Lightbulb } from "lucide-react";
+import { useT } from "../../i18n";
+import { useAppStore } from "../../store/useAppStore";
+import type { LessonPhase } from "../../store/useAppStore";
+import { evaluateCircuit } from "../../types/circuit";
+
+/**
+ * Objective card derived from lessonPhase (Q001) — text only, never
+ * recalculates circuit outputs; the LED preview reads evaluateCircuit, the
+ * frozen single implementation.
+ *
+ * Progress steps map 1:1 onto the three LessonPhase objectives; "complete"
+ * renders all steps done. This is presentation of the existing phase, not a
+ * second progression state machine.
+ */
+const phaseKeys: Record<LessonPhase, string> = {
+  "place-and": "workspace.objectives.place-and",
+  "place-xor": "workspace.objectives.place-xor",
+  "run-tests": "workspace.objectives.run-tests",
+  complete: "workspace.objectives.complete",
+};
+
+const PHASE_ORDER: LessonPhase[] = ["place-and", "place-xor", "run-tests"];
+
+export function ObjectiveCard() {
+  const t = useT();
+  const lessonPhase = useAppStore((s) => s.lessonPhase);
+  const inputA = useAppStore((s) => s.inputA);
+  const inputB = useAppStore((s) => s.inputB);
+  const { finalOutput } = evaluateCircuit({ a: inputA, b: inputB });
+
+  const currentIndex = PHASE_ORDER.indexOf(lessonPhase);
+  // After completion every step is done; before it, the active phase is the
+  // current step and later phases are upcoming.
+  const stepState = (i: number): "done" | "current" | "upcoming" => {
+    if (lessonPhase === "complete") return "done";
+    if (i < currentIndex) return "done";
+    if (i === currentIndex) return "current";
+    return "upcoming";
+  };
+
+  return (
+    <div className="pointer-events-none rounded-lg border border-border bg-surface-overlay/90 p-3 shadow-elevation-2">
+      <div className="flex items-center justify-between gap-2">
+        <p className="text-caption font-medium uppercase tracking-wide text-text-secondary">
+          {t("workspace.objectiveLabel")}
+        </p>
+        {lessonPhase === "run-tests" && (
+          <span className="flex items-center gap-1 text-caption text-text-secondary">
+            <Lightbulb
+              className={`size-4 ${finalOutput ? "text-warning" : "text-text-secondary"}`}
+              aria-hidden
+            />
+            Y = {finalOutput}
+          </span>
+        )}
+      </div>
+
+      {/* Step indicators: done = filled check, current = accent ring, upcoming = muted */}
+      <ol className="mt-2 flex items-center gap-1" aria-label={t("workspace.objectiveLabel")}>
+        {PHASE_ORDER.map((phase, i) => {
+          const state = stepState(i);
+          return (
+            <li key={phase} className="flex flex-1 items-center gap-1">
+              <span
+                aria-current={state === "current" ? "step" : undefined}
+                className={`flex size-5 shrink-0 items-center justify-center rounded-full border text-[10px] font-semibold ${
+                  state === "done"
+                    ? "border-success bg-success text-white"
+                    : state === "current"
+                      ? "border-accent bg-accent-soft text-accent"
+                      : "border-border bg-surface-raised text-text-secondary"
+                }`}
+              >
+                {state === "done" ? (
+                  <Check className="size-3" aria-hidden />
+                ) : (
+                  i + 1
+                )}
+              </span>
+              {i < PHASE_ORDER.length - 1 && (
+                <span
+                  aria-hidden
+                  className={`h-0.5 flex-1 rounded ${state === "done" ? "bg-success" : "bg-border"}`}
+                />
+              )}
+            </li>
+          );
+        })}
+      </ol>
+
+      <p className="mt-2 text-body font-medium leading-snug text-text-primary">
+        {lessonPhase === "complete" ? (
+          <span className="flex items-center gap-1.5 text-success">
+            <Check className="size-4 shrink-0" aria-hidden />
+            {t(phaseKeys[lessonPhase])}
+          </span>
+        ) : (
+          t(phaseKeys[lessonPhase])
+        )}
+      </p>
+    </div>
+  );
+}
