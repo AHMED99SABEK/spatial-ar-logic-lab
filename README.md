@@ -15,17 +15,23 @@ writing code. **Exact installed versions:** `TECH_STACK.md`.
 - ✅ Scaffold: React 19 + R3F 9 + Vite 8 + Tailwind 4 + TypeScript 5.9 +
   Cloudflare Workers (static assets + `POST /api/tutor` Worker route),
   lockfile committed, all peer dependencies verified compatible.
-- ✅ **Member 2 workstream (3D scene + spatial interaction) implemented:**
-  procedural circuit board, gate modules with distinct silhouettes, sockets,
-  signal traces, input switches, output LED, staging area, workspace
-  perimeter handle, snap validation with deterministic tie-breaking, transform
-  clamping, and a Three.js-free `SceneController` state machine driving both
-  touch and (future) hand input through one contract.
 - ✅ Frozen shared contracts (`src/types/`) + Zustand store skeleton.
-- ✅ 34 unit tests passing (truth table, snapping, clamping, gesture
-  priority/cancellation, wrist rotation math).
 - 🔲 Member 1 (UI/Figma/i18n), Member 3 (camera/MediaPipe), Member 4
   (lesson/tutor Worker) — stubs in place; implement in your owned folders.
+
+## Branch layout
+
+| Branch | Contents |
+|---|---|
+| `main` | Integration baseline: scaffold, config, frozen contracts (`src/types/`), store, other members' stubs, Worker shell. Always buildable. |
+| `feature/spatial-scene` | **Member 2's complete workstream**: `src/scene/` (procedural board, gates, sockets, traces, LED, staging, perimeter handle), `src/interaction/` (SceneController, snap, clamp + 30 unit tests), and the `GuidedLabScreen` touch harness. Merge into `main` at an integration checkpoint. |
+
+To see the full interactive scene today:
+
+```bash
+git checkout feature/spatial-scene
+npm install && npm run dev
+```
 
 ## Quick start
 
@@ -44,11 +50,16 @@ hackathon ILMU endpoint/model/key. Never commit `.dev.vars` or put keys in
 
 ## Try the scene today
 
-`npm run dev` → open the app → **Spawn AND** / **Spawn XOR** buttons spawn
-gates in staging → drag a gate with mouse/touch onto the highlighted socket
-→ release to snap. Wrong gate near a socket = red rejection + return to
-staging; release in empty space = cancel. A/B toggles drive the live signal
-traces and LED from the deterministic evaluator.
+```bash
+git checkout feature/spatial-scene
+npm run dev
+```
+
+**Spawn AND** / **Spawn XOR** buttons spawn gates in staging → drag a gate
+with mouse/touch onto the highlighted socket → release to snap. Wrong gate
+near a socket = red rejection + return to staging; release in empty space =
+cancel. A/B toggles drive the live signal traces and LED from the
+deterministic evaluator.
 
 ## Repository ownership map
 
