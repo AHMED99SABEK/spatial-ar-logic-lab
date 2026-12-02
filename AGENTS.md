@@ -27,8 +27,8 @@ a real phone).
 
 ## Reading order (every session)
 
-1. `Spatial_AR_Logic_Lab_Consolidated_Master_SDD.md` — product/technical source of truth (sections relevant to your task only)
-2. `Spatial_AR_Logic_Lab_4_Member_Team_Plan.md` §6 — your role's prompt template
+1. `docs/spec/Spatial_AR_Logic_Lab_Consolidated_Master_SDD.md` — product/technical source of truth (sections relevant to your task only)
+2. `docs/spec/Spatial_AR_Logic_Lab_4_Member_Team_Plan.md` §6 — your role's prompt template
 3. `INTEGRATION_CONTRACTS.md` — frozen shared TypeScript interfaces; never invent competing types
 4. This file + `DECISIONS.md` — standing rules and prior decisions
 5. `docs/questions/` — the mailbox (see below)

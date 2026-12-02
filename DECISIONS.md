@@ -134,3 +134,29 @@ and owner-approved.
 **Impact:** Member 1's login UI reverts to the D011 dev-default in-memory
 session. No other members affected. Member 4's scope unchanged (the Worker
 tutor endpoint remains the only server-side API in the MVP).
+
+## D013 — 2026-12-02 — AI tutor rate-limiting posture (Member 4's PR #7 request)
+
+**Decision:** Per-isolate in-Worker rate limiter for development and the
+hackathon demo; distributed rate limiting (Durable Objects or a Cloudflare
+Rate Limiting binding) required before the live, credential-backed tutor
+endpoint is exposed publicly. Client-side debounce/cooldown (SDD §9.5)
+stays mandatory regardless.
+
+**Reason:** Matches SDD §19.8: edge rate limiting is approximate and
+per-location — adequate for abuse reduction in a controlled demo, not a
+claimed strict global quota. Member 4 proposed this; integration lead
+accepts. Post-hackathon upgrade path documented so the residual exposure
+is a known, deliberate trade rather than an oversight.
+
+**Impact:** No runtime change now. Worker keeps the per-isolate limiter.
+Public exposure of `/api/tutor` with live credentials is gated on the
+distributed upgrade + owner sign-off.
+
+## D014-note — 2026-12-02 — Specification documents added to the repo
+
+The Master SDD and 4-member team plan now live in `docs/spec/` (from the
+owner's local copies). `AGENTS.md` reading order updated to the in-repo
+paths. Every agent session can now read the authoritative spec; previously
+the documents existed only on the owner's machine and agents relied on
+summaries (Member 4's PR #7 flagged this gap).
