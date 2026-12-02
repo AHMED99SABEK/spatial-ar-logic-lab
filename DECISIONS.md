@@ -275,4 +275,43 @@ client-side dev session is the honest maximum; the wiring point for a
 real backend is `AuthService.signIn/restoreSession`. Spec §8's
 "role verified by the backend" will hold only after that lands.
 
+## D014 — 2026-12-02 — Database architecture: Cloudflare D1 + real auth API
+
+**Decision:** Database is **D1 (SQLite)** — the project runs on Cloudflare
+Workers and had NO database, so D1 adds zero npm deps and matches the
+deploy target. Full schema in `migrations/0001_initial_schema.sql` (18
+tables: users/roles/profiles/interests/preferences/onboarding/labs/
+sessions/events/projects/resources/completions/activity/notifications/
+admin-audit, with FKs, CHECK/UNIQUE constraints, 13 indexes); seed in
+`migrations/0002_seed_dev.sql` (idempotent: roles, institutions, 14
+interests, categories, the one real MVP lab, and the dev admin with a
+REAL PBKDF2-SHA256 hash of the owner-approved default password).
+
+Worker auth API (`worker/index.ts` + `worker/auth.ts`):
+`POST /api/auth/login`, `GET /api/auth/session`, `POST /api/auth/logout`,
+`GET /api/me/profile`. PBKDF2 password verification, HMAC-signed 7-day
+tokens, **role read from user_roles (never from email)**, uniform 401s
+(no account leak), activity logging on login (no credentials ever
+logged). Tutor stub untouched. `@cloudflare/workers-types` added as a
+devDependency for D1 typing (approved deviation from the no-new-deps
+rule: types-only, no runtime code).
+
+**Ownership note:** database is Member 4 / integration-lead scope per
+AGENTS.md; this was implemented on the repo owner's direct assignment
+(Owner request, this session), which AGENTS.md treats as written
+approval. Member 4 should review and adopt.
+
+**Verified (commands actually run):** migrations applied locally via
+wrangler; seeded admin login returns an admin-role token (curl);
+wrong-password and bad-email both return uniform 401; session route
+returns claims with token / 401 without; FK constraint fails on ghost
+user; CHECK fails on invalid role; UNIQUE fails on duplicate email;
+seed re-run is idempotent (1 admin, 1 lab, 14 interests, 4 roles).
+Typecheck 0 errors; 138/138 tests; build passes.
+
+**Security posture:** password plaintext appears nowhere in the repo
+(only its PBKDF2 hash); dev-only seed must not run against production;
+`AUTH_SECRET` must be set in production (dev fallback is insecure);
+rotate the admin password before production.
+
 **Impact:** None on functionality.
