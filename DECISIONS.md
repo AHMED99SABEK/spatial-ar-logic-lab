@@ -160,3 +160,25 @@ owner's local copies). `AGENTS.md` reading order updated to the in-repo
 paths. Every agent session can now read the authoritative spec; previously
 the documents existed only on the owner's machine and agents relied on
 summaries (Member 4's PR #7 flagged this gap).
+
+## D015 — 2026-12-02 — AI tutor model: ILMU ilmu-glm-5.3-flash (owner ruling)
+
+**Decision:** The tutor Worker uses `ilmu-glm-5.3-flash` via
+`https://api.ilmu.ai/v1` (OpenAI-compatible, Bearer auth). Confirmed
+values live in `.dev.vars.example`; the real key is a Worker secret /
+`.dev.vars` only (gitignored, verified).
+
+**Reason:** The owner's ILMU account has an RM 20 PAYG balance. GLM models
+are PAYG-only (plan tokens do not cover them — consistent with another
+team's report of credit deduction, and ILMU's documented billing). At flash
+rates the tutor's call profile (≈400 in + 120 out tokens) costs ≈ RM 0.0005
+per call → RM 20 funds ≈ 44,000 calls, removing any exhaustion risk across
+development and demo. The full glm-5.3 was also affordable (≈ RM 0.004/call)
+but flash was chosen for headroom. Gemini was considered as a free-tier
+fallback but is unnecessary at this budget.
+
+**Impact:** Q002 (the endpoint/model blocker) is answered — Member 4 is
+unblocked to implement the full Worker tutor (SDD §9.4). Budget-guard
+requirements recorded with it: fixed system-prompt prefix (prompt-cache
+eligible), bounded output (SDD 40–80 words doubles as cost control), and
+402/429 upstream errors must route to the local fallback library (§9.5).
