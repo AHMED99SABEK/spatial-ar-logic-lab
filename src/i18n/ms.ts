@@ -152,11 +152,12 @@ export const ms: TranslationKeys = {
     submit: "Log masuk",
     noAccount: "Tidak ada akaun?",
     devDefaultHint:
-      "Binaan demo: tiada bahagian belakang pengesahan. Satu akaun lalai diterima — e-mel admin@email.com, kata laluan admin123123. Tiada apa-apa disimpan atau dihantar.",
+      "Binaan pembangunan: log masuk disahkan oleh API pengesahan aplikasi. Pentadbir pembangunan yang disemai tersedia — e-mel admin@email.com, kata laluan admin123123 (putar sebelum produksi).",
     errors: {
       required: "Masukkan e-mel dan kata laluan anda.",
       invalid: "E-mel atau kata laluan tidak sah.",
       invalidEmail: "Masukkan alamat e-mel yang sah.",
+      network: "Tidak dapat menghubungi perkhidmatan log masuk. Semak sambungan anda dan cuba lagi.",
     },
   },
   login: {

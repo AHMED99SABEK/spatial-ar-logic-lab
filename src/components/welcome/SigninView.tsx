@@ -2,23 +2,22 @@ import { useState } from "react";
 import type { FormEvent } from "react";
 import { ArrowRight, Box, Brain, Eye, EyeOff, Lock, Mail, Zap } from "lucide-react";
 import { useT } from "../../i18n";
-import { signIn, type Role } from "../../services/AuthService";
+import { ApiAuthError, signIn, type Role } from "../../services/AuthService";
 import { CubeLogo } from "./WelcomeView";
 import { SpatialIllustration } from "./SpatialIllustration";
 import { FeatureStrip } from "./JourneyShared";
 
 /**
  * Login page (Page 00) — the application's entry point for unauthenticated
- * visitors, in the shared journey identity. Supersedes the earlier
- * welcome-first entry (D013).
+ * visitors, in the shared journey identity. Supersedes the D013 welcome-first
+ * entry.
  *
- * Auth is the D011 dev-default (no backend exists): admin@email.com /
- * admin123123 succeeds and routes to the ADMIN dashboard; anything else
- * gets the generic invalid-credentials error. "Remember me" persists the
- * session per AuthService (email + role only — never the password).
- * Forgot-password is a documented-unavailable note (no recovery flow
- * exists), not a fake confirmation. Social login buttons are omitted —
- * no provider is configured.
+ * Auth is the REAL Worker API (D014): POST /api/auth/login verifies the
+ * PBKDF2-hashed password and returns the server-assigned roles (read from
+ * user_roles — never the email). "Remember me" chooses where the token is
+ * stored (local vs session storage); the password is never stored anywhere.
+ * Forgot-password remains a documented-unavailable note (no recovery flow
+ * exists), and social login stays omitted — no provider is configured.
  */
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -26,6 +25,7 @@ export function LoginPage({
   onSuccess,
   onCreateAccount,
 }: {
+  /** Receives the SERVER-provided email + role after a successful login. */
   onSuccess: (email: string, role: Role) => void;
   onCreateAccount: () => void;
 }) {
@@ -39,7 +39,7 @@ export function LoginPage({
   const [forgotNote, setForgotNote] = useState(false);
   const [busy, setBusy] = useState(false);
 
-  const onSubmit = (e: FormEvent) => {
+  const onSubmit = async (e: FormEvent) => {
     e.preventDefault();
     if (busy) return;
     setFormError(null);
@@ -56,15 +56,20 @@ export function LoginPage({
     }
     setEmailError(null);
     setBusy(true);
-    window.setTimeout(() => {
-      const session = signIn(email, password, remember);
-      if (session) {
-        onSuccess(session.email, session.role);
+    try {
+      const session = await signIn(email, password, remember);
+      const role: Role = session.user.roles.includes("admin") ? "admin" : "user";
+      onSuccess(session.user.email, role);
+    } catch (err) {
+      if (err instanceof ApiAuthError) {
+        setFormError(
+          err.kind === "network" ? t("signin.errors.network") : t("signin.errors.invalid")
+        );
       } else {
-        setFormError(t("signin.errors.invalid"));
-        setBusy(false);
+        setFormError(t("signin.errors.network"));
       }
-    }, 300);
+      setBusy(false);
+    }
   };
 
   return (

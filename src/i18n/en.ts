@@ -150,11 +150,12 @@ export const en = {
     submit: "Sign in",
     noAccount: "Don't have an account?",
     devDefaultHint:
-      "Demo build: no authentication backend exists. A default account is accepted — email admin@email.com, password admin123123. Nothing is stored or sent anywhere.",
+      "Development build: sign-in is verified by the app's authentication API. A seeded development administrator is available — email admin@email.com, password admin123123 (rotate before production).",
     errors: {
       required: "Enter your email and password.",
       invalid: "Invalid email or password.",
       invalidEmail: "Enter a valid email address.",
+      network: "Could not reach the sign-in service. Check your connection and try again.",
     },
   },
   login: {

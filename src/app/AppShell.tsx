@@ -69,21 +69,26 @@ export function useResolvedTheme(): "light" | "dark" {
 
 export function AppShell() {
   const settings = useAppStore((s) => s.settings);
-  // Entry point (Page 00, D013): unauthenticated visitors land on the login
-  // page; a restored session routes by role — admin → admin dashboard,
-  // user → user dashboard. The marketing welcome page is reachable via
-  // "Create Account" (public marketing/registration path), not shown to
-  // returning sessions.
-  // Role is tracked for future route guards; the view state already encodes
-  // the initial role-based destination.
-  const [, setRole] = useState<"admin" | "user" | null>(() => {
-    const session = restoreSession();
-    return session?.role ?? null;
-  });
-  const [view, setView] = useState<AppView>(() => {
-    const session = restoreSession();
-    return session ? (session.role === "admin" ? "admin-dashboard" : "dashboard") : "login";
-  });
+  // Entry point (Page 00, D013/D015): unauthenticated visitors land on the
+  // login page. On load the stored token is RE-VERIFIED against the real
+  // /api/auth/session (AuthService.restoreSession) — a stale/expired token
+  // routes to login. Role-based destination: admin → admin dashboard,
+  // user → user dashboard; the role always comes from the server response,
+  // never client state. While the async check runs we show the login page
+  // rather than flash a dashboard we can't confirm.
+  const [view, setView] = useState<AppView>("login");
+  useEffect(() => {
+    let cancelled = false;
+    void restoreSession().then((session) => {
+      if (cancelled || !session) return;
+      setPendingEmail(session.user.email);
+      setView(session.user.roles.includes("admin") ? "admin-dashboard" : "dashboard");
+    });
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   // Remember where settings was opened from so Back returns there.
   const [settingsReturn, setSettingsReturn] = useState<AppView>("dashboard");
   // Whether the next "open lab" goes through onboarding (first entry) or
@@ -133,11 +138,10 @@ export function AppShell() {
     document.documentElement.setAttribute("data-font-size", settings.fontSize);
   }, [settings.fontSize]);
 
-  // Sign-out: clear the persisted dev session (whichever store holds it)
-  // and return to the login entry.
+  // Sign-out: notify the API, drop the local token (whichever store holds
+  // it), and return to the login entry.
   const doSignOut = () => {
-    authSignOut();
-    setRole(null);
+    void authSignOut();
     setPendingEmail("");
     setPendingName("");
     setFirstLabEntry(true);
@@ -149,11 +153,8 @@ export function AppShell() {
       {showLogin ? (
         <LoginPage
           onSuccess={(email, signedRole) => {
-            // Dev-default sign-in (D011/D013): route by role. The only
-            // seeded account is the admin; regular users exist only after a
-            // real backend lands.
+            // Real sign-in (D015): route by the SERVER-provided role.
             setPendingEmail(email);
-            setRole(signedRole);
             setFirstLabEntry(false);
             setView(signedRole === "admin" ? "admin-dashboard" : "dashboard");
           }}
