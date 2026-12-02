@@ -1,10 +1,13 @@
 /**
- * Worker entry — Member 4 (stub). POST /api/tutor proxy to the confirmed
- * ILMU GLM 5.3 endpoint. The real implementation must validate the request
- * schema (TutorRequest from ../src/types/tutor), bound sizes, apply a
- * timeout, keep the system prompt server-side, and allowlist the upstream
- * host (SDD 9.4).
+ * Worker entry — Member 4. Routes /api/tutor to the tutor route handler;
+ * everything else falls through to static assets (unchanged behavior).
+ * All /api/* traffic runs the Worker first (wrangler.jsonc
+ * run_worker_first), so unrelated application routes are preserved by
+ * delegating non-tutor paths straight to ASSETS.
  */
+
+import { handleTutorRoute } from "./tutorRoute";
+import { createRateLimitState, type RateLimitState } from "./rateLimit";
 
 export interface Env {
   ASSETS: { fetch(request: Request): Promise<Response> };
@@ -17,27 +20,17 @@ interface ExportedHandlerShape {
   fetch(request: Request, env: Env): Promise<Response>;
 }
 
-function json(body: unknown, status: number): Response {
-  return new Response(JSON.stringify(body), {
-    status,
-    headers: { "Content-Type": "application/json" },
-  });
-}
+// One limiter per isolate (see worker/rateLimit.ts for the documented
+// limits of in-memory state).
+let rateLimitState: RateLimitState | null = null;
 
 const worker: ExportedHandlerShape = {
   async fetch(request: Request, env: Env): Promise<Response> {
-    const url = new URL(request.url);
-
-    if (url.pathname === "/api/tutor") {
-      if (request.method !== "POST") {
-        return json({ error: "method-not-allowed" }, 405);
-      }
-      if (!request.headers.get("Content-Type")?.includes("application/json")) {
-        return json({ error: "unsupported-media-type" }, 415);
-      }
-      // Member 4: full validation + upstream call per SDD 9.4.
-      return json({ reply: "", error: "tutor-not-implemented" }, 501);
-    }
+    const tutorResponse = await handleTutorRoute(request, {
+      env,
+      rateLimitState: (rateLimitState ??= createRateLimitState()),
+    });
+    if (tutorResponse) return tutorResponse;
 
     return env.ASSETS.fetch(request);
   },
