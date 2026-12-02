@@ -172,7 +172,7 @@ export function TutorPanel() {
         <PopoverTrigger asChild>
           <button
             aria-label={t("tutor.open")}
-            className="relative flex size-[52px] items-center justify-center rounded-full bg-primary text-on-primary
+            className="relative flex size-[52px] items-center justify-center rounded-full bg-action text-on-action
               shadow-elevation-2 transition-transform focus-visible:outline-2 focus-visible:outline-primary
               focus-visible:outline-offset-2 active:scale-95"
           >
@@ -283,8 +283,8 @@ export function TutorPanel() {
               type="submit"
               aria-label={t("tutor.send")}
               disabled={busy || !draft.trim()}
-              className="flex size-11 shrink-0 items-center justify-center rounded-md bg-primary text-on-primary
-                transition-colors hover:bg-primary-strong disabled:opacity-50 focus-visible:outline-2
+              className="flex size-11 shrink-0 items-center justify-center rounded-md bg-action text-on-action
+                transition-colors hover:bg-action-strong disabled:opacity-50 focus-visible:outline-2
                 focus-visible:outline-primary focus-visible:outline-offset-2"
             >
               <Send className="size-5" aria-hidden />

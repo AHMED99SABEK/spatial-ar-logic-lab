@@ -47,7 +47,7 @@ export function BottomSheet({
     <section
       aria-labelledby={titleId}
       className={`absolute inset-x-3 bottom-3 z-10 flex flex-col overflow-hidden rounded-lg
-        border border-border bg-surface-overlay/95 shadow-elevation-2 transition-[max-height] duration-200 ${heightClass}`}
+        border border-border bg-surface-raised/95 shadow-elevation-2 transition-[max-height] duration-[220ms] ease-out ${heightClass}`}
     >
       {/* Drag handle + mode header — the always-visible control row */}
       <div className="flex shrink-0 items-center gap-2 px-3 pt-2">

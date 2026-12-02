@@ -35,8 +35,8 @@ export function HomeView({
         className="pointer-events-none absolute inset-0 opacity-[0.05]"
         style={{
           backgroundImage:
-            "linear-gradient(#27C5D9 1px, transparent 1px), linear-gradient(90deg, #27C5D9 1px, transparent 1px)",
-          backgroundSize: "44px 44px",
+            "linear-gradient(var(--color-grid) 1px, transparent 1px), linear-gradient(90deg, var(--color-grid) 1px, transparent 1px)",
+          backgroundSize: "42px 42px",
         }}
         aria-hidden
       />

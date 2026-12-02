@@ -157,7 +157,7 @@ export function WorkspaceView({ onExit }: { onExit: () => void }) {
           focus-visible:outline-2 focus-visible:outline-primary focus-visible:outline-offset-2
           ${
             value === 1
-              ? "border-primary bg-primary text-on-primary"
+              ? "border-action bg-action text-on-action"
               : "border-border bg-surface-raised text-text-primary hover:border-border-strong"
           }`}
       >
@@ -167,7 +167,7 @@ export function WorkspaceView({ onExit }: { onExit: () => void }) {
   };
 
   return (
-    <div className="relative h-full w-full overflow-hidden bg-[#0B1220]">
+    <div className="relative h-full w-full overflow-hidden bg-page">
       {/* C. 3D viewport — LabScene renders the camera feed (videoElement)
           under a transparent canvas with the board, gates, sockets, traces,
           switches, LED, staging area and perimeter handle. Camera-RELATIVE

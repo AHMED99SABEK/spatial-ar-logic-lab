@@ -42,7 +42,7 @@ export function ObjectiveCard() {
   };
 
   return (
-    <div className="pointer-events-none rounded-lg border border-border bg-surface-overlay/90 p-3 shadow-elevation-2">
+    <div className="pointer-events-none rounded-lg border border-border bg-surface-raised/95 p-3 shadow-elevation-2">
       <div className="flex items-center justify-between gap-2">
         <button
           onClick={() => setCollapsed((c) => !c)}
