@@ -22,13 +22,15 @@ export function PopoverContent({
   className = "",
   align = "end",
   side = "top",
-}: PopoverContentProps) {
+  onOpenAutoFocus,
+}: PopoverContentProps & { onOpenAutoFocus?: (e: Event) => void }) {
   return (
     <PopoverPrimitive.Portal>
       <PopoverPrimitive.Content
         align={align}
         side={side}
         sideOffset={8}
+        onOpenAutoFocus={onOpenAutoFocus}
         className={`z-50 max-h-[min(60vh,420px)] w-80 max-w-[calc(100vw-2rem)] overflow-y-auto rounded-lg
           border border-border bg-surface-overlay p-4 shadow-elevation-2
           focus-visible:outline-2 focus-visible:outline-primary ${className}`}

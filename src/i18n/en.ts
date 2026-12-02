@@ -235,6 +235,13 @@ export const en = {
   tutor: {
     open: "Open AI tutor",
     close: "Close tutor",
+    retry: "Retry",
+    badge: "ILMU Tutor",
+    suggest: {
+      state: "Why is the output what it is?",
+      step: "Help with my current step",
+      andGate: "What does the AND gate do?",
+    },
     title: "AI Tutor",
     placeholder: "Ask about this circuit…",
     send: "Send",

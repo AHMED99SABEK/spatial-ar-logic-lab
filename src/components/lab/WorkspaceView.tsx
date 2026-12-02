@@ -94,6 +94,9 @@ export function WorkspaceView({ onExit }: { onExit: () => void }) {
     (outcome: PlacementOutcome) => {
       if (outcome.kind === "invalid") {
         setFeedback("invalid");
+        // Page 07 (D027): a mistake makes a tutor hint available — badge the
+        // bubble (never auto-opens the panel).
+        window.dispatchEvent(new CustomEvent("tutor-hint-available"));
         window.setTimeout(() => setFeedback((f) => (f === "invalid" ? null : f)), 4000);
       } else if (outcome.kind === "cancelled") {
         setFeedback("cancelled");

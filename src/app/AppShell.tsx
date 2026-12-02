@@ -97,8 +97,11 @@ export function AppShell() {
   return (
     <LanguageProvider>
       <div className="flex h-dvh w-full justify-center bg-surface">
-        {/* Phone-width app column on wider screens; full-bleed on mobile. */}
-        <div className="relative flex h-full w-full max-w-md flex-col pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)]">
+        {/* Screen-adaptive app column (D026): full-bleed on phones, grows
+            with the viewport up to a comfortable reading width on tablets/
+            desktops. No fixed 448px cap — the layout is driven by the
+            actual screen size. */}
+        <div className="relative flex h-full w-full max-w-2xl flex-col pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)]">
           {view === "home" && (
             <HomeView
               onStart={() => {

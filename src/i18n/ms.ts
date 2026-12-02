@@ -238,6 +238,13 @@ export const ms: TranslationKeys = {
   tutor: {
     open: "Buka penutor AI",
     close: "Tutup penutor",
+    retry: "Cuba lagi",
+    badge: "Penutor ILMU",
+    suggest: {
+      state: "Mengapa outputnya begitu?",
+      step: "Bantu langkah semasa saya",
+      andGate: "Apa fungsi gerbang AND?",
+    },
     title: "Penutor AI",
     placeholder: "Tanya tentang litar ini…",
     send: "Hantar",
