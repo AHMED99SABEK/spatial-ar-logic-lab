@@ -169,6 +169,13 @@ export const ms: TranslationKeys = {
     cancel: "Batal",
     buildMode: "Bina",
     testMode: "Uji",
+    levelHigh: "TINGGI",
+    levelLow: "RENDAH",
+    objectiveStepShort: "Langkah {current} daripada {total}",
+    sheet: {
+      expand: "Kembangkan panel",
+      collapse: "Runtuhkan panel",
+    },
     handTrackingOn: "Aktifkan penjejakan tangan",
     handTrackingOff: "Nyahaktifkan penjejakan tangan",
     testHeading: "Uji litar",

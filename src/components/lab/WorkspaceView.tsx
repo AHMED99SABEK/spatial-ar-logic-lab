@@ -1,4 +1,4 @@
-import { Home, RotateCcw, FlaskConical, Wrench, Lightbulb, Hand } from "lucide-react";
+import { Home, RotateCcw, FlaskConical, Wrench, Hand } from "lucide-react";
 import { useCallback, useMemo, useRef, useState } from "react";
 import { LabScene } from "../../scene/LabScene";
 import { HandInputBridge } from "../../scene/HandInputBridge";
@@ -10,6 +10,7 @@ import { TrackingChip } from "./TrackingChip";
 import { TutorPanel } from "./TutorPanel";
 import { CompletionOverlay } from "./CompletionOverlay";
 import { GateSelector } from "./GateSelector";
+import { BottomSheet } from "./BottomSheet";
 import { createLessonFlow, describeTestResult } from "./lessonFlow";
 import { evaluateCircuit } from "../../types/circuit";
 import type { InteractionFrame, PlacementOutcome } from "../../types/interaction";
@@ -17,14 +18,24 @@ import type { InteractionFrame, PlacementOutcome } from "../../types/interaction
 type Feedback = "invalid" | "cancelled" | "trackingLost" | "cameraInterrupted" | null;
 
 /**
- * Main AR workspace (the product). Owns UI only: mounts Member 2's LabScene,
- * emits SceneCommands over the frozen scene-command channel, and advances the
- * lesson through the shared store. Circuit interaction lives in the scene.
+ * Main AR Workspace (Page 05, SDD §4.5–4.8, D024). Owns UI only: mounts
+ * Member 2's LabScene (transparent canvas over the camera feed, board +
+ * gates + sockets + traces + LED + staging + perimeter handle all live in
+ * the scene), emits SceneCommands over the frozen channel, and advances
+ * the lesson through the shared store.
+ *
+ * Layers (spec §2): A top HUD (back, lab title, real camera/tracking
+ * status, reset + hand-tracking controls); B collapsible objective card;
+ * C the 3D viewport (camera-first, desk-style — camera-RELATIVE, not
+ * world-anchored AR); D the floating AI assistant (TutorPanel, bottom-
+ * right, clear of the circuit midsection); E the shared expandable
+ * BottomSheet (collapsed/half/expanded) hosting Build and Test modes —
+ * mode switches never reset circuit state or lesson progress (all state
+ * lives in the store; the sheet is pure layout).
  *
  * Correction B (evaluator contract): evaluateCircuit is context-free, so
  * before both gates are placed its result is presented as a clearly-labeled
- * PREVIEW of the target circuit, never as the learner's circuit output. The
- * real output is shown only in test mode once sockets show both gates placed.
+ * PREVIEW of the target circuit, never as the learner's output.
  */
 export function WorkspaceView({ onExit }: { onExit: () => void }) {
   const t = useT();
@@ -52,12 +63,11 @@ export function WorkspaceView({ onExit }: { onExit: () => void }) {
   const [, setVideoTick] = useState(0);
   const [testFeedback, setTestFeedback] = useState<"case1" | "case2" | "other" | null>(null);
   const [feedback, setFeedback] = useState<Feedback>(null);
-  const [showTruthTable, setShowTruthTable] = useState(false);
 
   const lessonFlow = useMemo(() => createLessonFlow(), []);
 
   const circuitComplete = sockets.gate_slot_1 !== null && sockets.gate_slot_2 !== null;
-  const { finalOutput } = evaluateCircuit({ a: inputA, b: inputB });
+  const { andOutput, finalOutput } = evaluateCircuit({ a: inputA, b: inputB });
 
   const onPlacementOutcome = useCallback(
     (outcome: PlacementOutcome) => {
@@ -108,13 +118,38 @@ export function WorkspaceView({ onExit }: { onExit: () => void }) {
   const inBuild = labMode === "build" && lessonPhase !== "complete";
   const showFeedback = feedback ?? recovery;
 
+  // HIGH/LOW state labels (spec §4) — text, not color alone.
+  const level = (v: 0 | 1) => (v ? t("workspace.levelHigh") : t("workspace.levelLow"));
+
+  const inputSwitch = (which: "a" | "b") => {
+    const value = which === "a" ? inputA : inputB;
+    const toggle = () => toggleInput(which);
+    return (
+      <button
+        aria-pressed={value === 1}
+        aria-label={`${t("workspace.input")} ${which.toUpperCase()}`}
+        onClick={toggle}
+        className={`min-h-11 min-w-14 rounded-md border px-3 font-mono text-body font-semibold transition-colors
+          focus-visible:outline-2 focus-visible:outline-primary focus-visible:outline-offset-2
+          ${
+            value === 1
+              ? "border-primary bg-primary text-on-primary"
+              : "border-border bg-surface-raised text-text-primary hover:border-border-strong"
+          }`}
+      >
+        {which.toUpperCase()} = {value}
+      </button>
+    );
+  };
+
   return (
     <div className="relative h-full w-full overflow-hidden bg-[#0B1220]">
-      {/* Scene host: LabScene renders its own dark fallback when no camera
-          feed is attached. Full-height keeps the board central; HUD hugs the
-          edges so the socket midsection stays clear. HandInputBridge owns the
-          camera/tracker lifecycle and the hand reticle; any failure inside it
-          degrades to touch-only — the lesson stays playable (hard rule 3). */}
+      {/* C. 3D viewport — LabScene renders the camera feed (videoElement)
+          under a transparent canvas with the board, gates, sockets, traces,
+          switches, LED, staging area and perimeter handle. Camera-RELATIVE
+          desk view (not world-anchored AR). The bridge owns the camera/
+          tracker lifecycle and the hand reticle; failures degrade to
+          touch-only — the lesson stays playable (hard rule 3). */}
       <HandInputBridge
         videoRef={videoRef}
         onFrame={(frame) => handFrameEmitterRef.current?.(frame)}
@@ -132,9 +167,49 @@ export function WorkspaceView({ onExit }: { onExit: () => void }) {
         </div>
       </HandInputBridge>
 
-      {/* Top HUD */}
+      {/* A. Top HUD */}
       <div className="pointer-events-none absolute inset-x-3 top-3 z-10 flex flex-col gap-2">
+        {/* Lab title row (spec 2A) */}
+        <div className="flex items-center gap-2">
+          <div className="pointer-events-auto">
+            <Dialog>
+              <DialogTrigger asChild>
+                <IconButton
+                  aria-label={t("workspace.backToHome")}
+                  className="bg-surface-overlay/90 shadow-elevation-2"
+                >
+                  <Home className="size-5" aria-hidden />
+                </IconButton>
+              </DialogTrigger>
+              <DialogContent title={t("workspace.exitConfirmTitle")} closeLabel={t("workspace.cancel")}>
+                <p>{t("workspace.exitConfirmBody")}</p>
+                <div className="mt-4 flex gap-2">
+                  <DialogClose asChild>
+                    <Button variant="secondary" block>
+                      {t("workspace.exitStay")}
+                    </Button>
+                  </DialogClose>
+                  <DialogClose asChild>
+                    <Button variant="danger" block onClick={onExit}>
+                      {t("workspace.exitLeave")}
+                    </Button>
+                  </DialogClose>
+                </div>
+              </DialogContent>
+            </Dialog>
+          </div>
+          <span
+            className="truncate rounded-full border border-border bg-surface-overlay/90 px-3 py-1.5
+              text-caption font-semibold text-text-primary shadow-elevation-1"
+          >
+            {t("labSelect.circuitLab.title")}
+          </span>
+        </div>
+
+        {/* B. Objective card (collapsible) */}
         <ObjectiveCard />
+
+        {/* Status + controls */}
         <div className="flex items-center justify-between gap-2">
           <div className="pointer-events-auto flex flex-wrap items-center gap-1.5">
             <TrackingChip />
@@ -153,17 +228,6 @@ export function WorkspaceView({ onExit }: { onExit: () => void }) {
             </Tooltip>
           </div>
           <div className="pointer-events-auto flex items-center gap-1.5">
-            <span
-              className="flex items-center gap-1.5 rounded-full border border-border bg-surface-overlay/90 px-2.5 py-1.5
-                text-caption font-medium text-text-primary shadow-elevation-1"
-            >
-              {inBuild ? (
-                <Wrench className="size-3.5 text-primary" aria-hidden />
-              ) : (
-                <FlaskConical className="size-3.5 text-accent" aria-hidden />
-              )}
-              {inBuild ? t("workspace.buildMode") : t("workspace.testMode")}
-            </span>
             <Tooltip content={t("workspace.reset")}>
               <Dialog>
                 <DialogTrigger asChild>
@@ -190,42 +254,13 @@ export function WorkspaceView({ onExit }: { onExit: () => void }) {
                 </DialogContent>
               </Dialog>
             </Tooltip>
-            {/* Exit confirmation (Phase E): leaving resets scene-local state. */}
-            <Dialog>
-              <DialogTrigger asChild>
-                <IconButton
-                  aria-label={t("workspace.backToHome")}
-                  className="bg-surface-overlay/90 shadow-elevation-2"
-                >
-                  <Home className="size-5" aria-hidden />
-                </IconButton>
-              </DialogTrigger>
-              <DialogContent
-                title={t("workspace.exitConfirmTitle")}
-                closeLabel={t("workspace.cancel")}
-              >
-                <p>{t("workspace.exitConfirmBody")}</p>
-                <div className="mt-4 flex gap-2">
-                  <DialogClose asChild>
-                    <Button variant="secondary" block>
-                      {t("workspace.exitStay")}
-                    </Button>
-                  </DialogClose>
-                  <DialogClose asChild>
-                    <Button variant="danger" block onClick={onExit}>
-                      {t("workspace.exitLeave")}
-                    </Button>
-                  </DialogClose>
-                </div>
-              </DialogContent>
-            </Dialog>
           </div>
         </div>
       </div>
 
       {/* Non-blocking feedback banner (Phase C) — one surface at a time. */}
       {showFeedback && (
-        <div className="pointer-events-none absolute inset-x-3 top-[8.5rem] z-10">
+        <div className="pointer-events-none absolute inset-x-3 top-[10.5rem] z-10">
           <p
             role="status"
             className="rounded-md border border-warning/40 bg-warning-soft px-3 py-2 text-caption text-warning shadow-elevation-1"
@@ -241,126 +276,88 @@ export function WorkspaceView({ onExit }: { onExit: () => void }) {
         </div>
       )}
 
-      {/* Bottom panel */}
-      <div className="absolute inset-x-3 bottom-3 z-10 rounded-lg border border-border bg-surface-overlay/95 p-3 shadow-elevation-2">
-        {inBuild ? (
-          <div className="flex flex-col gap-3">
-            {/* Input exploration (correction B): preview is clearly labeled;
-                it shows the target circuit's response, not learner output. */}
-            <div className="rounded-md border border-border bg-surface-raised p-2.5">
-              <div className="flex items-center gap-2">
-                <Lightbulb className="size-4 shrink-0 text-accent" aria-hidden />
-                <span className="text-caption font-semibold text-text-primary">
-                  {t("workspace.exploreTitle")}
-                </span>
-                <span className="ml-auto font-mono text-caption text-accent">
-                  Y = {finalOutput}
-                </span>
+      {/* E. Shared expandable bottom sheet — Build/Test modes live here;
+          sheet position and mode switches never touch circuit state. */}
+      <BottomSheet
+        modeLabel={inBuild ? t("workspace.buildMode") : t("workspace.testMode")}
+        modeIcon={
+          inBuild ? <Wrench className="size-4 text-primary" aria-hidden /> : (
+            <FlaskConical className="size-4 text-accent" aria-hidden />
+          )
+        }
+        half={
+          inBuild ? (
+            <div className="flex flex-col gap-3">
+              {/* Input exploration (correction B): preview is clearly labeled;
+                  it shows the target circuit's response, not learner output. */}
+              <div className="rounded-md border border-border bg-surface-raised p-2.5">
+                <div className="flex items-center gap-2">
+                  <span className="text-caption font-semibold text-text-primary">
+                    {t("workspace.exploreTitle")}
+                  </span>
+                  <span className="ml-auto font-mono text-caption text-accent">Y = {finalOutput}</span>
+                </div>
+                <div className="mt-2 flex items-center gap-2">
+                  {inputSwitch("a")}
+                  {inputSwitch("b")}
+                  <span className="ml-auto text-[11px] leading-tight text-text-secondary">
+                    {circuitComplete ? t("workspace.circuitReady") : t("workspace.explorePreview")}
+                  </span>
+                </div>
               </div>
-              <div className="mt-2 flex items-center gap-2">
-                <button
-                  aria-pressed={inputA === 1}
-                  aria-label={`${t("workspace.input")} A`}
-                  onClick={() => toggleInput("a")}
-                  className={`min-h-11 min-w-14 rounded-md border px-3 font-mono text-body font-semibold transition-colors
-                    focus-visible:outline-2 focus-visible:outline-primary focus-visible:outline-offset-2
-                    ${
-                      inputA === 1
-                        ? "border-primary bg-primary text-on-primary"
-                        : "border-border bg-surface text-text-primary hover:border-border-strong"
-                    }`}
-                >
-                  A = {inputA}
-                </button>
-                <button
-                  aria-pressed={inputB === 1}
-                  aria-label={`${t("workspace.input")} B`}
-                  onClick={() => toggleInput("b")}
-                  className={`min-h-11 min-w-14 rounded-md border px-3 font-mono text-body font-semibold transition-colors
-                    focus-visible:outline-2 focus-visible:outline-primary focus-visible:outline-offset-2
-                    ${
-                      inputB === 1
-                        ? "border-primary bg-primary text-on-primary"
-                        : "border-border bg-surface text-text-primary hover:border-border-strong"
-                    }`}
-                >
-                  B = {inputB}
-                </button>
-                <span className="ml-auto text-[11px] leading-tight text-text-secondary">
-                  {circuitComplete ? t("workspace.circuitReady") : t("workspace.explorePreview")}
-                </span>
-              </div>
+              <GateSelector canvasHostRef={cameraHostRef} />
             </div>
-            <GateSelector canvasHostRef={cameraHostRef} />
-          </div>
-        ) : (
-          <div className="flex flex-col gap-2">
-            <p className="text-caption font-medium text-text-secondary">{t("workspace.testHeading")}</p>
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="text-body text-text-primary">{t("workspace.input")}</span>
-              <button
-                aria-pressed={inputA === 1}
-                onClick={() => toggleInput("a")}
-                className={`min-h-11 min-w-14 rounded-md border px-3 font-mono text-body font-semibold
-                  transition-colors focus-visible:outline-2 focus-visible:outline-primary focus-visible:outline-offset-2
-                  ${
-                    inputA === 1
-                      ? "border-primary bg-primary text-on-primary"
-                      : "border-border bg-surface-raised text-text-primary hover:border-border-strong"
-                  }`}
-              >
-                A = {inputA}
-              </button>
-              <button
-                aria-pressed={inputB === 1}
-                onClick={() => toggleInput("b")}
-                className={`min-h-11 min-w-14 rounded-md border px-3 font-mono text-body font-semibold
-                  transition-colors focus-visible:outline-2 focus-visible:outline-primary focus-visible:outline-offset-2
-                  ${
-                    inputB === 1
-                      ? "border-primary bg-primary text-on-primary"
-                      : "border-border bg-surface-raised text-text-primary hover:border-border-strong"
-                  }`}
-              >
-                B = {inputB}
-              </button>
-              <span className="ml-auto font-mono text-caption text-accent">Y = {finalOutput}</span>
-              <p className="w-full text-caption text-text-secondary">
+          ) : (
+            <div className="flex flex-col gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                {inputSwitch("a")}
+                {inputSwitch("b")}
+                {/* Intermediate AND output (G1) + final output, with HIGH/LOW labels */}
+                <span className="ml-auto flex items-center gap-1.5 font-mono text-caption text-text-secondary">
+                  G1 {level(andOutput)}
+                </span>
+                <span className="flex items-center gap-1.5 font-mono text-body font-semibold text-accent">
+                  Y {level(finalOutput)}
+                </span>
+              </div>
+              <p className="text-caption text-text-secondary">
                 {t("workspace.testProgress", { done: lessonFlow.guidedTestStep() })}
               </p>
+              {testFeedback && lessonPhase === "run-tests" && (
+                <p
+                  role="status"
+                  className={`rounded-md px-3 py-2 text-caption ${
+                    testFeedback === "other"
+                      ? "bg-warning-soft text-warning"
+                      : "bg-success-soft text-success"
+                  }`}
+                >
+                  {testFeedback === "case1"
+                    ? t("workspace.testPassed")
+                    : testFeedback === "case2"
+                      ? t("workspace.testPassed2")
+                      : t("workspace.testWrong")}
+                </p>
+              )}
             </div>
-            {testFeedback && lessonPhase === "run-tests" && (
-              <p
-                role="status"
-                className={`rounded-md px-3 py-2 text-caption ${
-                  testFeedback === "other"
-                    ? "bg-warning-soft text-warning"
-                    : "bg-success-soft text-success"
-                }`}
-              >
-                {testFeedback === "case1"
-                  ? t("workspace.testPassed")
-                  : testFeedback === "case2"
-                    ? t("workspace.testPassed2")
-                    : t("workspace.testWrong")}
-              </p>
-            )}
-            {/* Truth-table exploration (correction A): all four combos via
-                the evaluator; guided cases stay the checkpoints. */}
-            <button
-              className="self-start text-caption font-medium text-primary underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-primary"
-              onClick={() => setShowTruthTable((v) => !v)}
-              aria-expanded={showTruthTable}
-            >
-              {t("workspace.truthTableTitle")}
-            </button>
-            {showTruthTable && (
+          )
+        }
+        expanded={
+          inBuild ? (
+            <p className="text-caption leading-relaxed text-text-secondary">
+              {t("workspace.explorePreview")}
+            </p>
+          ) : (
+            <div className="flex flex-col gap-2">
+              {/* Truth-table exploration: all four combos via the evaluator;
+                  guided cases stay the checkpoints. */}
               <table className="w-full rounded-md border border-border bg-surface-raised text-caption">
                 <caption className="sr-only">{t("workspace.guidedNote")}</caption>
                 <thead>
                   <tr className="text-text-secondary">
                     <th scope="col" className="px-2 py-1.5 text-left font-medium">{t("workspace.truthTableHeaderA")}</th>
                     <th scope="col" className="px-2 py-1.5 text-left font-medium">{t("workspace.truthTableHeaderB")}</th>
+                    <th scope="col" className="px-2 py-1.5 text-left font-medium">G1</th>
                     <th scope="col" className="px-2 py-1.5 text-left font-medium">{t("workspace.truthTableHeaderY")}</th>
                   </tr>
                 </thead>
@@ -373,6 +370,7 @@ export function WorkspaceView({ onExit }: { onExit: () => void }) {
                         <tr key={`${a}${b}`} className={guided ? "bg-success-soft/60" : ""}>
                           <td className="px-2 py-1.5">{a}</td>
                           <td className="px-2 py-1.5">{b}</td>
+                          <td className="px-2 py-1.5">{r.andOutput}</td>
                           <td className="px-2 py-1.5">{r.finalOutput}</td>
                         </tr>
                       );
@@ -380,15 +378,15 @@ export function WorkspaceView({ onExit }: { onExit: () => void }) {
                   )}
                 </tbody>
               </table>
-            )}
-            {lessonPhase === "run-tests" && (
-              <p className="text-[11px] leading-tight text-text-secondary">{t("workspace.guidedNote")}</p>
-            )}
-          </div>
-        )}
-      </div>
+              {lessonPhase === "run-tests" && (
+                <p className="text-[11px] leading-tight text-text-secondary">{t("workspace.guidedNote")}</p>
+              )}
+            </div>
+          )
+        }
+      />
 
-      {/* AI Tutor — floating button + compact panel (ADR-009). */}
+      {/* D. Floating AI assistant (bottom-right, clear of the circuit) */}
       <TutorPanel />
 
       {lessonPhase === "complete" && (

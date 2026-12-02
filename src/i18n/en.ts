@@ -166,6 +166,13 @@ export const en = {
     cancel: "Cancel",
     buildMode: "Build",
     testMode: "Test",
+    levelHigh: "HIGH",
+    levelLow: "LOW",
+    objectiveStepShort: "Step {current} of {total}",
+    sheet: {
+      expand: "Expand panel",
+      collapse: "Collapse panel",
+    },
     handTrackingOn: "Enable hand tracking",
     handTrackingOff: "Disable hand tracking",
     testHeading: "Test the circuit",

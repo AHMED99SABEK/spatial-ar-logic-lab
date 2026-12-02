@@ -1,4 +1,5 @@
-import { Check, Lightbulb } from "lucide-react";
+import { Check, ChevronDown, ChevronUp, Lightbulb } from "lucide-react";
+import { useState } from "react";
 import { useT } from "../../i18n";
 import { useAppStore } from "../../store/useAppStore";
 import type { LessonPhase } from "../../store/useAppStore";
@@ -24,6 +25,7 @@ const PHASE_ORDER: LessonPhase[] = ["place-and", "place-xor", "run-tests"];
 
 export function ObjectiveCard() {
   const t = useT();
+  const [collapsed, setCollapsed] = useState(false);
   const lessonPhase = useAppStore((s) => s.lessonPhase);
   const inputA = useAppStore((s) => s.inputA);
   const inputB = useAppStore((s) => s.inputB);
@@ -42,10 +44,28 @@ export function ObjectiveCard() {
   return (
     <div className="pointer-events-none rounded-lg border border-border bg-surface-overlay/90 p-3 shadow-elevation-2">
       <div className="flex items-center justify-between gap-2">
-        <p className="text-caption font-medium uppercase tracking-wide text-text-secondary">
-          {t("workspace.objectiveLabel")}
-        </p>
-        {lessonPhase === "run-tests" && (
+        <button
+          onClick={() => setCollapsed((c) => !c)}
+          aria-expanded={!collapsed}
+          aria-controls="objective-details"
+          className="pointer-events-auto flex min-h-6 flex-1 items-center gap-1.5 rounded text-left
+            focus-visible:outline-2 focus-visible:outline-primary focus-visible:outline-offset-2"
+        >
+          <p className="text-caption font-medium uppercase tracking-wide text-text-secondary">
+            {t("workspace.objectiveLabel")}
+          </p>
+          {collapsed && (
+            <span className="text-caption font-semibold text-text-primary">
+              {t("workspace.objectiveStepShort", { current: currentIndex + 1, total: 3 })}
+            </span>
+          )}
+          {collapsed ? (
+            <ChevronDown className="size-3.5 shrink-0 text-text-secondary" aria-hidden />
+          ) : (
+            <ChevronUp className="size-3.5 shrink-0 text-text-secondary" aria-hidden />
+          )}
+        </button>
+        {!collapsed && lessonPhase === "run-tests" && (
           <span className="flex items-center gap-1 text-caption text-text-secondary">
             <Lightbulb
               className={`size-4 ${finalOutput ? "text-warning" : "text-text-secondary"}`}
@@ -55,6 +75,7 @@ export function ObjectiveCard() {
           </span>
         )}
       </div>
+      <div id="objective-details" className={collapsed ? "hidden" : ""}>
 
       {/* Step indicators: done = filled check, current = accent ring, upcoming = muted */}
       <ol className="mt-2 flex items-center gap-1" aria-label={t("workspace.objectiveLabel")}>
@@ -99,6 +120,7 @@ export function ObjectiveCard() {
           t(phaseKeys[lessonPhase])
         )}
       </p>
+      </div>
     </div>
   );
 }
