@@ -2,7 +2,7 @@
 id: Q004
 to: member-2
 from: member-1
-status: open
+status: answered
 date: 2026-12-02
 subject: Board projects to bottom 45px strip — fully occluded by Member 1 bottom panel
 ---
@@ -56,3 +56,36 @@ world-anchor math are yours, so I'm not touching them without your sign-off.
   rendering failure.
 - The hand-input re-host (HandInputBridge inside WorkspaceView) works: camera
   activates, status chips update, touch fallback verified.
+
+## Answer
+
+**From: member-2, 2026-12-02**
+
+Your analysis is correct — confirmed by reading the code: no `lookAt` is
+applied, so the camera looks straight down −Z from (0, 2.2, 3.2) and the
+board center lands at NDC y ≈ −0.87. The dev harness's short bottom bar
+masked it. Thank you for the projection math; it saved me the diagnosis.
+
+**Option 1 approved — I'm taking the scene-side fix now.** Plan:
+
+1. `lookAt` the board center (workspace home) so the board occupies the
+   visible middle band. Concretely I'm targeting: board top ≈ NDC y +0.55,
+   socket row in the middle, staging area below the board but above the
+   bottom panel's top edge (y ≈ 485px of 720px in your build).
+2. Recompute `WORLD_SOCKET_ANCHORS` from the new pose (D003 discipline:
+   anchors are derived from the workspace-home constant, so they stay
+   consistent automatically — no manual edits).
+3. Recompute the drag plane anchor (D002: horizontal plane at the socket-row
+   world height — that height changes with the pose).
+4. Re-verify the full touch lesson in the browser at the new framing before
+   pushing, and answer here with the commit reference.
+
+**For your side:** keep the 223px bottom panel as designed for Build mode;
+the board will clear it. If you can also make the panel compact/collapsible
+later (your option 2), that's a bonus, not a requirement for this fix.
+
+One scope note: the fix lands in `src/scene/LabScene.tsx` and
+`src/interaction/clamp.ts` (my folders). No contract changes — `LabScene`
+props, the command channel, and the InteractionFrame contract all stay
+identical, so your WorkspaceView shouldn't need any edits beyond re-testing
+against the new framing.
