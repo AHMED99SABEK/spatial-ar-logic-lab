@@ -8,7 +8,12 @@ import { WelcomeView } from "../components/welcome/WelcomeView";
 import { SignupView } from "../components/welcome/SignupView";
 import { EmailVerificationView } from "../components/welcome/EmailVerificationView";
 import { VerificationSuccessView } from "../components/welcome/VerificationSuccessView";
-import { SigninView } from "../components/welcome/SigninView";
+import { LoginPage } from "../components/welcome/SigninView";
+import {
+  restoreSession,
+  signOut as authSignOut,
+} from "../services/AuthService";
+import { AdminDashboardView } from "../components/welcome/AdminDashboardView";
 import { ProfileView } from "../components/welcome/ProfileView";
 import { GetStartedView } from "../components/welcome/GetStartedView";
 import { DashboardView } from "../components/welcome/DashboardView";
@@ -19,7 +24,7 @@ import { OnboardingView } from "../components/lab/OnboardingView";
 import { WorkspaceView } from "../components/lab/WorkspaceView";
 import { SettingsView } from "../components/lab/SettingsView";
 
-export type AppView = "home" | "signup" | "signin" | "verify" | "verify-success" | "profile" | "get-started" | "dashboard" | "lab-select" | "intro" | "onboarding" | "workspace" | "settings";
+export type AppView = "home" | "login" | "signup" | "signin" | "verify" | "verify-success" | "profile" | "get-started" | "dashboard" | "admin-dashboard" | "lab-select" | "intro" | "onboarding" | "workspace" | "settings";
 
 /** Explicit theme choice; module-scoped so it survives view changes (the
  *  frozen AppSettings contract has no theme field). "system" = follow OS. */
@@ -64,14 +69,28 @@ export function useResolvedTheme(): "light" | "dark" {
 
 export function AppShell() {
   const settings = useAppStore((s) => s.settings);
-  const [view, setView] = useState<AppView>("home");
+  // Entry point (Page 00, D013): unauthenticated visitors land on the login
+  // page; a restored session routes by role — admin → admin dashboard,
+  // user → user dashboard. The marketing welcome page is reachable via
+  // "Create Account" (public marketing/registration path), not shown to
+  // returning sessions.
+  // Role is tracked for future route guards; the view state already encodes
+  // the initial role-based destination.
+  const [, setRole] = useState<"admin" | "user" | null>(() => {
+    const session = restoreSession();
+    return session?.role ?? null;
+  });
+  const [view, setView] = useState<AppView>(() => {
+    const session = restoreSession();
+    return session ? (session.role === "admin" ? "admin-dashboard" : "dashboard") : "login";
+  });
   // Remember where settings was opened from so Back returns there.
-  const [settingsReturn, setSettingsReturn] = useState<AppView>("home");
+  const [settingsReturn, setSettingsReturn] = useState<AppView>("dashboard");
   // Whether the next "open lab" goes through onboarding (first entry) or
   // straight into the workspace (re-entry).
   const [firstLabEntry, setFirstLabEntry] = useState(true);
-  // Desktop (≥lg) enters through the marketing welcome page; phone-width
-  // viewports go straight into the app column (the product is phone-first).
+  // Desktop (≥lg) shows the wide journey pages; phone-width viewports go
+  // straight into the app column (the product is phone-first).
   const [wide, setWide] = useState(
     () => typeof window !== "undefined" && window.matchMedia("(min-width: 1024px)").matches
   );
@@ -82,18 +101,18 @@ export function AppShell() {
     return () => mq.removeEventListener("change", onChange);
   }, []);
   const showWelcome = wide && view === "home";
-  // Journey per spec: Welcome → Create Account → Email Verification → app.
-  // The email typed at signup is carried to the verification page (never
-  // hardcoded there).
+  const showLogin = view === "login";
+  // Journey per spec: Create Account → Email Verification → app. The email
+  // typed at signup is carried to the verification page (never hardcoded).
   const [pendingEmail, setPendingEmail] = useState("");
   const [pendingName, setPendingName] = useState("");
   const showSignup = view === "signup";
-  const showSignin = view === "signin";
   const showVerify = view === "verify";
   const showVerifySuccess = view === "verify-success";
   const showProfile = view === "profile";
   const showGetStarted = view === "get-started";
   const showDashboard = view === "dashboard";
+  const showAdminDashboard = view === "admin-dashboard";
   // Greeting name: derived from the session email (journey state), never
   // hardcoded — there is no user-profile backend to ask.
   const displayName =
@@ -114,34 +133,49 @@ export function AppShell() {
     document.documentElement.setAttribute("data-font-size", settings.fontSize);
   }, [settings.fontSize]);
 
+  // Sign-out: clear the persisted dev session (whichever store holds it)
+  // and return to the login entry.
+  const doSignOut = () => {
+    authSignOut();
+    setRole(null);
+    setPendingEmail("");
+    setPendingName("");
+    setFirstLabEntry(true);
+    setView("login");
+  };
+
   return (
     <LanguageProvider>
-      {showWelcome ? (
+      {showLogin ? (
+        <LoginPage
+          onSuccess={(email, signedRole) => {
+            // Dev-default sign-in (D011/D013): route by role. The only
+            // seeded account is the admin; regular users exist only after a
+            // real backend lands.
+            setPendingEmail(email);
+            setRole(signedRole);
+            setFirstLabEntry(false);
+            setView(signedRole === "admin" ? "admin-dashboard" : "dashboard");
+          }}
+          onCreateAccount={() => {
+            setFirstLabEntry(true);
+            setView("signup");
+          }}
+        />
+      ) : showWelcome ? (
         <WelcomeView
           onStart={(mode) => {
             setFirstLabEntry(true);
-            setView(mode === "signin" ? "signin" : "signup");
+            setView(mode === "signin" ? "login" : "signup");
           }}
         />
       ) : showSignup ? (
         <SignupView
           onBack={() => setView("home")}
-          onSignIn={() => setView("signin")}
+          onSignIn={() => setView("login")}
           onContinue={(email) => {
             setPendingEmail(email);
             setView("verify");
-          }}
-        />
-      ) : showSignin ? (
-        <SigninView
-          onBack={() => setView("home")}
-          onSuccess={(email) => {
-            // Default-credentials sign-in (D011): remember who is signed in
-            // for the session and enter the app at the dashboard (onboarding
-            // pages 05–06 live in the signup journey, not the returning path).
-            setPendingEmail(email);
-            setFirstLabEntry(false);
-            setView("dashboard");
           }}
         />
       ) : showVerify ? (
@@ -166,6 +200,17 @@ export function AppShell() {
         />
       ) : showGetStarted ? (
         <GetStartedView onGoToDashboard={() => setView("dashboard")} />
+      ) : showAdminDashboard ? (
+        <AdminDashboardView
+          userName={displayName}
+          onOpenLabs={() => setView("lab-select")}
+          onOpenWorkspace={() => setView("workspace")}
+          onOpenSettings={() => {
+            setSettingsReturn("admin-dashboard");
+            setView("settings");
+          }}
+          onSignOut={doSignOut}
+        />
       ) : showDashboard ? (
         <DashboardView
           userName={displayName}
@@ -175,14 +220,7 @@ export function AppShell() {
             setSettingsReturn("dashboard");
             setView("settings");
           }}
-          onSignOut={() => {
-            // Session state is in-memory only (D011): clearing it is the
-            // whole sign-out; returns to the welcome entry.
-            setPendingEmail("");
-            setPendingName("");
-            setFirstLabEntry(true);
-            setView("home");
-          }}
+          onSignOut={doSignOut}
         />
       ) : (
       <div className="flex h-dvh w-full justify-center bg-surface">

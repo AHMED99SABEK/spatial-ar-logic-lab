@@ -245,4 +245,34 @@ spec text values.
 (EN/MS). Shared JourneyStepper/FeatureStrip components added. Sign-out
 addition answers the open question from the D011 report.
 
+## D013 — 2026-12-02 — Login page becomes the app entry; role-based dev session
+
+**Decision:** Page 00 supersedes the welcome-first entry: unauthenticated
+visitors land on `LoginPage` (email/password with validation, visibility
+toggle, Remember me, Forgot-password note, Create Account link). A new
+`AuthService` (src/services/AuthService.ts) owns the dev session:
+- Only account remains the D011 dev default admin@email.com/admin123123;
+  the password is compared in memory only — never stored, persisted, or
+  logged. NO password is persisted anywhere, hashed or otherwise (there
+  is no database).
+- Remember me → localStorage (email + role only); unchecked →
+  sessionStorage (cleared with the tab). restoreSession() routes on load:
+  admin → AdminDashboardView, user → DashboardView. Sign-out clears both
+  stores and returns to login.
+- AdminDashboardView = shared dashboard shell + an explicit
+  "Administrator access — demo scope" banner.
+
+**Reason:** Owner request (Page 00 spec): real entry point + admin
+destination for the default account, while keeping the no-fake-auth rules
+— role is read from the session record the dev store itself wrote (not
+the email string), and there's still no server to verify against; that
+limitation stays labeled on-screen.
+
+**Deviation from spec (documented, not silent):** §7 asks for a seeded,
+hashed, server-verified admin account. That requires an auth backend and
+database this project does not have (Worker = tutor stub only). The
+client-side dev session is the honest maximum; the wiring point for a
+real backend is `AuthService.signIn/restoreSession`. Spec §8's
+"role verified by the backend" will hold only after that lands.
+
 **Impact:** None on functionality.

@@ -142,6 +142,7 @@ export const ms: TranslationKeys = {
   },
   signin: {
     heading: "Selamat datang kembali",
+    invalidEmail: "Masukkan alamat e-mel yang sah.",
     description:
       "Log masuk untuk meneruskan perjalanan pembelajaran spatial anda dari tempat anda berhenti.",
     card: {
@@ -155,6 +156,30 @@ export const ms: TranslationKeys = {
     errors: {
       required: "Masukkan e-mel dan kata laluan anda.",
       invalid: "E-mel atau kata laluan tidak sah.",
+      invalidEmail: "Masukkan alamat e-mel yang sah.",
+    },
+  },
+  login: {
+    heading: "Selamat Datang Kembali!",
+    description:
+      "Log masuk untuk terus menerokai persekitaran spatial, belajar, dan mencipta bersama Spatial AR Logic Lab.",
+    card: {
+      description: "Log masuk ke akaun anda untuk meneruskan.",
+    },
+    placeholders: {
+      email: "Masukkan alamat e-mel anda",
+      password: "Masukkan kata laluan anda",
+    },
+    remember: "Ingat saya",
+    forgot: "Lupa kata laluan?",
+    forgotUnavailable:
+      "Pemulihan kata laluan belum tersedia — aplikasi ini tiada perkhidmatan pengesahan untuk menghantar e-mel tetapan semula.",
+    noAccount: "Tidak ada akaun?",
+    createAccount: "Cipta Akaun",
+    features: {
+      explore: "Terokai dalam 3D",
+      logic: "Fahami Logik Spatial",
+      interaction: "Belajar Melalui Interaksi",
     },
   },
   journey: {
@@ -303,6 +328,8 @@ export const ms: TranslationKeys = {
     },
     soon: "Sebentar lagi",
     demoAccount: "Akaun demo",
+    roleAdmin: "Pentadbir",
+    adminScope: "Akses pentadbir — skop demo (tiada bahagian belakang pentadbir)",
     signOut: "Log Keluar",
     account: "Menu akaun",
     help: "Bantuan",

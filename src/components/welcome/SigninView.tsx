@@ -1,59 +1,67 @@
 import { useState } from "react";
 import type { FormEvent } from "react";
-import { ArrowLeft, Eye, EyeOff, Lock, Mail } from "lucide-react";
+import { ArrowRight, Box, Brain, Eye, EyeOff, Lock, Mail, Zap } from "lucide-react";
 import { useT } from "../../i18n";
+import { signIn, type Role } from "../../services/AuthService";
 import { CubeLogo } from "./WelcomeView";
 import { SpatialIllustration } from "./SpatialIllustration";
+import { FeatureStrip } from "./JourneyShared";
 
 /**
- * Sign In page — completes the auth-journey page set (02–04) in the same
- * visual identity (scoped --welcome-* tokens, light-only).
+ * Login page (Page 00) — the application's entry point for unauthenticated
+ * visitors, in the shared journey identity. Supersedes the earlier
+ * welcome-first entry (D013).
  *
- * AUTH STATUS (D011): this project has no authentication backend, so this
- * is an owner-approved DEV DEFAULT LOGIN, not real authentication:
- *   admin@email.com / admin123123
- * Accepting exactly these credentials signs the demo user in (email kept
- * in AppShell state; no password is stored or persisted anywhere). Any
- * other input shows the same generic invalid-credentials error a real
- * backend would give. When an auth API lands, replace `trySignIn` with
- * the real call — it is the single wiring point.
+ * Auth is the D011 dev-default (no backend exists): admin@email.com /
+ * admin123123 succeeds and routes to the ADMIN dashboard; anything else
+ * gets the generic invalid-credentials error. "Remember me" persists the
+ * session per AuthService (email + role only — never the password).
+ * Forgot-password is a documented-unavailable note (no recovery flow
+ * exists), not a fake confirmation. Social login buttons are omitted —
+ * no provider is configured.
  */
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
-const DEFAULT_EMAIL = "admin@email.com";
-const DEFAULT_PASSWORD = "admin123123";
-
-export function SigninView({
-  onBack,
+export function LoginPage({
   onSuccess,
+  onCreateAccount,
 }: {
-  onBack: () => void;
-  /** Called with the signed-in email when the default credentials match. */
-  onSuccess: (email: string) => void;
+  onSuccess: (email: string, role: Role) => void;
+  onCreateAccount: () => void;
 }) {
   const t = useT();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [remember, setRemember] = useState(true);
   const [showPassword, setShowPassword] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [emailError, setEmailError] = useState<string | null>(null);
+  const [formError, setFormError] = useState<string | null>(null);
+  const [forgotNote, setForgotNote] = useState(false);
   const [busy, setBusy] = useState(false);
-
-  const trySignIn = (mail: string, pass: string): boolean =>
-    mail.trim().toLowerCase() === DEFAULT_EMAIL && pass === DEFAULT_PASSWORD;
 
   const onSubmit = (e: FormEvent) => {
     e.preventDefault();
     if (busy) return;
-    setError(null);
+    setFormError(null);
+    setForgotNote(false);
+    // Validation: required + email format (spec §8.1–8.2)
     if (!email.trim() || !password) {
-      setError(t("signin.errors.required"));
+      setFormError(t("signin.errors.required"));
+      setEmailError(email.trim() && !EMAIL_RE.test(email.trim()) ? t("signin.errors.invalidEmail") : null);
       return;
     }
+    if (!EMAIL_RE.test(email.trim())) {
+      setEmailError(t("signin.errors.invalidEmail"));
+      return;
+    }
+    setEmailError(null);
     setBusy(true);
     window.setTimeout(() => {
-      if (trySignIn(email, password)) {
-        onSuccess(email.trim());
+      const session = signIn(email, password, remember);
+      if (session) {
+        onSuccess(session.email, session.role);
       } else {
-        setError(t("signin.errors.invalid"));
+        setFormError(t("signin.errors.invalid"));
         setBusy(false);
       }
     }, 300);
@@ -68,11 +76,7 @@ export function SigninView({
         {/* ---------- Left column ---------- */}
         <section className="flex flex-col px-[68px] py-10">
           <header>
-            <button
-              onClick={onBack}
-              className="flex items-center gap-3 focus-visible:outline-2 focus-visible:outline-[var(--welcome-brand)] focus-visible:outline-offset-4"
-              aria-label={t("signup.backToWelcome")}
-            >
+            <div className="flex items-center gap-3">
               <CubeLogo />
               <span
                 className="text-[27px] font-bold leading-none"
@@ -80,43 +84,44 @@ export function SigninView({
               >
                 {t("welcome.brand")}
               </span>
-            </button>
+            </div>
           </header>
 
           <div className="mt-10 flex flex-1 flex-col justify-center">
             <h1
-              className="text-[clamp(2rem,4.5vw,60px)] font-extrabold leading-[1.08]"
+              className="text-[clamp(2.25rem,4.8vw,66px)] font-bold leading-[1.06]"
               style={{ color: "var(--welcome-text-primary)", letterSpacing: "-2px" }}
             >
-              {t("signin.heading")}
+              {t("login.heading")}
             </h1>
             <p
-              className="mt-5 max-w-[520px] text-[22px] font-normal leading-[1.4]"
+              className="mt-5 max-w-[500px] text-[22px] font-normal leading-[1.4]"
               style={{ color: "var(--welcome-text-secondary)" }}
             >
-              {t("signin.description")}
+              {t("login.description")}
             </p>
 
-            <div className="mt-6 hidden h-[300px] w-full md:block lg:h-[340px]">
+            <div className="mt-6 hidden h-[280px] w-full md:block lg:h-[320px]">
               <SpatialIllustration />
             </div>
           </div>
 
-          <div
-            className="border-t pt-5 text-[13px] leading-relaxed"
-            style={{ borderColor: "var(--welcome-border-light)", color: "var(--welcome-text-muted)" }}
-          >
-            {t("signin.devDefaultHint")}
-          </div>
+          <FeatureStrip
+            items={[
+              { icon: <Box className="size-8" />, label: t("login.features.explore") },
+              { icon: <Brain className="size-8" />, label: t("login.features.logic") },
+              { icon: <Zap className="size-8" />, label: t("login.features.interaction") },
+            ]}
+          />
         </section>
 
-        {/* ---------- Right column: sign-in card ---------- */}
+        {/* ---------- Right column: login card ---------- */}
         <section
           className="flex items-center justify-center px-6 py-10 lg:px-[68px]"
           style={{ background: "var(--welcome-bg-secondary)" }}
         >
           <div
-            className="w-full max-w-[560px] rounded-2xl p-[48px] shadow-[0_20px_60px_rgba(81,69,255,0.10)]"
+            className="w-full max-w-[560px] rounded-[28px] p-[48px] shadow-[0_20px_60px_rgba(81,69,255,0.10)]"
             style={{
               background: "rgba(255,255,255,0.92)",
               border: "1px solid var(--welcome-border-light)",
@@ -132,14 +137,15 @@ export function SigninView({
               className="mt-3 text-[17px] leading-relaxed"
               style={{ color: "var(--welcome-text-secondary)" }}
             >
-              {t("signin.card.description")}
+              {t("login.card.description")}
             </p>
 
             <form className="mt-8 flex flex-col gap-5" onSubmit={onSubmit} noValidate>
+              {/* Email */}
               <div className="flex flex-col gap-1.5">
                 <label
-                  htmlFor="signin-email"
-                  className="text-[16px] font-medium"
+                  htmlFor="login-email"
+                  className="text-[16px] font-semibold"
                   style={{ color: "var(--welcome-text-primary)" }}
                 >
                   {t("signup.fields.email")}
@@ -147,35 +153,43 @@ export function SigninView({
                 <div
                   className="flex h-[52px] items-center rounded-xl border transition-colors focus-within:border-[var(--welcome-brand)]"
                   style={{
-                    background: "#ffffff",
-                    borderColor: error ? "var(--welcome-error)" : "var(--welcome-border-input)",
+                    background: "#FFFFFF",
+                    borderColor: emailError ? "var(--welcome-error)" : "var(--welcome-border-input)",
                   }}
                 >
                   <span
                     className="pl-4"
-                    style={{ color: error ? "var(--welcome-error)" : "var(--welcome-text-muted)" }}
+                    style={{ color: emailError ? "var(--welcome-error)" : "var(--welcome-text-muted)" }}
                     aria-hidden
                   >
                     <Mail className="size-5" />
                   </span>
                   <input
-                    id="signin-email"
+                    id="login-email"
                     name="email"
                     type="email"
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
-                    placeholder={t("signup.placeholders.email")}
+                    placeholder={t("login.placeholders.email")}
                     autoComplete="email"
+                    aria-invalid={!!emailError}
+                    aria-describedby={emailError ? "login-email-error" : undefined}
                     className="h-full min-w-0 flex-1 bg-transparent px-3 text-[16px] outline-none placeholder:text-[var(--welcome-text-muted)]"
                     style={{ color: "var(--welcome-text-primary)" }}
                   />
                 </div>
+                {emailError && (
+                  <p id="login-email-error" role="alert" className="text-[13px]" style={{ color: "var(--welcome-error)" }}>
+                    {emailError}
+                  </p>
+                )}
               </div>
 
+              {/* Password */}
               <div className="flex flex-col gap-1.5">
                 <label
-                  htmlFor="signin-password"
-                  className="text-[16px] font-medium"
+                  htmlFor="login-password"
+                  className="text-[16px] font-semibold"
                   style={{ color: "var(--welcome-text-primary)" }}
                 >
                   {t("signup.fields.password")}
@@ -183,27 +197,25 @@ export function SigninView({
                 <div
                   className="flex h-[52px] items-center rounded-xl border transition-colors focus-within:border-[var(--welcome-brand)]"
                   style={{
-                    background: "#ffffff",
-                    borderColor: error ? "var(--welcome-error)" : "var(--welcome-border-input)",
+                    background: "#FFFFFF",
+                    borderColor: formError ? "var(--welcome-error)" : "var(--welcome-border-input)",
                   }}
                 >
                   <span
                     className="pl-4"
-                    style={{ color: error ? "var(--welcome-error)" : "var(--welcome-text-muted)" }}
+                    style={{ color: formError ? "var(--welcome-error)" : "var(--welcome-text-muted)" }}
                     aria-hidden
                   >
                     <Lock className="size-5" />
                   </span>
                   <input
-                    id="signin-password"
+                    id="login-password"
                     name="password"
                     type={showPassword ? "text" : "password"}
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
-                    placeholder={t("signup.placeholders.password")}
+                    placeholder={t("login.placeholders.password")}
                     autoComplete="current-password"
-                    aria-invalid={!!error}
-                    aria-describedby={error ? "signin-error" : undefined}
                     className="h-full min-w-0 flex-1 bg-transparent px-3 text-[16px] outline-none placeholder:text-[var(--welcome-text-muted)]"
                     style={{ color: "var(--welcome-text-primary)" }}
                   />
@@ -220,9 +232,35 @@ export function SigninView({
                 </div>
               </div>
 
-              {error && (
-                <p id="signin-error" role="alert" className="text-[14px]" style={{ color: "var(--welcome-error)" }}>
-                  {error}
+              {/* Remember me + forgot password */}
+              <div className="flex items-center justify-between gap-3">
+                <label className="flex cursor-pointer items-center gap-2 text-[15px]" style={{ color: "var(--welcome-text-primary)" }}>
+                  <input
+                    type="checkbox"
+                    checked={remember}
+                    onChange={(e) => setRemember(e.target.checked)}
+                    className="size-4 accent-[var(--welcome-brand)]"
+                  />
+                  {t("login.remember")}
+                </label>
+                <button
+                  type="button"
+                  onClick={() => setForgotNote(true)}
+                  className="text-[15px] font-semibold underline underline-offset-2 transition-colors hover:opacity-80 focus-visible:outline-2 focus-visible:outline-[var(--welcome-brand)] focus-visible:outline-offset-4"
+                  style={{ color: "var(--welcome-brand)" }}
+                >
+                  {t("login.forgot")}
+                </button>
+              </div>
+              {forgotNote && (
+                <p role="note" className="rounded-md px-3 py-2 text-[14px]" style={{ background: "#F8F9FF", color: "var(--welcome-text-muted)" }}>
+                  {t("login.forgotUnavailable")}
+                </p>
+              )}
+
+              {formError && (
+                <p id="login-error" role="alert" className="text-[14px]" style={{ color: "var(--welcome-error)" }}>
+                  {formError}
                 </p>
               )}
 
@@ -230,18 +268,15 @@ export function SigninView({
                 type="submit"
                 disabled={busy}
                 aria-busy={busy}
-                className="mt-2 flex h-[52px] w-full items-center justify-center gap-2 rounded-[28px] text-[18px] font-semibold text-white transition-all hover:brightness-110 focus-visible:outline-2 focus-visible:outline-[var(--welcome-brand)] focus-visible:outline-offset-4 disabled:opacity-50"
-                style={{ background: "var(--welcome-brand)" }}
+                className="mt-2 flex h-[54px] w-full items-center justify-center gap-2 rounded-[28px] text-[18px] font-semibold text-white transition-all hover:brightness-110 focus-visible:outline-2 focus-visible:outline-[var(--welcome-brand)] focus-visible:outline-offset-4 disabled:opacity-50"
+                style={{ background: "linear-gradient(100deg, var(--welcome-brand), var(--welcome-violet))" }}
               >
                 {busy ? (
-                  <span
-                    aria-hidden
-                    className="size-5 animate-spin rounded-full border-2 border-white border-t-transparent"
-                  />
+                  <span aria-hidden className="size-5 animate-spin rounded-full border-2 border-white border-t-transparent" />
                 ) : (
                   <>
                     {t("signin.submit")}
-                    <ArrowLeft className="size-5 rotate-180" aria-hidden />
+                    <ArrowRight className="size-5" aria-hidden />
                   </>
                 )}
               </button>
@@ -251,14 +286,21 @@ export function SigninView({
               className="mt-6 text-center text-[15px]"
               style={{ color: "var(--welcome-text-secondary)" }}
             >
-              {t("signin.noAccount")}{" "}
+              {t("login.noAccount")}{" "}
               <button
-                onClick={onBack}
+                onClick={onCreateAccount}
                 className="font-semibold hover:underline focus-visible:outline-2 focus-visible:outline-[var(--welcome-brand)] focus-visible:outline-offset-4"
                 style={{ color: "var(--welcome-brand)" }}
               >
-                {t("signup.submit")}
+                {t("login.createAccount")}
               </button>
+            </p>
+
+            <p
+              className="mt-5 border-t pt-4 text-center text-[13px] leading-relaxed"
+              style={{ borderColor: "var(--welcome-border-light)", color: "var(--welcome-text-muted)" }}
+            >
+              {t("signin.devDefaultHint")}
             </p>
           </div>
         </section>

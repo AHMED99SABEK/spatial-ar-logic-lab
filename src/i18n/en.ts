@@ -140,6 +140,7 @@ export const en = {
   },
   signin: {
     heading: "Welcome back",
+    invalidEmail: "Enter a valid email address.",
     description:
       "Sign in to continue your spatial learning journey where you left off.",
     card: {
@@ -153,6 +154,30 @@ export const en = {
     errors: {
       required: "Enter your email and password.",
       invalid: "Invalid email or password.",
+      invalidEmail: "Enter a valid email address.",
+    },
+  },
+  login: {
+    heading: "Welcome Back!",
+    description:
+      "Sign in to continue exploring spatial environments, learning, and creating with Spatial AR Logic Lab.",
+    card: {
+      description: "Sign in to your account to continue.",
+    },
+    placeholders: {
+      email: "Enter your email address",
+      password: "Enter your password",
+    },
+    remember: "Remember me",
+    forgot: "Forgot password?",
+    forgotUnavailable:
+      "Password recovery is not available yet — this app has no authentication service to send a reset email.",
+    noAccount: "Don't have an account?",
+    createAccount: "Create Account",
+    features: {
+      explore: "Explore in 3D",
+      logic: "Understand Spatial Logic",
+      interaction: "Learn by Interaction",
     },
   },
   journey: {
@@ -301,6 +326,8 @@ export const en = {
     },
     soon: "Soon",
     demoAccount: "Demo account",
+    roleAdmin: "Administrator",
+    adminScope: "Administrator access — demo scope (no admin backend exists)",
     signOut: "Sign Out",
     account: "Account menu",
     help: "Help",
