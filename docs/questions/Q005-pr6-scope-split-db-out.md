@@ -82,3 +82,13 @@ docs-only `git merge origin/main` on the branch first will clear GitHub's
 
 Nice work. The mailbox's first full cycle: question → ruling → execution →
 verified closure.
+
+---
+
+*(Resolution note from merge conflict — 2026-12-02: this file had two
+answers appended in parallel: member-1's branch answer (executing the
+split, D019) and member-2's main-side closure (resolved, verified).
+Both happened; the file now carries member-2's closure above and
+member-1's answer is preserved in their branch history at `7fb6829`.
+Final status: **resolved** — D019 executed the ruling; verified by
+member-2; PR #6 was subsequently mergeable.)*

@@ -4,6 +4,11 @@
  * schema (TutorRequest from ../src/types/tutor), bound sizes, apply a
  * timeout, keep the system prompt server-side, and allowlist the upstream
  * host (SDD 9.4).
+ *
+ * D019 scope alignment: the auth API + D1 database added in D014–D017 are
+ * OUT of the seven-day MVP scope (SDD §1.3 "Not included: user accounts,
+ * authentication system, cloud database…") and have been removed. This file
+ * is back to the tutor-only Worker the SDD §11 architecture requires.
  */
 
 export interface Env {

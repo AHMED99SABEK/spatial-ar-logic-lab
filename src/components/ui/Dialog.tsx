@@ -1,0 +1,50 @@
+import * as DialogPrimitive from "@radix-ui/react-dialog";
+import { X } from "lucide-react";
+import type { ReactNode } from "react";
+
+/* eslint-disable react/jsx-max-props-per-line */
+export const Dialog = DialogPrimitive.Root;
+export const DialogTrigger = DialogPrimitive.Trigger;
+export const DialogClose = DialogPrimitive.Close;
+
+export interface DialogContentProps {
+  /** Localized title; required — a dialog without a name is invisible to screen readers */
+  title: string;
+  /** Localized close-button label (screen-reader only) */
+  closeLabel: string;
+  children: ReactNode;
+  className?: string;
+}
+
+/**
+ * Modal dialog on Radix Dialog: focus is trapped, Escape closes, background is
+ * inert. Mobile-first sizing (max-width fits the 390px viewport).
+ */
+export function DialogContent({ title, closeLabel, children, className = "" }: DialogContentProps) {
+  return (
+    <DialogPrimitive.Portal>
+      <DialogPrimitive.Overlay className="fixed inset-0 z-40 bg-scrim" />
+      <DialogPrimitive.Content
+        className={`fixed inset-x-4 top-1/2 z-50 mx-auto max-w-sm -translate-y-1/2 rounded-lg
+          border border-border bg-surface-overlay p-4 shadow-elevation-2 focus-visible:outline-none ${className}`}
+      >
+        <div className="mb-3 flex items-start justify-between gap-2">
+          <DialogPrimitive.Title className="text-title font-semibold text-text-primary">
+            {title}
+          </DialogPrimitive.Title>
+          <DialogPrimitive.Close
+            aria-label={closeLabel}
+            className="-m-1 inline-flex size-9 shrink-0 items-center justify-center rounded-md
+              text-text-secondary hover:bg-surface-raised hover:text-text-primary
+              focus-visible:outline-2 focus-visible:outline-primary"
+          >
+            <X className="size-5" aria-hidden />
+          </DialogPrimitive.Close>
+        </div>
+        <DialogPrimitive.Description asChild>
+          <div className="text-body text-text-secondary">{children}</div>
+        </DialogPrimitive.Description>
+      </DialogPrimitive.Content>
+    </DialogPrimitive.Portal>
+  );
+}

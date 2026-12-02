@@ -93,6 +93,227 @@ Blockers older than half a working day escalate via `needs-human`.
 **Reason:** TypeScript build artifact regenerated on every build, dirtying
 working trees and creating cross-branch noise.
 
+## D007 — 2026-12-02 — Day 4 hand-input integration re-hosted into the product UI
+
+**Decision:** `WorkspaceView` (Member 1 product screen) now hosts
+`HandInputBridge` itself — camera + tracker lifecycle, hand frames into
+`LabScene`'s `handFrameEmitterRef`, live `<video>` into `videoElement`. A HUD
+toggle (hand icon, `aria-pressed`) makes hand tracking opt-in per session;
+touch fallback always available (hard rule 3). The dev harness
+`GuidedLabScreen` keeps its own copy as a reference.
+
+**Reason:** App.tsx had noted the re-host as pending; Q001 handoff required
+the product UI to carry the Day 4 integration. Verified in browser: camera
+activates, status chips update, fallback banner correct, tracking shows
+`unavailable` because `public/vision/` binaries are not yet downloaded
+(Member 3's task, see `public/vision/README.md`).
+
+**Impact:** No contract changes — the spawn channel, emitter slot, and video
+prop all match INTEGRATION_CONTRACTS.md. Q004 (board occlusion) is the open
+follow-up.
+
+## D008 — 2026-12-02 — Welcome page: reference-image spec, scoped light-only tokens
+
+**Decision:** New desktop entry page (`WelcomeView`) reproduces the welcome
+reference spec: header/nav, two-column hero (gradient "beyond"), R3F glass
+cube illustration with orbits/labels/grid, three-feature strip, discovery
+chevron. Uses scoped `--welcome-*` tokens (not `data-theme`) because the
+reference is a bright page; shown only ≥1024px (phone viewports keep the
+app column — the product is phone-first). "Sign in"/"Get started"/"Explore
+the experience" all route into the existing lab flow (no auth backend exists
+— documented, not faked).
+
+**Reason:** Pixel-accurate reference implementation requested for Member 1.
+The reference IMAGE was not actually supplied with the task (searched
+attachments/Desktop/Downloads/repo); the implementation follows the spec's
+own exact values (colors, copy, sizes, section heights) and the QA baseline
+is the spec, not the image. Deviation to document if the image later
+appears.
+
+**Impact:** No new dependencies (R3F already in stack). i18n EN/MS strings
+added under `welcome.*` key.
+
+## D009 — 2026-12-02 — Auth-journey pages (Create Account, Email Verification) with honest no-backend states
+
+**Decision:** SignupView and EmailVerificationView continue the welcome
+visual identity (same tokens, logo, illustration). Client-side validation is
+fully real (required/email-format/mismatch, live password requirements,
+independent visibility toggles, duplicate-submit guard). Because the project
+has NO authentication service (Worker = tutor stub only; no auth contract in
+INTEGRATION_CONTRACTS.md), the submit path reports "account creation not
+available" — never a fake success. Social auth buttons are omitted entirely
+(no provider config). The verification page shows the email typed at signup
+(carried via AppShell state, never hardcoded), a real client-side resend
+cooldown (56 s) whose resend reports delivery-unavailable honestly, and
+mail-app opening via `mailto:`. Verification success/expired/invalid states
+are not rendered — they require a backend to be truthful.
+
+**Reason:** Task specs demand no fake authentication/OAuth/countdown
+success; the same honest-unavailable pattern as the 501 tutor panel applies.
+When an auth API lands, `SignupView.onSubmit` and
+`EmailVerificationView.resend` are the single wiring points, and
+`onContinue`/state C–H handling can be activated.
+
+**Impact:** Journey is now Welcome → Create Account → Email Verification →
+app (email carried in component state; no persistence contract exists yet —
+ties into Member 4's pending localStorage work, Q002). i18n EN/MS keys
+`signup.*` and `verify.*`. Reference mockup images for both pages were NOT
+supplied; implementation follows the spec text values, so a visual diff
+against the real mockups is still pending.
+
+## D010 — 2026-12-02 — Verification-success page (Page 04) rendered as an explicitly demo state
+
+**Decision:** VerificationSuccessView reproduces the reference success UI
+(green badge + check + rays, verified-email row with green badge, 3-step
+progress, gradient/outline CTAs) but is reachable only through a
+clearly-labeled "Demo: preview the verification-success page" link on the
+verification page. The card carries a permanent notice that no backend
+confirmed the verification and no account was created; progress steps 1–2
+read "Claimed — not backend-confirmed", step 3 stays pending. Both CTAs
+surface honest "not available" messages (no profile step, no dashboard in
+this product) instead of fake navigation.
+
+**Reason:** The spec demands the success screen appear ONLY after backend
+verification, and there is no backend. Rather than violate that rule or
+ship the page unreachable, it renders as a labeled demo preview — same
+honest-unavailable principle as D009. When an auth API exists: gate the
+view on real verification status, delete the demo link and notice, and wire
+the CTAs to real destinations.
+
+**Impact:** i18n keys `verified.*` + `verify.demoViewSuccess` (EN/MS).
+Success color family tokens added (--welcome-success-primary/dark/light/
+border). Reference image again NOT supplied; QA baseline is the spec text.
+
+## D011 — 2026-12-02 — Dev default sign-in account (owner-approved)
+
+**Decision:** A Sign In page (`SigninView`, same auth-journey identity)
+accepts exactly one owner-approved dev default account:
+`admin@email.com` / `admin123123`. Matching credentials sign the user in
+(email held in AppShell session state only — the password is never stored,
+persisted, or sent anywhere) and enter the app at lab-select as a
+returning user. Wrong input gets the generic "Invalid email or password"
+error. The left column of the page states plainly that this is a demo
+default because no auth backend exists.
+
+**Reason:** The repo owner asked for this default to enter the app. It
+deliberately violates nothing in D009/D010: no fake success claims are
+made anywhere (the hint text labels it a demo), and real auth replaces
+`trySignIn` — the single comparison — when a backend lands. Anyone
+hardcoding different credentials must update D011 as well.
+
+**Impact:** Welcome header "Sign in" routes to the signin page;
+signup's "Sign in" link also routes there now (previously welcome home).
+i18n keys `signin.*` (EN/MS).
+
+## D012 — 2026-12-02 — Journey pages 05–07 (Profile, Get Started, Dashboard) with honest data rules
+
+**Decision:** Three more pages in the shared identity, completing the
+spec'd journey (05 → 06 → 07):
+
+- **ProfileView (05):** 4-step stepper, local-only avatar upload
+  (type/size validation, object-URL preview, replace/remove; never claims
+  an upload), Full Name + optional Matric ID, Role/Institution/Programme/
+  Year selects (non-students get experience levels instead of academic
+  years), interest chips (6 base + 8 behind "More"), full validation.
+  Submitting a valid form reports "no profile backend" and offers a
+  labeled "Continue anyway (demo)" link; Skip advances without marking
+  anything complete.
+- **GetStartedView (06):** "Onboarding 4 of 4" badge, stepper, 3 feature
+  cards with a real 3-slide carousel (prev/next disabled at ends,
+  selectable indicators, tab semantics — a 4th slide is NOT invented).
+  Go to Dashboard navigates for real; the Quick Tour button is a note
+  ("no tour exists") rather than a fake play control.
+- **DashboardView (07):** sidebar (active Dashboard, Labs → lab-select,
+  Workspace → workspace, Resources/Projects labeled "Soon"), header with
+  a documented no-search note (no searchable data), account menu with
+  Settings + Sign Out, greeting from session email (never hardcoded),
+  hero, 4 quick-access cards (2 real, 2 coming-soon), the ONE real lab
+  (Logic Circuit Lab), and true empty states for progress/activity.
+  Sign-out clears the in-memory session (D011) and returns to welcome.
+
+Routing: sign-in now lands on the dashboard (returning user); the signup
+journey runs signup → verify → success → profile → get-started →
+dashboard. VerificationSuccessView's CTAs now navigate to real
+destinations (its alert()s and dead notices removed).
+
+**Reason:** Spec pages 05–07 with the same no-fake-data rules as
+D009–D011; every number, lab, and link shown is real or explicitly
+labeled. Reference images were again NOT supplied; QA baseline is the
+spec text values.
+
+**Impact:** i18n keys `journey.*`, `profile.*`, `started.*`, `dash.*`
+(EN/MS). Shared JourneyStepper/FeatureStrip components added. Sign-out
+addition answers the open question from the D011 report.
+
+## D013-1 — 2026-12-02 — Login page becomes the app entry; role-based dev session (superseded by D019)
+
+**Decision:** Page 00 supersedes the welcome-first entry: unauthenticated
+visitors land on `LoginPage` (email/password with validation, visibility
+toggle, Remember me, Forgot-password note, Create Account link). A new
+`AuthService` (src/services/AuthService.ts) owns the dev session:
+- Only account remains the D011 dev default admin@email.com/admin123123;
+  the password is compared in memory only — never stored, persisted, or
+  logged. NO password is persisted anywhere, hashed or otherwise (there
+  is no database).
+- Remember me → localStorage (email + role only); unchecked →
+  sessionStorage (cleared with the tab). restoreSession() routes on load:
+  admin → AdminDashboardView, user → DashboardView. Sign-out clears both
+  stores and returns to login.
+- AdminDashboardView = shared dashboard shell + an explicit
+  "Administrator access — demo scope" banner.
+
+**Reason:** Owner request (Page 00 spec): real entry point + admin
+destination for the default account, while keeping the no-fake-auth rules
+— role is read from the session record the dev store itself wrote (not
+the email string), and there's still no server to verify against; that
+limitation stays labeled on-screen.
+
+**Deviation from spec (documented, not silent):** §7 asks for a seeded,
+hashed, server-verified admin account. That requires an auth backend and
+database this project does not have (Worker = tutor stub only). The
+client-side dev session is the honest maximum; the wiring point for a
+real backend is `AuthService.signIn/restoreSession`. Spec §8's
+"role verified by the backend" will hold only after that lands.
+
+## D014 — 2026-12-02 — Database architecture: Cloudflare D1 + real auth API
+
+**Decision:** Database is **D1 (SQLite)** — the project runs on Cloudflare
+Workers and had NO database, so D1 adds zero npm deps and matches the
+deploy target. Full schema in `migrations/0001_initial_schema.sql` (18
+tables: users/roles/profiles/interests/preferences/onboarding/labs/
+sessions/events/projects/resources/completions/activity/notifications/
+admin-audit, with FKs, CHECK/UNIQUE constraints, 13 indexes); seed in
+`migrations/0002_seed_dev.sql` (idempotent: roles, institutions, 14
+interests, categories, the one real MVP lab, and the dev admin with a
+REAL PBKDF2-SHA256 hash of the owner-approved default password).
+
+Worker auth API (`worker/index.ts` + `worker/auth.ts`):
+`POST /api/auth/login`, `GET /api/auth/session`, `POST /api/auth/logout`,
+`GET /api/me/profile`. PBKDF2 password verification, HMAC-signed 7-day
+tokens, **role read from user_roles (never from email)**, uniform 401s
+(no account leak), activity logging on login (no credentials ever
+logged). Tutor stub untouched. `@cloudflare/workers-types` added as a
+devDependency for D1 typing (approved deviation from the no-new-deps
+rule: types-only, no runtime code).
+
+**Ownership note:** database is Member 4 / integration-lead scope per
+AGENTS.md; this was implemented on the repo owner's direct assignment
+(Owner request, this session), which AGENTS.md treats as written
+approval. Member 4 should review and adopt.
+
+**Verified (commands actually run):** migrations applied locally via
+wrangler; seeded admin login returns an admin-role token (curl);
+wrong-password and bad-email both return uniform 401; session route
+returns claims with token / 401 without; FK constraint fails on ghost
+user; CHECK fails on invalid role; UNIQUE fails on duplicate email;
+seed re-run is idempotent (1 admin, 1 lab, 14 interests, 4 roles).
+Typecheck 0 errors; 138/138 tests; build passes.
+
+**Security posture:** password plaintext appears nowhere in the repo
+(only its PBKDF2 hash); dev-only seed must not run against production;
+`AUTH_SECRET` must be set in production (dev fallback is insecure);
+rotate the admin password before production.
+
 **Impact:** None on functionality.
 
 ## D011 — 2026-12-02 — Camera framing: lookAt the board center (Q004 fix)
@@ -182,3 +403,85 @@ unblocked to implement the full Worker tutor (SDD §9.4). Budget-guard
 requirements recorded with it: fixed system-prompt prefix (prompt-cache
 eligible), bounded output (SDD 40–80 words doubles as cost control), and
 402/429 upstream errors must route to the local fallback library (§9.5).
+## D017 — 2026-12-02 — Real user registration (POST /api/auth/register)
+
+**Decision:** Registration is real: server-side validation (email format,
+password ≥ 8 + uppercase + digit, fullName required), PBKDF2 hash with a
+per-user salt (the user id), atomic batch insert (users + user_roles
+'role-user' + profiles + onboarding_progress), race-safe duplicate guard
+(UNIQUE email + 409), and an immediate session token so the journey
+continues. Admin is NEVER granted through registration. Response never
+leaks internals; errors are `email-exists` / `validation` / `invalid-json`.
+Frontend: `AuthService.register()` + SignupView wired to it (loading,
+disabled submit, typed errors, duplicate → "already exists" + Sign-in
+link). Signup now ALWAYS creates a real account before the journey
+continues.
+
+**Verification boundary (Member 4):** accounts are created
+`email_verified=0` with `provider:"pending"`; no email is sent and no UI
+claims one was (the verification page says so honestly). Enforcement of
+unverified accounts is deliberately not applied — that decision belongs
+with the real email service. Integration contract filed as Q005.
+
+**Verified:** curl battery (valid/duplicate/bad email/weak pw/missing
+name/malformed → 201/409/422×3/400); new-user login + profile save + role
+check ('user', not admin); browser E2E — register Zainab via the UI →
+verification → profile (saved) → onboarding → user dashboard with her
+name; logout/login persists; duplicate UI flow shows the error + Sign-in
+link. Typecheck 0, 138/138 tests, build passes.
+
+## D018 — 2026-12-02 — Laboratory selection page redesign
+
+**Decision:** LabSelectView redesigned within the app column: back/title/
+settings header, intro description block, the real lab card enlarged with
+a mono expression chip, meta chips (Beginner, ~15 min — the actual MVP
+values), an always-visible Open action, hover/focus lift with icon
+inversion, and a dashed "coming soon" note placeholder. No fake labs, no
+behavior changes — `onOpenLab` still enters the same lesson.
+
+**Reason:** The old page was a cramped narrow list; the redesign uses the
+column's width properly and matches the journey pages' polish while
+staying in the dark app theme (this is the in-app product surface, not
+the light marketing pages).
+
+## D019 — 2026-12-02 — Scope alignment: out-of-MVP auth/database removed
+
+**Decision:** The auth stack built across D011–D017 (login/registration,
+profiles, onboarding persistence, dashboards, D1 database, Worker auth
+API) was REMOVED to match the consolidated Master SDD v3.0 §1.3
+("Not included: user accounts, authentication system, cloud database,
+cross-device synchronization, analytics dashboard, social features").
+Removed: src/components/welcome/ (11 files), AuthService, worker/auth.ts,
+migrations/, D1 binding, DATABASE.md, Q005, auth i18n, --welcome-* tokens,
+@cloudflare/workers-types. Worker restored to the tutor-only stub (tutor
+route verified intact). SDD journey restored: Home (3 actions) → Lab
+Selection (§4.3 card) → intro/tutorial → workspace; returning users skip
+the tutorial via persisted tutorialSeen. New localPersistence.ts
+implements SDD §10.2 (namespaced versioned keys: preferences,
+tutorial-seen, lesson history; validated reads, safe fallbacks).
+
+**Reason:** Owner directive to align with the authoritative SDD after the
+out-of-scope features (built on earlier owner requests) accumulated.
+
+**Impact:** −5,644 lines. All prior auth commits remain in history; Q002's
+ILMU-endpoint blocker is unaffected. If accounts are ever re-scoped, the
+D014–D017 commits are the reference. Local D1 dev databases under
+.wrangler/state are untracked dev artifacts — no remote D1 database was
+ever created (database_id was "local" only), so there is nothing to
+clean up server-side.
+
+## D020 — 2026-12-02 — Home screen redesign (SDD §4.2)
+
+**Decision:** Premium-futurist home per SDD §4.1/§4.2: brand header (cube
+logo mark + wordmark + language shortcut), R3F glass-cube centerpiece
+(procedural, cyan/blue edges, orbit lines, reduced-motion aware, DPR cap),
+concise introduction (name + tagline + one line), and exactly three
+actions (Start Lab primary, Tutorial secondary, Settings ghost). Subtle
+blueprint grid backdrop. Figma MCP unavailable in this environment —
+annotated spec delivered at docs/design/HOME_SCREEN_SPEC.md instead (SDD
+fallback rule; no Figma file was created).
+
+**Verified:** typecheck 0, 138/138 tests, build passes; browser —
+navigation for all three actions, EN/BM language toggle, no horizontal
+overflow at 390×844 / 375×667 / 360×800 / 844×390, actions fully in view
+(48px targets).

@@ -1,0 +1,342 @@
+import { useCallback, useRef, useState } from "react";
+import {
+  ArrowLeft,
+  Camera,
+  CameraOff,
+  Check,
+  CircleAlert,
+  Eye,
+  Hand,
+  RefreshCw,
+  Scan,
+} from "lucide-react";
+import { useT } from "../../i18n";
+import { useAppStore } from "../../store/useAppStore";
+import { Button, IconButton } from "../ui";
+import { HandInputBridge } from "../../scene/HandInputBridge";
+import type { InteractionFrame } from "../../types/interaction";
+
+/**
+ * Camera & Tracking Setup (Page 03, SDD §4.4-adjacent, D022).
+ *
+ * Prepares the user for spatial interaction before the gesture tutorial /
+ * workspace. Camera + tracking reuse Member 2/3's HandInputBridge (the
+ * only camera owner — no duplicated initialization): the bridge creates
+ * the <video> element, mirrors CameraService/HandTrackerService status
+ * into the shared store, and this screen only READS that state.
+ *
+ * Honesty rules: every readiness state reflects the real store status —
+ * "Ready" appears only after the actual capability reported success; a
+ * touch-only path is always offered (SDD hard rule 3: camera failure
+ * never blocks the lesson). Permission is requested ONLY on explicit
+ * user action, and retry is user-initiated.
+ */
+
+type SetupPhase = "idle" | "starting" | "tracking" | "touch-only";
+
+export function CameraSetupView({
+  onBack,
+  onContinue,
+}: {
+  onBack: () => void;
+  /** Continue into the gesture tutorial / workspace flow. */
+  onContinue: (handTracking: boolean) => void;
+}) {
+  const t = useT();
+  const cameraStatus = useAppStore((s) => s.cameraStatus);
+  const trackingStatus = useAppStore((s) => s.trackingStatus);
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+  const handFrameEmitterRef = useRef<((frame: InteractionFrame) => void) | null>(null);
+  const [active, setActive] = useState(false);
+  const [phase, setPhase] = useState<SetupPhase>("idle");
+  // Video element mounted into the preview container once created by the
+  // bridge (bridge sets videoRef.current asynchronously).
+  const [videoEl, setVideoEl] = useState<HTMLVideoElement | null>(null);
+  const pollRef = useRef<number | null>(null);
+
+  const enableCamera = useCallback(() => {
+    // Single user-initiated request (SDD §2.3): activate the bridge, then
+    // poll the video ref until the bridge creates it.
+    setActive(true);
+    if (pollRef.current) window.clearInterval(pollRef.current);
+    pollRef.current = window.setInterval(() => {
+      if (videoRef.current) {
+        setVideoEl(videoRef.current);
+        if (pollRef.current) window.clearInterval(pollRef.current);
+        pollRef.current = null;
+      }
+    }, 120);
+  }, []);
+
+  const retry = useCallback(() => {
+    // Full stop/start of the bridge lifecycle (idempotent per its contract).
+    setActive(false);
+    setVideoEl(null);
+    if (pollRef.current) {
+      window.clearInterval(pollRef.current);
+      pollRef.current = null;
+    }
+    window.setTimeout(() => enableCamera(), 250);
+  }, [enableCamera]);
+
+  // Readiness — derived ONLY from real store status (never optimistic).
+  const cameraGranted = cameraStatus === "active";
+  const cameraUnavailable = ["denied", "unavailable", "busy", "interrupted"].includes(
+    cameraStatus
+  );
+  const cameraReady = cameraGranted && (phase === "tracking" || phase === "touch-only");
+  const trackingReady = trackingStatus === "tracking";
+  const trackingUnavailable = trackingStatus === "unavailable";
+  const canContinue =
+    (cameraReady && (trackingReady || trackingUnavailable)) || cameraUnavailable;
+
+  return (
+    <div className="relative flex h-full flex-col overflow-y-auto overflow-x-hidden">
+      {/* Blueprint grid backdrop (Pages 01/02 consistency) */}
+      <div
+        className="pointer-events-none absolute inset-0 opacity-[0.05]"
+        style={{
+          backgroundImage:
+            "linear-gradient(var(--color-grid) 1px, transparent 1px), linear-gradient(90deg, var(--color-grid) 1px, transparent 1px)",
+          backgroundSize: "42px 42px",
+        }}
+        aria-hidden
+      />
+
+      {/* A. Header */}
+      <header className="relative z-10 flex items-center gap-2 px-3 pt-3">
+        <IconButton aria-label={t("nav.back")} onClick={onBack}>
+          <ArrowLeft className="size-5" aria-hidden />
+        </IconButton>
+        <div className="min-w-0 flex-1">
+          <h1 className="truncate text-title font-semibold text-text-primary">
+            {t("cameraSetup.heading")}
+          </h1>
+          <p className="mt-0.5 truncate text-caption text-text-secondary">
+            {t("cameraSetup.subheading")}
+          </p>
+        </div>
+      </header>
+
+      <div className="relative z-10 flex flex-col gap-4 px-4 pb-6 pt-4">
+        {/* B. Camera preview area */}
+        <div className="overflow-hidden rounded-lg border border-border bg-surface">
+          <div className="relative aspect-[4/3] w-full">
+            {videoEl ? (
+              <video
+                ref={(node) => {
+                  if (node && videoEl.srcObject) {
+                    node.srcObject = videoEl.srcObject;
+                    void node.play().catch(() => undefined);
+                  }
+                }}
+                className="h-full w-full object-cover"
+                playsInline
+                muted
+                aria-label={t("cameraSetup.previewLabel")}
+              />
+            ) : (
+              /* Pre-permission illustration — camera glyph + scanning frame */
+              <div
+                className="flex h-full w-full flex-col items-center justify-center gap-3 bg-[radial-gradient(ellipse_at_50%_35%,#151F30_0%,#0B1220_75%)]"
+                aria-hidden
+              >
+                <div className="relative flex size-20 items-center justify-center rounded-xl border border-dashed border-primary/50">
+                  <Camera className="size-8 text-primary" />
+                  <Scan className="absolute -bottom-2 -right-2 size-5 text-accent" />
+                </div>
+                <p className="text-caption text-text-secondary">
+                  {cameraUnavailable
+                    ? t("cameraSetup.previewUnavailable")
+                    : t("cameraSetup.previewHint")}
+                </p>
+              </div>
+            )}
+            {/* Tracking status overlay */}
+            {videoEl && (
+              <div
+                className="pointer-events-none absolute left-2.5 top-2.5 flex items-center gap-1.5 rounded-full border border-border bg-surface-overlay/90 px-2.5 py-1 text-caption font-medium text-text-primary shadow-elevation-1"
+                role="status"
+              >
+                {trackingReady ? (
+                  <Check className="size-3.5 text-success" aria-hidden />
+                ) : (
+                  <CircleAlert className="size-3.5 text-warning" aria-hidden />
+                )}
+                {trackingReady
+                  ? t("cameraSetup.overlayTracking")
+                  : t("cameraSetup.overlayWaiting")}
+              </div>
+            )}
+          </div>
+        </div>
+
+        {/* C. Permission explanation + action */}
+        <div className="rounded-lg border border-border bg-surface p-4">
+          <div className="flex items-start gap-3">
+            <span className="flex size-9 shrink-0 items-center justify-center rounded-md bg-primary-soft text-primary">
+              <Eye className="size-5" aria-hidden />
+            </span>
+            <p className="text-body leading-relaxed text-text-secondary">
+              {t("cameraSetup.permissionExplanation")}
+            </p>
+          </div>
+          {!active && !cameraUnavailable ? (
+            <Button
+              block
+              className="mt-3"
+              icon={<Camera className="size-4" aria-hidden />}
+              onClick={enableCamera}
+            >
+              {t("cameraSetup.enableCamera")}
+            </Button>
+          ) : null}
+          {cameraStatus === "requesting" || phase === "starting" ? (
+            <p role="status" className="mt-3 text-caption text-text-secondary">
+              {t("cameraSetup.checking")}
+            </p>
+          ) : null}
+          {cameraUnavailable && (
+            <div className="mt-3 flex flex-col gap-2">
+              <p role="alert" className="flex items-start gap-2 text-caption text-warning">
+                <CameraOff className="mt-0.5 size-4 shrink-0" aria-hidden />
+                {t("cameraSetup.errors.cameraUnavailable")}
+              </p>
+              <Button
+                variant="secondary"
+                block
+                icon={<RefreshCw className="size-4" aria-hidden />}
+                onClick={retry}
+              >
+                {t("cameraSetup.retry")}
+              </Button>
+            </div>
+          )}
+        </div>
+
+        {/* D. Tracking readiness */}
+        <div className="rounded-lg border border-border bg-surface p-4">
+          <h2 className="text-body font-semibold text-text-primary">
+            {t("cameraSetup.readiness.heading")}
+          </h2>
+          <ul className="mt-3 flex flex-col gap-2.5">
+            <ReadinessRow
+              icon={<Camera className="size-4" aria-hidden />}
+              label={t("cameraSetup.readiness.permission")}
+              state={
+                cameraGranted ? "ready" : phase === "starting" ? "checking" : "waiting"
+              }
+              readyText={t("cameraSetup.readiness.ready")}
+              checkingText={t("cameraSetup.readiness.checking")}
+              waitingText={t("cameraSetup.readiness.waiting")}
+              unavailableText={t("cameraSetup.readiness.unavailable")}
+              unavailable={cameraStatus === "denied"}
+            />
+            <ReadinessRow
+              icon={<Scan className="size-4" aria-hidden />}
+              label={t("cameraSetup.readiness.camera")}
+              state={
+                cameraReady ? "ready" : phase === "starting" ? "checking" : "waiting"
+              }
+              readyText={t("cameraSetup.readiness.ready")}
+              checkingText={t("cameraSetup.readiness.checking")}
+              waitingText={t("cameraSetup.readiness.waiting")}
+              unavailableText={t("cameraSetup.readiness.unavailable")}
+              unavailable={cameraUnavailable && cameraStatus !== "denied"}
+            />
+            <ReadinessRow
+              icon={<Hand className="size-4" aria-hidden />}
+              label={t("cameraSetup.readiness.tracking")}
+              state={
+                trackingReady
+                  ? "ready"
+                  : trackingUnavailable && phase === "touch-only"
+                    ? "unavailable"
+                    : phase === "starting"
+                      ? "checking"
+                      : "waiting"
+              }
+              readyText={t("cameraSetup.readiness.ready")}
+              checkingText={t("cameraSetup.readiness.checking")}
+              waitingText={t("cameraSetup.readiness.waiting")}
+              unavailableText={t("cameraSetup.readiness.unavailable")}
+              unavailable={trackingUnavailable && phase === "touch-only"}
+            />
+          </ul>
+        </div>
+
+        {/* E. Continue action — enabled only when checks pass */}
+        <Button
+          block
+          size="lg"
+          disabled={!canContinue}
+          onClick={() => onContinue(trackingReady)}
+        >
+          {cameraUnavailable ? t("cameraSetup.continueTouch") : t("cameraSetup.continue")}
+        </Button>
+      </div>
+
+      {/* Hidden bridge host: owns camera + tracker lifecycle (Member 2/3) */}
+      <HandInputBridge
+        videoRef={videoRef}
+        onFrame={(frame) => handFrameEmitterRef.current?.(frame)}
+        active={active}
+        onPhaseChange={setPhase}
+      >
+        <span aria-hidden />
+      </HandInputBridge>
+    </div>
+  );
+}
+
+function ReadinessRow({
+  icon,
+  label,
+  state,
+  readyText,
+  checkingText,
+  waitingText,
+  unavailableText,
+  unavailable,
+}: {
+  icon: React.ReactNode;
+  label: string;
+  state: "ready" | "checking" | "waiting" | "unavailable";
+  readyText: string;
+  checkingText: string;
+  waitingText: string;
+  unavailableText: string;
+  unavailable: boolean;
+}) {
+  const tone =
+    state === "ready" ? "text-success" : state === "checking" ? "text-accent" : "text-text-secondary";
+  const stateText =
+    state === "ready"
+      ? readyText
+      : state === "checking"
+        ? checkingText
+        : state === "unavailable" || unavailable
+          ? unavailableText
+          : waitingText;
+  return (
+    <li className="flex items-center gap-3">
+      <span className="flex size-8 shrink-0 items-center justify-center rounded-md bg-surface-raised text-text-secondary">
+        {icon}
+      </span>
+      <span className="min-w-0 flex-1 text-body text-text-primary">{label}</span>
+      <span
+        className={`flex items-center gap-1.5 text-caption font-semibold ${tone}`}
+        aria-live="polite"
+      >
+        {state === "ready" && <Check className="size-3.5" aria-hidden />}
+        {state === "checking" && (
+          <span
+            aria-hidden
+            className="size-3 animate-spin rounded-full border-2 border-current border-t-transparent"
+          />
+        )}
+        {stateText}
+      </span>
+    </li>
+  );
+}
