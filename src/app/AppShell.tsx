@@ -77,8 +77,12 @@ export function AppShell() {
   // (first entry) or straight into the workspace (returning user). The
   // tutorial-seen flag persists per SDD §10.2, so a returning user on a
   // fresh load skips the tutorial (task §6: "direct entry for returning
-  // users").
+  // users"). D021 Task E: once the tutorial is completed, the in-session
+  // flag also flips — completing the tutorial and re-entering the lab in
+  // the SAME browser session skips it too (matching the fresh-load
+  // behavior).
   const [firstLabEntry, setFirstLabEntry] = useState(() => !useAppStore.getState().tutorialSeen);
+  const syncFirstLabEntry = () => setFirstLabEntry(!useAppStore.getState().tutorialSeen);
   // Scene state (placed gates/positions) is component-local to LabScene and
   // does NOT survive leaving the workspace. Only lessonPhase persists in
   // the store. Honest UX: re-entry always goes through intro → setup →
@@ -144,10 +148,22 @@ export function AppShell() {
           {view === "tutorial" && (
             <GestureTutorialView
               onBack={() => setView("camera-setup")}
-              onContinueToLab={() => setView("workspace")}
+              onContinueToLab={() => {
+                // The tutorial was completed (or skipped via finish):
+                // sync the in-session first-entry flag so re-entering the
+                // lab in this same browser session skips it (D021 Task E).
+                syncFirstLabEntry();
+                setView("workspace");
+              }}
             />
           )}
-          {view === "workspace" && <WorkspaceView onExit={() => setView("home")} />}
+          {view === "workspace" && (
+            <WorkspaceView
+              // "Return to Laboratories" (SDD §3.5): exiting the completed
+              // lesson routes to lab selection, not home (D021 Task D).
+              onExit={() => setView("lab-select")}
+            />
+          )}
           {view === "settings" && (
             <SettingsView onBack={() => setView(settingsReturn)} />
           )}

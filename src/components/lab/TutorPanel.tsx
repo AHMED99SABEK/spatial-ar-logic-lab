@@ -1,89 +1,95 @@
 import { Bot, Send, Sparkles, X } from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useT } from "../../i18n";
 import { useAppStore } from "../../store/useAppStore";
 import { evaluateCircuit } from "../../types/circuit";
 import type { TutorIntent, TutorRequest, TutorResponse } from "../../types/tutor";
+import { createTutorClient, isLocalFallback, type TutorClientInstance } from "../../services/TutorClient";
 import { Popover, PopoverClose, PopoverContent, PopoverTrigger } from "../ui";
 
 /**
- * Floating AI Tutor (Page 07, SDD §4.7 / §9, D027).
+ * Floating AI Tutor (Page 07, SDD §4.7 / §9, D027; D021 Task C).
  *
  * Presentation ONLY (the frozen contract: the tutor explains, never
  * computes, validates, or advances anything — all circuit values sent are
  * ALREADY computed by the deterministic evaluateCircuit; the AI's reply is
  * displayed as text and cannot touch store state).
  *
- * - Bubble: 52px cyan-accented, positioned above the bottom sheet, with a
- *   dot badge when a hint is available after a mistake (never auto-opens).
- * - Panel (Popover): ILMU Tutor identity, concise explanation area,
- *   suggested questions (one per supported intent), text input + send,
- *   close, loading / timeout / error states with retry, and a LOCAL
- *   fallback explanation when the AI is unavailable.
- * - Requests carry only structured lesson context (language, intent,
- *   objective, placements, inputs, evaluator outputs, mistake, message) —
- *   never camera frames, landmarks, or storage. 8s timeout via AbortController;
- *   requests never block the circuit or gestures (fire-and-forget async).
+ * All networking goes through the tested TutorClient (timeout, cooldown,
+ * in-flight dedup, cancellation/supersession, validation, local fallback
+ * via LocalTutor) — this component owns no fetch/timeout/fallback logic.
+ * The session-scoped instance is created per mount and cancelled on
+ * unmount; the workspace remounts it on session reset (fresh chat, no
+ * stale responses).
+ *
+ * Response handling per the client's handoff contract:
+ *  - tutor-cancelled / tutor-superseded → silently ignored.
+ *  - tutor-error → generic unavailable note, no empty tutor message.
+ *  - local fallback (tutor-fallback-*) → reply + AI-unavailable indicator.
+ *  - live → reply rendered as plain text only.
  */
 
 type ChatTurn =
   | { kind: "user"; text: string }
-  | { kind: "tutor"; text: string }
-  | { kind: "error"; retry: () => void };
+  | { kind: "tutor"; text: string; local: boolean }
+  | { kind: "error"; intent: TutorIntent; userMessage?: string };
 
-const REQUEST_TIMEOUT_MS = 8000;
+export interface TutorPanelProps {
+  /**
+   * "Ask AI to Review" request (SDD §3.5 completion action, D021 Task D):
+   * the workspace sets this when the learner taps the action. The panel
+   * consumes it EXACTLY once via onReviewConsumed — including deferring
+   * the ask until an in-flight request settles (B2-03).
+   */
+  reviewPending?: boolean;
+  /** Called once the panel has actually issued (or started) the review ask. */
+  onReviewConsumed?: () => void;
+}
 
-// Local fallback explanations (SDD §9.5) — static, per intent, EN/MS.
-const FALLBACK: Record<TutorIntent, { en: string; ms: string }> = {
-  "explain-state": {
-    en: "Right now the target circuit is Y = (A AND B) XOR B. When both A and B are 1, the AND gate outputs 1, and 1 XOR 1 = 0, so the LED is off.",
-    ms: "Pada masa ini litar sasaran ialah Y = (A AND B) XOR B. Apabila A dan B kedua-duanya 1, gerbang AND mengeluarkan 1, dan 1 XOR 1 = 0, jadi LED tidak menyala.",
-  },
-  "placement-hint": {
-    en: "Check the gate type and the socket: the AND gate belongs in the first socket, the XOR gate in the second. The wrong gate will never snap in.",
-    ms: "Semak jenis gerbang dan soket: gerbang AND untuk soket pertama, gerbang XOR untuk soket kedua. Gerbang yang salah tidak akan terkunci.",
-  },
-  "step-help": {
-    en: "Your current goal is shown in the objective card. Place the required gate into the highlighted socket, then test the guided input combinations.",
-    ms: "Matlamat semasa anda ditunjukkan pada kad objektif. Letakkan gerbang yang diperlukan ke dalam soket yang diserlahkan, kemudian uji kombinasi input berpandukan.",
-  },
-  "user-question": {
-    en: "I could not reach the tutor service, but the hint line above may help. You can also retry in a moment.",
-    ms: "Saya tidak dapat menghubungi perkhidmatan penutor, tetapi garis petunjuk di atas mungkin membantu. Anda boleh cuba lagi sebentar lagi.",
-  },
-};
-
-export function TutorPanel() {
+export function TutorPanel({ reviewPending, onReviewConsumed }: TutorPanelProps) {
   const t = useT();
   const [messages, setMessages] = useState<ChatTurn[]>([]);
   const [draft, setDraft] = useState("");
   const [busy, setBusy] = useState(false);
   const [hintAvailable, setHintAvailable] = useState(false);
   const [hintShown, setHintShown] = useState(false);
-  const [fallback, setFallback] = useState(false);
+  const [open, setOpen] = useState(false);
   const lastMistake = useAppStore((s) => s.lessonPhase); // re-render hook
   void lastMistake;
+  const mistakeRef = useRef<string | null>(null);
 
-  // Mistake detection: listen for placement outcomes? The store does not
-  // carry mistakes (LessonEngine's lastMistake is engine-local). Simplest
-  // truthful signal: the workspace shows an invalid-placement banner; here
-  // we surface the static hint after the FIRST invalid placement is
-  // reported through the shared channel. To stay honest without plumbing,
-  // the badge appears once a mistake event is dispatched via the DOM event
-  // the workspace already emits (CustomEvent "tutor-hint-available").
+  // Session-scoped client: cancelled on unmount (and thus on the
+  // workspace's session-reset remount — no stale chat or responses).
+  const client: TutorClientInstance = useMemo(() => createTutorClient(), []);
+  useEffect(() => () => client.cancel(), [client]);
+
+  // B2-01: the mistake context mirrors the engine's lastMistake after EVERY
+  // placement outcome (the workspace dispatches on each). A null reason
+  // clears both the context and the hint badge — the engine nulls
+  // lastMistake on successful placement, so resolving the mistake clears
+  // the indicator. The engine remains the sole lesson-state authority.
   useEffect(() => {
-    const onHint = () => {
-      setHintAvailable(true);
-      setHintShown(false);
+    const onMistake = (ev: Event) => {
+      const detail = (ev as CustomEvent<{ reason: string | null }>).detail;
+      const reason = detail?.reason ?? null;
+      mistakeRef.current = reason;
+      if (reason !== null) {
+        setHintAvailable(true);
+        setHintShown(false);
+      } else {
+        setHintAvailable(false);
+        setHintShown(false);
+      }
     };
-    window.addEventListener("tutor-hint-available", onHint);
-    return () => window.removeEventListener("tutor-hint-available", onHint);
+    window.addEventListener("tutor-mistake", onMistake);
+    return () => window.removeEventListener("tutor-mistake", onMistake);
   }, []);
 
   const buildRequest = useCallback(
     (intent: TutorIntent, userMessage?: string): TutorRequest => {
       const s = useAppStore.getState();
       const { andOutput, finalOutput } = evaluateCircuit({ a: s.inputA, b: s.inputB });
+      const recentMistake = mistakeRef.current ?? undefined;
       return {
         language: s.settings.language,
         intent,
@@ -94,6 +100,7 @@ export function TutorPanel() {
         inputB: s.inputB,
         andOutput,
         finalOutput,
+        ...(recentMistake !== undefined ? { recentMistake } : {}),
         userMessage,
       };
     },
@@ -102,51 +109,91 @@ export function TutorPanel() {
 
   const ask = useCallback(
     async (intent: TutorIntent, userMessage?: string) => {
+      if (busy) return; // duplicate-send prevention (client also dedups)
+      setBusy(true);
+      let response: TutorResponse;
+      try {
+        response = await client.ask(buildRequest(intent, userMessage));
+      } finally {
+        setBusy(false);
+      }
+      // Cancelled / superseded / client-level errors: show nothing.
+      if (
+        response.error === "tutor-cancelled" ||
+        response.error === "tutor-superseded" ||
+        response.error === "tutor-error" ||
+        response.error === "tutor-invalid-request" ||
+        response.reply === ""
+      ) {
+        if (response.error === "tutor-error" || response.error === "tutor-invalid-request") {
+          setMessages((m) => [...m, { kind: "error", intent, userMessage }]);
+        }
+        return;
+      }
+      setMessages((m) => [
+        ...m,
+        { kind: "tutor", text: response.reply, local: isLocalFallback(response) },
+      ]);
+    },
+    [busy, buildRequest, client]
+  );
+
+  /** Send a learner-initiated question (adds the user chat bubble). */
+  const sendAsk = useCallback(
+    (intent: TutorIntent, userMessage?: string) => {
       if (busy) return;
       if (userMessage !== undefined) {
         setMessages((m) => [...m, { kind: "user", text: userMessage }]);
       }
-      setBusy(true);
-      setFallback(false);
-      const retry = () => void ask(intent, userMessage);
-      try {
-        const controller = new AbortController();
-        const timer = window.setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
-        const res = await fetch("/api/tutor", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(buildRequest(intent, userMessage)),
-          signal: controller.signal,
-        });
-        window.clearTimeout(timer);
-        const data = (await res.json()) as TutorResponse;
-        if (!res.ok || !data.reply) {
-          // 501 stub / provider failure / rate limit → local fallback.
-          setFallback(true);
-          const lang = useAppStore.getState().settings.language;
-          setMessages((m) => [...m, { kind: "tutor", text: FALLBACK[intent][lang] }]);
-        } else {
-          setMessages((m) => [...m, { kind: "tutor", text: data.reply }]);
-        }
-      } catch {
-        // Timeout / network failure → local fallback + retry affordance.
-        setFallback(true);
-        const lang = useAppStore.getState().settings.language;
-        setMessages((m) => [
-          ...m,
-          { kind: "tutor", text: FALLBACK[intent][lang] },
-          { kind: "error", retry },
-        ]);
-      } finally {
-        setBusy(false);
-      }
+      void ask(intent, userMessage);
     },
-    [busy, buildRequest]
+    [busy, ask]
   );
+
+  /**
+   * B2-02: retry re-issues the ORIGINAL request (intent + userMessage),
+   * rebuilding the circuit context fresh — with NO duplicate user bubble
+   * (the user message is already in the chat). Loading guards, cooldown,
+   * cancellation and fallback all come from the client's ask() path.
+   */
+  const retryAsk = useCallback(
+    (intent: TutorIntent, userMessage?: string) => {
+      if (busy) return;
+      // Replace the error turn with the new attempt (single retry affordance).
+      setMessages((m) => (m.at(-1)?.kind === "error" ? m.slice(0, -1) : m));
+      void ask(intent, userMessage);
+    },
+    [busy, ask]
+  );
+
+  // "Ask AI to Review" (SDD §3.5): the completion overlay sets
+  // reviewPending; the panel opens and issues ONE explain-state ask.
+  // B2-03: the request is handled exactly once — if another request is in
+  // flight, the pending flag is kept and the effect re-fires when busy
+  // settles (busy is a dependency), so the review is never silently
+  // dropped. Consumption is a single onReviewConsumed() call issued only
+  // when the ask actually starts. The ref guard prevents double-asking if
+  // the effect re-runs between the busy check and the ask call.
+  const askRef = useRef(ask);
+  askRef.current = ask;
+  const reviewHandledRef = useRef(false);
+  useEffect(() => {
+    if (!reviewPending) {
+      reviewHandledRef.current = false;
+      return;
+    }
+    if (reviewHandledRef.current) return;
+    setOpen(true);
+    if (busy) return; // deferred: re-fires when busy changes
+    reviewHandledRef.current = true;
+    onReviewConsumed?.();
+    void askRef.current("explain-state");
+  }, [reviewPending, busy, onReviewConsumed]);
 
   const suggestions: { intent: TutorIntent; label: string }[] = [
     { intent: "explain-state", label: t("tutor.suggest.state") },
     { intent: "step-help", label: t("tutor.suggest.step") },
+    { intent: "placement-hint", label: t("tutor.suggest.placement") },
     { intent: "user-question", label: t("tutor.suggest.andGate") },
   ];
 
@@ -154,24 +201,25 @@ export function TutorPanel() {
     const text = draft.trim();
     if (!text || busy) return;
     setDraft("");
-    void ask("user-question", text);
+    void sendAsk("user-question", text);
   };
 
   // Suggested questions as one-shot prompts (intent-bearing).
   const askSuggestion = (intent: TutorIntent, label: string) => {
     if (intent === "user-question") {
-      void ask(intent, label);
+      void sendAsk(intent, label);
     } else {
-      void ask(intent);
+      void sendAsk(intent);
     }
   };
 
   return (
     <div className="pointer-events-auto absolute bottom-3 right-3 z-30 -translate-y-[4.75rem]">
-      <Popover>
+      <Popover open={open} onOpenChange={setOpen}>
         <PopoverTrigger asChild>
           <button
             aria-label={t("tutor.open")}
+            aria-expanded={open}
             className="relative flex size-[52px] items-center justify-center rounded-full bg-action text-on-action
               shadow-elevation-2 transition-transform focus-visible:outline-2 focus-visible:outline-primary
               focus-visible:outline-offset-2 active:scale-95"
@@ -207,7 +255,7 @@ export function TutorPanel() {
 
           {/* Explanation area */}
           <div className="flex min-h-20 flex-col gap-2 overflow-y-auto">
-            {messages.length === 0 && !fallback && (
+            {messages.length === 0 && (
               <p className="rounded-md bg-surface-raised p-2 text-caption text-text-secondary">
                 {t("tutor.intro")}
               </p>
@@ -221,18 +269,28 @@ export function TutorPanel() {
                   {m.text}
                 </p>
               ) : m.kind === "tutor" ? (
-                <p key={i} className="max-w-[90%] rounded-md bg-surface-raised p-2 text-caption text-text-primary">
-                  {m.text}
-                </p>
+                <div key={i} className="flex max-w-[90%] flex-col gap-1">
+                  <p className="rounded-md bg-surface-raised p-2 text-caption text-text-primary">
+                    {m.text}
+                  </p>
+                  {m.local && (
+                    <p role="status" className="text-[11px] text-warning">
+                      {t("tutor.localFallbackNote")}
+                    </p>
+                  )}
+                </div>
               ) : (
                 <div key={i} className="flex items-center gap-2">
                   <p role="alert" className="flex-1 rounded-md bg-warning-soft p-2 text-caption text-warning">
                     {t("tutor.unavailable")}
                   </p>
+                  {/* B2-02: retries the ORIGINAL intent/message, fresh context. */}
                   <button
-                    onClick={m.retry}
+                    onClick={() => void retryAsk(m.intent, m.userMessage)}
+                    disabled={busy}
                     className="shrink-0 rounded-full px-3 py-1.5 text-caption font-semibold text-primary
-                      underline underline-offset-2 focus-visible:outline-2 focus-visible:outline-primary"
+                      underline underline-offset-2 focus-visible:outline-2 focus-visible:outline-primary
+                      disabled:opacity-50"
                   >
                     {t("tutor.retry")}
                   </button>
@@ -246,7 +304,7 @@ export function TutorPanel() {
             )}
           </div>
 
-          {/* Suggested questions (intents) */}
+          {/* Suggested questions (all four frozen intents) */}
           <div className="flex flex-wrap gap-1.5">
             {suggestions.map((s) => (
               <button

@@ -1,9 +1,10 @@
 /**
- * Versioned localStorage persistence (SDD §10.2, D019).
- * Member 1. Persists exactly what the SDD allows — UI preferences,
- * tutorial-seen flag, and basic lesson history — under namespaced,
- * versioned keys. Malformed/old values fall back to defaults; storage
- * failures never break the app (in-memory fallback).
+ * Versioned localStorage persistence (SDD §10.2, D019/D021).
+ * Member 4 (D021 Task E coordination). Persists exactly what the SDD
+ * allows — UI preferences, tutorial-seen flag, and lesson history — under
+ * namespaced, versioned keys. Malformed/old values fall back to defaults;
+ * storage failures never break the app (in-memory fallback). Never stores
+ * API keys, camera data, landmarks or chat history.
  */
 
 const NS = "spatial-ar-logic-lab:v1";
@@ -18,6 +19,10 @@ export interface StoredPreferences {
 export interface LessonRecord {
   completedAt: number; // unix ms
   durationMs: number | null;
+  /** SDD §10.2: completed objectives (0–3). Validated on load. */
+  objectives: number;
+  /** SDD §10.2: placement attempts. Validated on load. */
+  placementAttempts: number;
   testsCompleted: number;
 }
 
@@ -41,9 +46,24 @@ function write(key: string, value: unknown): void {
 }
 
 // ---------- Preferences ----------
+// D021 Task E: full enum validation — presence alone let obsolete or
+// malformed values (e.g. an old "lang" field or out-of-range font size)
+// reach the app as a "valid" preference.
+const PREFERENCE_LANGUAGES = new Set(["en", "ms"]);
+const PREFERENCE_FONT_SIZES = new Set(["small", "default", "large"]);
+const PREFERENCE_INTERACTIONS = new Set(["hand", "touch", "auto"]);
+const PREFERENCE_CAMERA_FACINGS = new Set(["environment", "user"]);
+
 const isPrefs = (v: unknown): v is StoredPreferences =>
   typeof v === "object" && v !== null &&
-  "language" in v && "fontSize" in v && "interaction" in v && "cameraFacing" in v;
+  typeof (v as StoredPreferences).language === "string" &&
+  PREFERENCE_LANGUAGES.has((v as StoredPreferences).language) &&
+  typeof (v as StoredPreferences).fontSize === "string" &&
+  PREFERENCE_FONT_SIZES.has((v as StoredPreferences).fontSize) &&
+  typeof (v as StoredPreferences).interaction === "string" &&
+  PREFERENCE_INTERACTIONS.has((v as StoredPreferences).interaction) &&
+  typeof (v as StoredPreferences).cameraFacing === "string" &&
+  PREFERENCE_CAMERA_FACINGS.has((v as StoredPreferences).cameraFacing);
 
 export function loadPreferences(): StoredPreferences | null {
   return read<StoredPreferences | null>("preferences", null, (v): v is StoredPreferences | null => v === null || isPrefs(v));
@@ -63,14 +83,31 @@ export function saveTutorialSeen(seen: boolean): void {
 }
 
 // ---------- Lesson history ----------
-const isRecord = (v: unknown): v is LessonRecord =>
-  typeof v === "object" && v !== null &&
-  "completedAt" in v && typeof (v as LessonRecord).completedAt === "number";
-
-const isHistory = (v: unknown): v is LessonRecord[] => Array.isArray(v) && v.every(isRecord);
+// D021 Task E: validate every field, not just completedAt — malformed or
+// old-format records (missing objectives/placementAttempts) are dropped
+// individually so one bad entry never erases the whole history.
+const isRecord = (v: unknown): v is LessonRecord => {
+  if (typeof v !== "object" || v === null) return false;
+  const r = v as Record<string, unknown>;
+  return (
+    typeof r.completedAt === "number" && Number.isFinite(r.completedAt) &&
+    (r.durationMs === null || (typeof r.durationMs === "number" && Number.isFinite(r.durationMs))) &&
+    typeof r.objectives === "number" && Number.isFinite(r.objectives) &&
+    typeof r.placementAttempts === "number" && Number.isFinite(r.placementAttempts) &&
+    typeof r.testsCompleted === "number" && Number.isFinite(r.testsCompleted)
+  );
+};
 
 export function loadLessonHistory(): LessonRecord[] {
-  return read<LessonRecord[]>("lesson-history", [], isHistory);
+  try {
+    const raw = window.localStorage.getItem(`${NS}:lesson-history`);
+    if (!raw) return [];
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return []; // non-array payload → default
+    return parsed.filter(isRecord);
+  } catch {
+    return []; // quota/private-mode/malformed: in-memory it is
+  }
 }
 
 export function appendLessonRecord(record: LessonRecord): void {

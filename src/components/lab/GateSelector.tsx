@@ -9,8 +9,9 @@ import type { RefObject } from "react";
  * occupancy (no duplicated lesson state):
  *  - placed: the gate's required socket is filled → shown as done, disabled
  *  - available: ready to spawn (highlighted primary action)
- *  - locked: the other gate is still pending (muted, still tappable — the
- *    scene accepts spawns at any time; the visual hints at lesson order)
+ *  - locked: the other gate is still pending (muted AND disabled — SDD 3.4:
+ *    the next objective becomes available only after the current one's
+ *    success condition; D021 Task A)
  */
 export function GateSelector({ canvasHostRef }: { canvasHostRef: RefObject<HTMLElement | null> }) {
   const t = useT();
@@ -50,9 +51,9 @@ export function GateSelector({ canvasHostRef }: { canvasHostRef: RefObject<HTMLE
       {gates.map((g) => (
         <button
           key={g.gateType}
-          onClick={() => !g.placed && spawnGate(canvasHostRef.current, g.gateType)}
-          disabled={g.placed}
-          aria-disabled={g.placed}
+          onClick={() => !g.placed && g.available && spawnGate(canvasHostRef.current, g.gateType)}
+          disabled={g.placed || !g.available}
+          aria-disabled={g.placed || !g.available}
           className={`flex flex-1 flex-col items-start gap-1 rounded-md border p-2.5 text-left
             transition-colors focus-visible:outline-2 focus-visible:outline-primary focus-visible:outline-offset-2
             ${
@@ -60,7 +61,7 @@ export function GateSelector({ canvasHostRef }: { canvasHostRef: RefObject<HTMLE
                 ? "border-success/40 bg-success-soft opacity-80"
                 : g.available
                   ? "border-primary bg-primary-soft shadow-elevation-1 hover:brightness-[0.98] active:brightness-95"
-                  : "border-border bg-surface-raised opacity-70 hover:border-border-strong"
+                  : "border-border bg-surface-raised opacity-70"
             }`}
         >
           <span className="flex w-full items-center justify-between gap-2">

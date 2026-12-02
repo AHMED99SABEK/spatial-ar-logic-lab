@@ -42,6 +42,9 @@ interface AppState {
   setSocketGate: (socket: SocketId, gate: string | null) => void;
   setInputA: (value: Bit) => void;
   setInputB: (value: Bit) => void;
+  /** D021 Task B: reset all session-scoped lesson state (fresh session).
+   *  Preferences, tutorialSeen and persisted lesson history are untouched. */
+  resetLessonSession: () => void;
 }
 
 const DEFAULT_SETTINGS: AppSettings = {
@@ -88,4 +91,12 @@ export const useAppStore = create<AppState>((set) => ({
     set((s) => ({ sockets: { ...s.sockets, [socket]: gate } })),
   setInputA: (inputA) => set({ inputA }),
   setInputB: (inputB) => set({ inputB }),
+  resetLessonSession: () =>
+    set({
+      lessonPhase: "place-and",
+      labMode: "build",
+      sockets: { ...DEFAULT_SOCKETS },
+      inputA: 0,
+      inputB: 0,
+    }),
 }));
