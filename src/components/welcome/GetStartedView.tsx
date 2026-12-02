@@ -128,11 +128,14 @@ export function GetStartedView({ onGoToDashboard }: { onGoToDashboard: () => voi
                 const active = i === slide;
                 const { icon, highlighted } = slideMeta[i];
                 return (
-                  <div
+                  <button
                     key={key}
-                    className={`flex flex-col items-center gap-3 rounded-2xl p-5 text-center transition-opacity ${
+                    type="button"
+                    onClick={() => setSlide(i)}
+                    aria-current={active ? "true" : undefined}
+                    className={`flex flex-col items-center gap-3 rounded-2xl p-5 text-center transition-all ${
                       active ? "" : "opacity-60"
-                    }`}
+                    } hover:shadow-md focus-visible:outline-2 focus-visible:outline-[var(--welcome-brand)] focus-visible:outline-offset-4`}
                     style={{
                       background: highlighted ? "#EEEBFF" : "#FFFFFF",
                       border: highlighted
@@ -157,7 +160,7 @@ export function GetStartedView({ onGoToDashboard }: { onGoToDashboard: () => voi
                         {t(`started.slides.${key}.description`)}
                       </p>
                     </div>
-                  </div>
+                  </button>
                 );
               })}
             </div>
@@ -173,7 +176,21 @@ export function GetStartedView({ onGoToDashboard }: { onGoToDashboard: () => voi
               >
                 <ChevronLeft className="size-5" aria-hidden />
               </button>
-              <div className="flex gap-2" role="tablist" aria-label={t("started.carousel.aria")}>
+              <div
+                className="flex gap-2"
+                role="tablist"
+                aria-label={t("started.carousel.aria")}
+                onKeyDown={(e) => {
+                  // Arrow-key slide navigation (WAI-ARIA carousel pattern)
+                  if (e.key === "ArrowRight") {
+                    e.preventDefault();
+                    next();
+                  } else if (e.key === "ArrowLeft") {
+                    e.preventDefault();
+                    prev();
+                  }
+                }}
+              >
                 {SLIDES.map((key, i) => (
                   <button
                     key={key}
