@@ -8,6 +8,12 @@
 import { create } from "zustand";
 import type { AppSettings, CameraStatus, TrackingStatus } from "../types/app";
 import type { Bit, SocketId, SocketOccupancy } from "../types/circuit";
+import {
+  loadPreferences,
+  loadTutorialSeen,
+  savePreferences,
+  saveTutorialSeen,
+} from "../services/localPersistence";
 
 export type LabMode = "build" | "test";
 
@@ -50,21 +56,32 @@ const DEFAULT_SOCKETS: SocketOccupancy = {
   gate_slot_2: null,
 };
 
+// SDD §10.2: hydrate persisted state at startup (validated, safe defaults).
+const persistedPrefs = loadPreferences();
+const persistedTutorialSeen = loadTutorialSeen();
+
 export const useAppStore = create<AppState>((set) => ({
-  settings: DEFAULT_SETTINGS,
+  settings: persistedPrefs ?? DEFAULT_SETTINGS,
   cameraStatus: "idle",
   trackingStatus: "unavailable",
-  tutorialSeen: false,
+  tutorialSeen: persistedTutorialSeen,
   lessonPhase: "place-and",
   labMode: "build",
   sockets: { ...DEFAULT_SOCKETS },
   inputA: 0,
   inputB: 0,
   setSettings: (patch) =>
-    set((s) => ({ settings: { ...s.settings, ...patch } })),
+    set((s) => {
+      const settings = { ...s.settings, ...patch };
+      savePreferences(settings); // SDD §10.2: preferences persist
+      return { settings };
+    }),
   setCameraStatus: (cameraStatus) => set({ cameraStatus }),
   setTrackingStatus: (trackingStatus) => set({ trackingStatus }),
-  setTutorialSeen: (tutorialSeen) => set({ tutorialSeen }),
+  setTutorialSeen: (tutorialSeen) => {
+    saveTutorialSeen(tutorialSeen); // SDD §10.2: tutorial flag persists
+    set({ tutorialSeen });
+  },
   setLessonPhase: (lessonPhase) => set({ lessonPhase }),
   setLabMode: (labMode) => set({ labMode }),
   setSocketGate: (socket, gate) =>

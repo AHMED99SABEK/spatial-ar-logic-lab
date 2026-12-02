@@ -1,9 +1,8 @@
 /**
- * App entry — composes the Member 1 AppShell (theme, i18n, navigation) which
- * mounts Member 2's LabScene inside WorkspaceView, superseding the dev
- * harness (GuidedLabScreen stays in the tree as a reference harness per
- * Q001). The Day 4 hand-input integration (HandInputBridge + camera +
- * tracker) is re-hosted inside WorkspaceView; the harness keeps its own copy.
+ * App entry — composes the Member 1 AppShell (theme, i18n, navigation).
+ * Scope per the consolidated SDD §1.3 (D019): one guided Digital Logic
+ * Lab experience; no accounts/auth (the auth stack from D011–D017 was
+ * removed as out-of-MVP).
  */
 
 import { AppShell } from "./app/AppShell";

@@ -175,36 +175,3 @@ body {
     transition-duration: 0.01ms !important;
   }
 }
-
-/*
- * Welcome-page brand palette (pixel-accurate reference spec).
- * Scoped tokens: the welcome page is deliberately light-only (reference is a
- * bright page); it does not resolve through data-theme.
- */
-:root {
-  --welcome-bg: #f5f7fd;
-  --welcome-bg-secondary: #f0f3fc;
-  --welcome-bg-feature: #f8f9ff;
-  --welcome-text-primary: #080d2d;
-  --welcome-text-secondary: #40527d;
-  --welcome-text-muted: #64749b;
-  --welcome-border-light: #e1e7f8;
-  --welcome-border-medium: #c9d3f7;
-  --welcome-brand: #5145ff;
-  --welcome-brand-strong: #4035e8;
-  --welcome-violet: #7655ff;
-  --welcome-blue: #4385ff;
-  --welcome-cyan: #22d3ee;
-  --welcome-spatial-indigo: #5541ff;
-  --welcome-spatial-violet: #895bff;
-  --welcome-spatial-blue: #438cff;
-  --welcome-spatial-cyan: #39dfff;
-  --welcome-border-input: #aab6ff;
-  --welcome-success: #0d9488;
-  --welcome-error: #dc2626;
-  /* Success-page family (Page 04 reference spec) */
-  --welcome-success-primary: #0dad88;
-  --welcome-success-dark: #078b72;
-  --welcome-success-light: #ddf8ef;
-  --welcome-success-border: #b8ebd9;
-}

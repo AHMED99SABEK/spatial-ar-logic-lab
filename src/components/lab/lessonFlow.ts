@@ -4,6 +4,7 @@
 // CustomEvent("scene-command", { detail: { type: "spawn-gate", gateType } })
 // on the canvas element.
 import { useAppStore } from "../../store/useAppStore";
+import { appendLessonRecord } from "../../services/localPersistence";
 import { evaluateCircuit } from "../../types/circuit";
 import type { GateType } from "../../types/circuit";
 import type { PlacementOutcome } from "../../types/interaction";
@@ -30,6 +31,7 @@ export interface LessonFlow {
 
 export function createLessonFlow(): LessonFlow {
   const completedTests: { current: GuidedTestStep } = { current: 0 };
+  const startedAt = Date.now();
 
   return {
     onPlacementOutcome(outcome) {
@@ -55,6 +57,12 @@ export function createLessonFlow(): LessonFlow {
         completedTests.current = 2;
         state.setLessonPhase("complete");
         state.setLabMode("build");
+        // SDD §10.2: basic completed-lesson record (date, duration, tests).
+        appendLessonRecord({
+          completedAt: Date.now(),
+          durationMs: Date.now() - startedAt,
+          testsCompleted: 2,
+        });
       }
     },
 
