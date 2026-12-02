@@ -93,4 +93,95 @@ Blockers older than half a working day escalate via `needs-human`.
 **Reason:** TypeScript build artifact regenerated on every build, dirtying
 working trees and creating cross-branch noise.
 
+## D007 — 2026-12-02 — Day 4 hand-input integration re-hosted into the product UI
+
+**Decision:** `WorkspaceView` (Member 1 product screen) now hosts
+`HandInputBridge` itself — camera + tracker lifecycle, hand frames into
+`LabScene`'s `handFrameEmitterRef`, live `<video>` into `videoElement`. A HUD
+toggle (hand icon, `aria-pressed`) makes hand tracking opt-in per session;
+touch fallback always available (hard rule 3). The dev harness
+`GuidedLabScreen` keeps its own copy as a reference.
+
+**Reason:** App.tsx had noted the re-host as pending; Q001 handoff required
+the product UI to carry the Day 4 integration. Verified in browser: camera
+activates, status chips update, fallback banner correct, tracking shows
+`unavailable` because `public/vision/` binaries are not yet downloaded
+(Member 3's task, see `public/vision/README.md`).
+
+**Impact:** No contract changes — the spawn channel, emitter slot, and video
+prop all match INTEGRATION_CONTRACTS.md. Q004 (board occlusion) is the open
+follow-up.
+
+## D008 — 2026-12-02 — Welcome page: reference-image spec, scoped light-only tokens
+
+**Decision:** New desktop entry page (`WelcomeView`) reproduces the welcome
+reference spec: header/nav, two-column hero (gradient "beyond"), R3F glass
+cube illustration with orbits/labels/grid, three-feature strip, discovery
+chevron. Uses scoped `--welcome-*` tokens (not `data-theme`) because the
+reference is a bright page; shown only ≥1024px (phone viewports keep the
+app column — the product is phone-first). "Sign in"/"Get started"/"Explore
+the experience" all route into the existing lab flow (no auth backend exists
+— documented, not faked).
+
+**Reason:** Pixel-accurate reference implementation requested for Member 1.
+The reference IMAGE was not actually supplied with the task (searched
+attachments/Desktop/Downloads/repo); the implementation follows the spec's
+own exact values (colors, copy, sizes, section heights) and the QA baseline
+is the spec, not the image. Deviation to document if the image later
+appears.
+
+**Impact:** No new dependencies (R3F already in stack). i18n EN/MS strings
+added under `welcome.*` key.
+
+## D009 — 2026-12-02 — Auth-journey pages (Create Account, Email Verification) with honest no-backend states
+
+**Decision:** SignupView and EmailVerificationView continue the welcome
+visual identity (same tokens, logo, illustration). Client-side validation is
+fully real (required/email-format/mismatch, live password requirements,
+independent visibility toggles, duplicate-submit guard). Because the project
+has NO authentication service (Worker = tutor stub only; no auth contract in
+INTEGRATION_CONTRACTS.md), the submit path reports "account creation not
+available" — never a fake success. Social auth buttons are omitted entirely
+(no provider config). The verification page shows the email typed at signup
+(carried via AppShell state, never hardcoded), a real client-side resend
+cooldown (56 s) whose resend reports delivery-unavailable honestly, and
+mail-app opening via `mailto:`. Verification success/expired/invalid states
+are not rendered — they require a backend to be truthful.
+
+**Reason:** Task specs demand no fake authentication/OAuth/countdown
+success; the same honest-unavailable pattern as the 501 tutor panel applies.
+When an auth API lands, `SignupView.onSubmit` and
+`EmailVerificationView.resend` are the single wiring points, and
+`onContinue`/state C–H handling can be activated.
+
+**Impact:** Journey is now Welcome → Create Account → Email Verification →
+app (email carried in component state; no persistence contract exists yet —
+ties into Member 4's pending localStorage work, Q002). i18n EN/MS keys
+`signup.*` and `verify.*`. Reference mockup images for both pages were NOT
+supplied; implementation follows the spec text values, so a visual diff
+against the real mockups is still pending.
+
+## D010 — 2026-12-02 — Verification-success page (Page 04) rendered as an explicitly demo state
+
+**Decision:** VerificationSuccessView reproduces the reference success UI
+(green badge + check + rays, verified-email row with green badge, 3-step
+progress, gradient/outline CTAs) but is reachable only through a
+clearly-labeled "Demo: preview the verification-success page" link on the
+verification page. The card carries a permanent notice that no backend
+confirmed the verification and no account was created; progress steps 1–2
+read "Claimed — not backend-confirmed", step 3 stays pending. Both CTAs
+surface honest "not available" messages (no profile step, no dashboard in
+this product) instead of fake navigation.
+
+**Reason:** The spec demands the success screen appear ONLY after backend
+verification, and there is no backend. Rather than violate that rule or
+ship the page unreachable, it renders as a labeled demo preview — same
+honest-unavailable principle as D009. When an auth API exists: gate the
+view on real verification status, delete the demo link and notice, and wire
+the CTAs to real destinations.
+
+**Impact:** i18n keys `verified.*` + `verify.demoViewSuccess` (EN/MS).
+Success color family tokens added (--welcome-success-primary/dark/light/
+border). Reference image again NOT supplied; QA baseline is the spec text.
+
 **Impact:** None on functionality.

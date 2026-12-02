@@ -4,6 +4,10 @@
 import { useEffect, useState } from "react";
 import { useAppStore } from "../store/useAppStore";
 import { LanguageProvider } from "../i18n";
+import { WelcomeView } from "../components/welcome/WelcomeView";
+import { SignupView } from "../components/welcome/SignupView";
+import { EmailVerificationView } from "../components/welcome/EmailVerificationView";
+import { VerificationSuccessView } from "../components/welcome/VerificationSuccessView";
 import { HomeView } from "../components/lab/HomeView";
 import { LabSelectView } from "../components/lab/LabSelectView";
 import { LessonIntroView } from "../components/lab/LessonIntroView";
@@ -11,7 +15,7 @@ import { OnboardingView } from "../components/lab/OnboardingView";
 import { WorkspaceView } from "../components/lab/WorkspaceView";
 import { SettingsView } from "../components/lab/SettingsView";
 
-export type AppView = "home" | "lab-select" | "intro" | "onboarding" | "workspace" | "settings";
+export type AppView = "home" | "signup" | "verify" | "verify-success" | "lab-select" | "intro" | "onboarding" | "workspace" | "settings";
 
 /** Explicit theme choice; module-scoped so it survives view changes (the
  *  frozen AppSettings contract has no theme field). "system" = follow OS. */
@@ -62,6 +66,25 @@ export function AppShell() {
   // Whether the next "open lab" goes through onboarding (first entry) or
   // straight into the workspace (re-entry).
   const [firstLabEntry, setFirstLabEntry] = useState(true);
+  // Desktop (≥lg) enters through the marketing welcome page; phone-width
+  // viewports go straight into the app column (the product is phone-first).
+  const [wide, setWide] = useState(
+    () => typeof window !== "undefined" && window.matchMedia("(min-width: 1024px)").matches
+  );
+  useEffect(() => {
+    const mq = window.matchMedia("(min-width: 1024px)");
+    const onChange = (e: MediaQueryListEvent) => setWide(e.matches);
+    mq.addEventListener("change", onChange);
+    return () => mq.removeEventListener("change", onChange);
+  }, []);
+  const showWelcome = wide && view === "home";
+  // Journey per spec: Welcome → Create Account → Email Verification → app.
+  // The email typed at signup is carried to the verification page (never
+  // hardcoded there).
+  const [pendingEmail, setPendingEmail] = useState("");
+  const showSignup = view === "signup";
+  const showVerify = view === "verify";
+  const showVerifySuccess = view === "verify-success";
   // Scene state (placed gates/positions) is component-local to LabScene and
   // does NOT survive leaving the workspace (verified: LabScene keeps
   // components in useState/useRef). Only lessonPhase persists in the store.
@@ -80,6 +103,34 @@ export function AppShell() {
 
   return (
     <LanguageProvider>
+      {showWelcome ? (
+        <WelcomeView
+          onStart={() => {
+            setFirstLabEntry(true);
+            setView("signup");
+          }}
+        />
+      ) : showSignup ? (
+        <SignupView
+          onBack={() => setView("home")}
+          onSignIn={() => setView("home")}
+          onContinue={(email) => {
+            setPendingEmail(email);
+            setView("verify");
+          }}
+        />
+      ) : showVerify ? (
+        <EmailVerificationView
+          email={pendingEmail}
+          onBack={() => setView("signup")}
+          // Demo-only bridge to the success page: real verification can't be
+          // backend-confirmed (no auth service), so this is explicitly
+          // labeled as a demo action, never a verified state.
+          onDemoVerified={() => setView("verify-success")}
+        />
+      ) : showVerifySuccess ? (
+        <VerificationSuccessView email={pendingEmail} />
+      ) : (
       <div className="flex h-dvh w-full justify-center bg-surface">
         {/* Phone-width app column on wider screens; full-bleed on mobile. */}
         <div className="relative flex h-full w-full max-w-md flex-col pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)]">
@@ -118,6 +169,7 @@ export function AppShell() {
           )}
         </div>
       </div>
+      )}
     </LanguageProvider>
   );
 }

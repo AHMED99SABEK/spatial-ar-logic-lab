@@ -1,6 +1,7 @@
-import { Home, RotateCcw, FlaskConical, Wrench, Lightbulb } from "lucide-react";
+import { Home, RotateCcw, FlaskConical, Wrench, Lightbulb, Hand } from "lucide-react";
 import { useCallback, useMemo, useRef, useState } from "react";
 import { LabScene } from "../../scene/LabScene";
+import { HandInputBridge } from "../../scene/HandInputBridge";
 import { useAppStore } from "../../store/useAppStore";
 import { useT } from "../../i18n";
 import { Dialog, DialogClose, DialogContent, DialogTrigger, IconButton, Tooltip, Button } from "../ui";
@@ -11,7 +12,7 @@ import { CompletionOverlay } from "./CompletionOverlay";
 import { GateSelector } from "./GateSelector";
 import { createLessonFlow, describeTestResult } from "./lessonFlow";
 import { evaluateCircuit } from "../../types/circuit";
-import type { PlacementOutcome } from "../../types/interaction";
+import type { InteractionFrame, PlacementOutcome } from "../../types/interaction";
 
 type Feedback = "invalid" | "cancelled" | "trackingLost" | "cameraInterrupted" | null;
 
@@ -39,6 +40,16 @@ export function WorkspaceView({ onExit }: { onExit: () => void }) {
   const cameraStatus = useAppStore((s) => s.cameraStatus);
   const sockets = useAppStore((s) => s.sockets);
   const cameraHostRef = useRef<HTMLDivElement>(null);
+  // Hand-input re-host (Q001/Day-4 integration): the bridge owns the camera +
+  // tracker lifecycle and forwards frames into LabScene's emitter slot.
+  // Hand tracking is opt-in for the session; the touch fallback always works.
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+  const handFrameEmitterRef = useRef<((frame: InteractionFrame) => void) | null>(null);
+  const [handActive, setHandActive] = useState(false);
+  // The bridge creates the <video> async (after camera permission); LabScene
+  // must re-render to attach the backdrop. cameraStatus flips to "active"
+  // when the stream starts, which re-renders us — this tick mirrors that.
+  const [, setVideoTick] = useState(0);
   const [testFeedback, setTestFeedback] = useState<"case1" | "case2" | "other" | null>(null);
   const [feedback, setFeedback] = useState<Feedback>(null);
   const [showTruthTable, setShowTruthTable] = useState(false);
@@ -101,16 +112,46 @@ export function WorkspaceView({ onExit }: { onExit: () => void }) {
     <div className="relative h-full w-full overflow-hidden bg-[#0B1220]">
       {/* Scene host: LabScene renders its own dark fallback when no camera
           feed is attached. Full-height keeps the board central; HUD hugs the
-          edges so the socket midsection stays clear. */}
-      <div ref={cameraHostRef} className="absolute inset-0">
-        <LabScene onPlacementOutcome={onPlacementOutcome} />
-      </div>
+          edges so the socket midsection stays clear. HandInputBridge owns the
+          camera/tracker lifecycle and the hand reticle; any failure inside it
+          degrades to touch-only — the lesson stays playable (hard rule 3). */}
+      <HandInputBridge
+        videoRef={videoRef}
+        onFrame={(frame) => handFrameEmitterRef.current?.(frame)}
+        active={handActive}
+        onPhaseChange={(phase) => {
+          if (phase === "idle") setVideoTick((n) => n + 1);
+        }}
+      >
+        <div ref={cameraHostRef} className="absolute inset-0">
+          <LabScene
+            onPlacementOutcome={onPlacementOutcome}
+            handFrameEmitterRef={handFrameEmitterRef}
+            videoElement={videoRef.current}
+          />
+        </div>
+      </HandInputBridge>
 
       {/* Top HUD */}
       <div className="pointer-events-none absolute inset-x-3 top-3 z-10 flex flex-col gap-2">
         <ObjectiveCard />
         <div className="flex items-center justify-between gap-2">
-          <TrackingChip />
+          <div className="pointer-events-auto flex flex-wrap items-center gap-1.5">
+            <TrackingChip />
+            <Tooltip content={handActive ? t("workspace.handTrackingOff") : t("workspace.handTrackingOn")}>
+              <IconButton
+                aria-label={handActive ? t("workspace.handTrackingOff") : t("workspace.handTrackingOn")}
+                aria-pressed={handActive}
+                onClick={() => setHandActive((on) => !on)}
+                className="bg-surface-overlay/90 shadow-elevation-2"
+              >
+                <Hand
+                  className={`size-5 ${handActive ? "text-primary" : "text-text-secondary"}`}
+                  aria-hidden
+                />
+              </IconButton>
+            </Tooltip>
+          </div>
           <div className="pointer-events-auto flex items-center gap-1.5">
             <span
               className="flex items-center gap-1.5 rounded-full border border-border bg-surface-overlay/90 px-2.5 py-1.5

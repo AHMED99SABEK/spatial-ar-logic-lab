@@ -3,6 +3,143 @@
 import type { TranslationKeys } from "./en";
 
 export const ms: TranslationKeys = {
+  welcome: {
+    brand: "Spatial AR Logic Lab",
+    nav: {
+      explore: "Terokai",
+      howItWorks: "Cara ia berfungsi",
+      about: "Tentang",
+    },
+    signIn: "Log masuk",
+    getStarted: "Mula",
+    eyebrow: "Pengkomputeran spatial • Pembelajaran interaktif",
+    headline: {
+      line1: "Fikir dalam ruang.",
+      line2a: "Bina ",
+      line2b: "melangkaui",
+      line3: "skrin.",
+    },
+    description:
+      "Terokai idea spatial, berinteraksi dengan\npersekitaran 3D pintar, dan ubahkan konsep\nkompleks kepada pengalaman yang mudah difahami.",
+    exploreExperience: "Terokai pengalaman",
+    trustLine: "Cara baharu untuk menerokai logik spatial.",
+    labels: {
+      space: "Ruang 3D",
+      interaction: "Interaksi",
+      logic: "Logik",
+    },
+    features: {
+      explore3d: "Terokai dalam 3D",
+      spatialLogic: "Fahami logik spatial",
+      interaction: "Belajar melalui interaksi",
+    },
+    discover: "Terokai apa yang mungkin",
+    discoverAria: "Kembali ke atas",
+  },
+  signup: {
+    backToWelcome: "Spatial AR Logic Lab — kembali ke halaman alu-aluan",
+    heading: "Cipta akaun anda",
+    description:
+      "Sertai Spatial AR Logic Lab dan mula terokai pembelajaran spatial dalam 3D dan AR.",
+    features: {
+      explore3d: "Terokai dalam 3D",
+      interactive: "Belajar Secara Interaktif",
+      spatialLogic: "Bina Logik Spatial",
+    },
+    card: {
+      heading: "Cipta akaun",
+      description: "Mulakan dengan akaun Spatial AR Logic Lab anda.",
+    },
+    fields: {
+      fullName: "Nama Penuh",
+      email: "Alamat E-mel",
+      password: "Kata Laluan",
+      confirm: "Sahkan Kata Laluan",
+    },
+    placeholders: {
+      fullName: "Masukkan nama penuh anda",
+      email: "Masukkan e-mel anda",
+      password: "Cipta kata laluan",
+      confirm: "Sahkan kata laluan anda",
+    },
+    req: {
+      length: "Sekurang-kurangnya 8 aksara",
+      uppercase: "Satu huruf besar",
+      number: "Satu nombor",
+    },
+    showPassword: "Tunjuk kata laluan",
+    hidePassword: "Sembunyi kata laluan",
+    submit: "Cipta akaun",
+    unavailable:
+      "Penciptaan akaun belum tersedia — projek ini tiada perkhidmatan pengesahan. Maklumat anda tidak dihantar ke mana-mana.",
+    continueToVerify: "Teruskan ke pengesahan e-mel",
+    hasAccount: "Sudah ada akaun?",
+    signIn: "Log masuk",
+    errors: {
+      required: "Medan ini diperlukan.",
+      invalidEmail: "Masukkan alamat e-mel yang sah.",
+      mismatch: "Kata laluan tidak sepadan.",
+    },
+  },
+  verify: {
+    heading: "Sahkan e-mel anda",
+    description:
+      "Kami telah menghantar pautan pengesahan ke e-mel anda.\nSemak kotak masuk anda dan klik pautan itu untuk\nmengaktifkan akaun anda.",
+    features: {
+      secure: "Akaun Selamat",
+      identity: "Sahkan Identiti",
+      start: "Mula Belajar",
+    },
+    card: {
+      heading: "Semak e-mel anda",
+      subheading: "Kami telah menghantar pautan pengesahan ke",
+    },
+    emailUnknown: "Tiada e-mel direkodkan — mula dari halaman Cipta Akaun",
+    steps: {
+      1: "Buka kotak masuk e-mel anda.",
+      2: "Cari mesej daripada Spatial AR Logic Lab.",
+      3: "Klik \"Sahkan E-mel\" untuk mengaktifkan akaun anda.",
+    },
+    openEmail: "Buka E-mel Saya",
+    resendPrompt: "Tidak menerima e-mel?",
+    resendIn: "Hantar semula e-mel ({s}s)",
+    resending: "Menghantar semula…",
+    resend: "Hantar semula e-mel",
+    resendUnavailable:
+      "Penghantaran e-mel belum tersedia — projek ini tiada perkhidmatan pengesahan, jadi tiada e-mel dihantar.",
+    backToSignup: "Kembali ke Cipta Akaun",
+    demoViewSuccess: "Demo: pratonton halaman kejayaan pengesahan",
+  },
+  verified: {
+    heading: "E-mel disahkan!",
+    description:
+      "E-mel anda telah disahkan dengan jayanya.\nAkaun anda kini aktif dan sedia untuk digunakan.",
+    features: {
+      accountActive: "Akaun Aktif",
+      emailVerified: "E-mel Disahkan",
+      continueSetup: "Teruskan Persediaan",
+    },
+    card: {
+      heading: "Pengesahan berjaya!",
+      description: "E-mel anda telah disahkan dan akaun anda\nkini aktif.",
+    },
+    badge: "Disahkan",
+    notice:
+      "Keadaan demo: projek ini tiada bahagian belakang pengesahan, jaya kejayaan ini tidak disahkan oleh mana-mana pelayan dan tiada akaun dicipta.",
+    progress: {
+      account: "Akaun dicipta",
+      email: "E-mel disahkan",
+      profile: "Lengkapkan profil anda",
+      claimed: "Dituntut — tidak disahkan pelayan",
+      pending: "Belum selesai",
+    },
+    completeProfile: "Lengkapkan Profil Saya",
+    profileUnavailable:
+      "Pelengkapan profil belum tersedia — aplikasi ini tiada langkah profil dan tiada akaun dicipta.",
+    goToDashboard: "Pergi ke Papan Pemuka",
+    dashboardUnavailable:
+      "Tiada papan pemuka dalam aplikasi ini lagi — makmal ialah skrin utama.",
+  },
   nav: {
     appTitle: "Makmal Logik AR Spatial",
     start: "Mula belajar",
@@ -87,6 +224,8 @@ export const ms: TranslationKeys = {
     cancel: "Batal",
     buildMode: "Bina",
     testMode: "Uji",
+    handTrackingOn: "Aktifkan penjejakan tangan",
+    handTrackingOff: "Nyahaktifkan penjejakan tangan",
     testHeading: "Uji litar",
     testProgress: "{done} daripada 2 kes ujian disahkan",
     input: "Input",

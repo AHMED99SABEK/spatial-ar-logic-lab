@@ -1,5 +1,143 @@
 // English translation strings for the UI. `ms.ts` must mirror this structure.
 export const en = {
+  welcome: {
+    brand: "Spatial AR Logic Lab",
+    nav: {
+      explore: "Explore",
+      howItWorks: "How it works",
+      about: "About",
+    },
+    signIn: "Sign in",
+    getStarted: "Get started",
+    eyebrow: "Spatial computing • Interactive learning",
+    headline: {
+      line1: "Think in space.",
+      line2a: "Build ",
+      line2b: "beyond",
+      line3: "the screen.",
+    },
+    description:
+      "Explore spatial ideas, interact with intelligent\n3D environments, and turn complex concepts\ninto experiences you can understand.",
+    exploreExperience: "Explore the experience",
+    trustLine: "A new way to explore spatial logic.",
+    labels: {
+      space: "3D space",
+      interaction: "Interaction",
+      logic: "Logic",
+    },
+    features: {
+      explore3d: "Explore in 3D",
+      spatialLogic: "Understand spatial logic",
+      interaction: "Learn by interaction",
+    },
+    discover: "Discover what's possible",
+    discoverAria: "Back to top",
+  },
+  signup: {
+    backToWelcome: "Spatial AR Logic Lab — back to welcome page",
+    heading: "Create your account",
+    description:
+      "Join Spatial AR Logic Lab and start exploring spatial learning in 3D and AR.",
+    features: {
+      explore3d: "Explore in 3D",
+      interactive: "Learn Interactively",
+      spatialLogic: "Build Spatial Logic",
+    },
+    card: {
+      heading: "Create an account",
+      description: "Get started with your Spatial AR Logic Lab account.",
+    },
+    fields: {
+      fullName: "Full Name",
+      email: "Email Address",
+      password: "Password",
+      confirm: "Confirm Password",
+    },
+    placeholders: {
+      fullName: "Enter your full name",
+      email: "Enter your email",
+      password: "Create a password",
+      confirm: "Confirm your password",
+    },
+    req: {
+      length: "At least 8 characters",
+      uppercase: "One uppercase letter",
+      number: "One number",
+    },
+    showPassword: "Show password",
+    hidePassword: "Hide password",
+    submit: "Create account",
+    unavailable:
+      "Account creation is not available yet — this project has no authentication service. Your details were not sent anywhere.",
+    continueToVerify: "Continue to email verification",
+    hasAccount: "Already have an account?",
+    signIn: "Sign in",
+    errors: {
+      required: "This field is required.",
+      invalidEmail: "Enter a valid email address.",
+      mismatch: "Passwords do not match.",
+    },
+  },
+  verify: {
+    heading: "Verify your email",
+    description:
+      "We've sent a verification link to your email.\nCheck your inbox and click the link to\nactivate your account.",
+    features: {
+      secure: "Secure Account",
+      identity: "Verify Identity",
+      start: "Start Learning",
+    },
+    card: {
+      heading: "Check your email",
+      subheading: "We've sent a verification link to",
+    },
+    emailUnknown: "No email recorded — start from the Create Account page",
+    steps: {
+      1: "Open your email inbox.",
+      2: "Find the message from Spatial AR Logic Lab.",
+      3: "Click \"Verify Email\" to activate your account.",
+    },
+    openEmail: "Open My Email",
+    resendPrompt: "Didn't receive the email?",
+    resendIn: "Resend email ({s}s)",
+    resending: "Resending…",
+    resend: "Resend email",
+    resendUnavailable:
+      "Email delivery is not available yet — this project has no authentication service, so no email was sent.",
+    backToSignup: "Back to Sign up",
+    demoViewSuccess: "Demo: preview the verification-success page",
+  },
+  verified: {
+    heading: "Email verified!",
+    description:
+      "Your email has been successfully verified.\nYour account is now active and ready to use.",
+    features: {
+      accountActive: "Account Active",
+      emailVerified: "Email Verified",
+      continueSetup: "Continue Setup",
+    },
+    card: {
+      heading: "Verification successful!",
+      description:
+        "Your email has been verified and your account\nis now active.",
+    },
+    badge: "Verified",
+    notice:
+      "Demo state: no authentication backend exists in this project, so this success is not confirmed by any server and no account was created.",
+    progress: {
+      account: "Account created",
+      email: "Email verified",
+      profile: "Complete your profile",
+      claimed: "Claimed — not backend-confirmed",
+      pending: "Pending",
+    },
+    completeProfile: "Complete My Profile",
+    profileUnavailable:
+      "Profile completion is not available yet — this app has no profile step and no account was created.",
+    goToDashboard: "Go to Dashboard",
+    dashboardUnavailable:
+      "No dashboard exists in this app yet — the lab is the main screen.",
+  },
   nav: {
     appTitle: "Spatial AR Logic Lab",
     start: "Start learning",
@@ -84,6 +222,8 @@ export const en = {
     cancel: "Cancel",
     buildMode: "Build",
     testMode: "Test",
+    handTrackingOn: "Enable hand tracking",
+    handTrackingOff: "Disable hand tracking",
     testHeading: "Test the circuit",
     testProgress: "{done} of 2 test cases verified",
     input: "Input",
