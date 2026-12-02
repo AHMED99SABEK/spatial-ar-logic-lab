@@ -184,4 +184,25 @@ the CTAs to real destinations.
 Success color family tokens added (--welcome-success-primary/dark/light/
 border). Reference image again NOT supplied; QA baseline is the spec text.
 
+## D011 — 2026-12-02 — Dev default sign-in account (owner-approved)
+
+**Decision:** A Sign In page (`SigninView`, same auth-journey identity)
+accepts exactly one owner-approved dev default account:
+`admin@email.com` / `admin123123`. Matching credentials sign the user in
+(email held in AppShell session state only — the password is never stored,
+persisted, or sent anywhere) and enter the app at lab-select as a
+returning user. Wrong input gets the generic "Invalid email or password"
+error. The left column of the page states plainly that this is a demo
+default because no auth backend exists.
+
+**Reason:** The repo owner asked for this default to enter the app. It
+deliberately violates nothing in D009/D010: no fake success claims are
+made anywhere (the hint text labels it a demo), and real auth replaces
+`trySignIn` — the single comparison — when a backend lands. Anyone
+hardcoding different credentials must update D011 as well.
+
+**Impact:** Welcome header "Sign in" routes to the signin page;
+signup's "Sign in" link also routes there now (previously welcome home).
+i18n keys `signin.*` (EN/MS).
+
 **Impact:** None on functionality.

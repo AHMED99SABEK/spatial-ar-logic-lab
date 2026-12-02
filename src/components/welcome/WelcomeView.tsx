@@ -9,12 +9,17 @@ import { SpatialIllustration } from "./SpatialIllustration";
  * app's data-theme dark mode; it uses the scoped --welcome-* tokens.
  *
  * Interactions map onto the existing app journey (no fake links):
- * - Get started / Explore the experience → onStart (same entry as HomeView)
- * - Sign in → onStart (no auth route exists yet; documented in DECISIONS)
+ * - Get started / Explore the experience → onStart() → Create Account
+ * - Sign in → onStart("signin") → the sign-in page (dev default account,
+ *   D011)
  * - Header nav + discovery chevron → scroll to the sections that exist
  *   (feature strip / discovery) or are documented as pending.
  */
-export function WelcomeView({ onStart }: { onStart: () => void }) {
+export function WelcomeView({
+  onStart,
+}: {
+  onStart: (mode?: "signin") => void;
+}) {
   const t = useT();
 
   const navLinks = [
@@ -62,14 +67,14 @@ export function WelcomeView({ onStart }: { onStart: () => void }) {
 
         <div className="flex items-center gap-6">
           <button
-            onClick={onStart}
+            onClick={() => onStart("signin")}
             className="hidden text-[18px] font-medium transition-colors hover:opacity-80 focus-visible:outline-2 focus-visible:outline-[var(--welcome-brand)] focus-visible:outline-offset-4 md:block"
             style={{ color: "var(--welcome-text-primary)" }}
           >
             {t("welcome.signIn")}
           </button>
           <button
-            onClick={onStart}
+            onClick={() => onStart()}
             className="hidden items-center gap-2 rounded-[28px] px-7 py-3 text-[18px] font-semibold text-white transition-colors hover:brightness-110 focus-visible:outline-2 focus-visible:outline-[var(--welcome-brand)] focus-visible:outline-offset-4 md:flex"
             style={{ background: "var(--welcome-brand)" }}
           >
@@ -121,7 +126,7 @@ export function WelcomeView({ onStart }: { onStart: () => void }) {
 
           <div className="mt-10 flex flex-wrap items-center gap-5">
             <button
-              onClick={onStart}
+              onClick={() => onStart()}
               className="flex h-[57px] w-[220px] items-center justify-center gap-2 rounded-[28px] text-[18px] font-semibold text-white transition-colors hover:brightness-110 focus-visible:outline-2 focus-visible:outline-[var(--welcome-brand)] focus-visible:outline-offset-4"
               style={{ background: "var(--welcome-brand)" }}
             >
@@ -129,7 +134,7 @@ export function WelcomeView({ onStart }: { onStart: () => void }) {
               <ArrowRight className="size-5" aria-hidden />
             </button>
             <button
-              onClick={onStart}
+              onClick={() => onStart()}
               className="flex h-[57px] w-[293px] items-center justify-center gap-3 rounded-[28px] bg-transparent text-[18px] font-semibold transition-colors hover:bg-white/60 focus-visible:outline-2 focus-visible:outline-[var(--welcome-brand)] focus-visible:outline-offset-4"
               style={{
                 border: "1.5px solid var(--welcome-brand)",

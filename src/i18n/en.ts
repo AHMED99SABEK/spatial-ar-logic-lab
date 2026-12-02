@@ -138,6 +138,23 @@ export const en = {
     dashboardUnavailable:
       "No dashboard exists in this app yet — the lab is the main screen.",
   },
+  signin: {
+    heading: "Welcome back",
+    description:
+      "Sign in to continue your spatial learning journey where you left off.",
+    card: {
+      heading: "Sign in",
+      description: "Sign in to your Spatial AR Logic Lab account.",
+    },
+    submit: "Sign in",
+    noAccount: "Don't have an account?",
+    devDefaultHint:
+      "Demo build: no authentication backend exists. A default account is accepted — email admin@email.com, password admin123123. Nothing is stored or sent anywhere.",
+    errors: {
+      required: "Enter your email and password.",
+      invalid: "Invalid email or password.",
+    },
+  },
   nav: {
     appTitle: "Spatial AR Logic Lab",
     start: "Start learning",

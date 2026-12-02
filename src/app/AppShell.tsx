@@ -8,6 +8,7 @@ import { WelcomeView } from "../components/welcome/WelcomeView";
 import { SignupView } from "../components/welcome/SignupView";
 import { EmailVerificationView } from "../components/welcome/EmailVerificationView";
 import { VerificationSuccessView } from "../components/welcome/VerificationSuccessView";
+import { SigninView } from "../components/welcome/SigninView";
 import { HomeView } from "../components/lab/HomeView";
 import { LabSelectView } from "../components/lab/LabSelectView";
 import { LessonIntroView } from "../components/lab/LessonIntroView";
@@ -15,7 +16,7 @@ import { OnboardingView } from "../components/lab/OnboardingView";
 import { WorkspaceView } from "../components/lab/WorkspaceView";
 import { SettingsView } from "../components/lab/SettingsView";
 
-export type AppView = "home" | "signup" | "verify" | "verify-success" | "lab-select" | "intro" | "onboarding" | "workspace" | "settings";
+export type AppView = "home" | "signup" | "signin" | "verify" | "verify-success" | "lab-select" | "intro" | "onboarding" | "workspace" | "settings";
 
 /** Explicit theme choice; module-scoped so it survives view changes (the
  *  frozen AppSettings contract has no theme field). "system" = follow OS. */
@@ -83,6 +84,7 @@ export function AppShell() {
   // hardcoded there).
   const [pendingEmail, setPendingEmail] = useState("");
   const showSignup = view === "signup";
+  const showSignin = view === "signin";
   const showVerify = view === "verify";
   const showVerifySuccess = view === "verify-success";
   // Scene state (placed gates/positions) is component-local to LabScene and
@@ -105,18 +107,29 @@ export function AppShell() {
     <LanguageProvider>
       {showWelcome ? (
         <WelcomeView
-          onStart={() => {
+          onStart={(mode) => {
             setFirstLabEntry(true);
-            setView("signup");
+            setView(mode === "signin" ? "signin" : "signup");
           }}
         />
       ) : showSignup ? (
         <SignupView
           onBack={() => setView("home")}
-          onSignIn={() => setView("home")}
+          onSignIn={() => setView("signin")}
           onContinue={(email) => {
             setPendingEmail(email);
             setView("verify");
+          }}
+        />
+      ) : showSignin ? (
+        <SigninView
+          onBack={() => setView("home")}
+          onSuccess={(email) => {
+            // Default-credentials sign-in (D011): remember who is signed in
+            // for the session and enter the app as a returning user.
+            setPendingEmail(email);
+            setFirstLabEntry(false);
+            setView("lab-select");
           }}
         />
       ) : showVerify ? (

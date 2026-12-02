@@ -140,6 +140,23 @@ export const ms: TranslationKeys = {
     dashboardUnavailable:
       "Tiada papan pemuka dalam aplikasi ini lagi — makmal ialah skrin utama.",
   },
+  signin: {
+    heading: "Selamat datang kembali",
+    description:
+      "Log masuk untuk meneruskan perjalanan pembelajaran spatial anda dari tempat anda berhenti.",
+    card: {
+      heading: "Log masuk",
+      description: "Log masuk ke akaun Spatial AR Logic Lab anda.",
+    },
+    submit: "Log masuk",
+    noAccount: "Tidak ada akaun?",
+    devDefaultHint:
+      "Binaan demo: tiada bahagian belakang pengesahan. Satu akaun lalai diterima — e-mel admin@email.com, kata laluan admin123123. Tiada apa-apa disimpan atau dihantar.",
+    errors: {
+      required: "Masukkan e-mel dan kata laluan anda.",
+      invalid: "E-mel atau kata laluan tidak sah.",
+    },
+  },
   nav: {
     appTitle: "Makmal Logik AR Spatial",
     start: "Mula belajar",
