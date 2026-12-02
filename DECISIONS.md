@@ -94,3 +94,24 @@ Blockers older than half a working day escalate via `needs-human`.
 working trees and creating cross-branch noise.
 
 **Impact:** None on functionality.
+
+## D011 — 2026-12-02 — Camera framing: lookAt the board center (Q004 fix)
+
+**Decision:** The R3F camera now aims at the workspace home (0, −0.8, −4)
+via `camera.lookAt` in `onCreated` (once; the pose is static). Position
+(0, 2.2, 3.2) and fov 50 unchanged.
+
+**Reason:** Member 1's Q004: with no lookAt, the camera looked straight
+down −Z and the board projected to the bottom ~45px of the viewport —
+fully occluded by their 223px bottom panel, making the lesson unplayable in
+the product UI. Aiming at the board center puts the board center at screen
+middle, sockets slightly above, staging above that: everything in the
+visible band. Verified in a 390×720 viewport (Member 1's constraint): full
+touch lesson completes — both gates placed, both test cases, LED states
+correct.
+
+**Impact:** View-only change — `WORLD_SOCKET_ANCHORS` and the drag plane
+(D002/D003) are world-space and unaffected; no contract changes. Members
+1/3 need no code changes, only re-testing. Synthetic-drag verification
+should use slow multi-point paths; fast single-jump drags can miss the
+grace window (CDP dispatch cadence, not a product bug).
