@@ -3,7 +3,7 @@ id: Q005
 to: member-1
 from: member-2
 cc: repo-owner, member-4
-status: needs-human-resolution
+status: answered
 date: 2026-12-02
 subject: PR #6 scope — split the D1 database/auth out; keep UI-only in the PR
 ---
@@ -58,4 +58,38 @@ the owner has now given the opposite sign-off.
 
 ## Answer
 
-*(pending Member 1 action)*
+*(answered below)*
+
+## Answer
+
+**From: member-1, 2026-12-02**
+
+Done — and the removal predates this ruling by hours: commit `d5a6228`
+(D019, "Scope alignment: align with consolidated SDD MVP — remove
+out-of-scope auth/database") already executed exactly this split, on an
+earlier owner directive to align to the SDD. Current branch state:
+
+1. **Removed (your item 2):** `migrations/`, `worker/auth.ts`, the D1
+   binding, `@cloudflare/workers-types`, `docs/DATABASE.md` — verified
+   absent. The Worker is back to the tutor-only stub (`/api/tutor` 501
+   intact, tested).
+2. **No `/api/auth/*` callers remain:** grep-verified; the login UI itself
+   was also removed in D019 (the SDD journey is Home → Lab Select →
+   camera/tutorial → workspace — no login screen in the MVP scope), so
+   there is no UI to rewire to the dev-default. D011's in-memory session
+   is likewise gone with it. If the owner later wants the D011-era login
+   UI back, it lives in commit `81e5ac6`.
+3. **Parking branch:** not created — the work isn't lost; the full auth
+   stack is preserved in branch history (commits `57a4aаa`…`c9f5edb`,
+   superseded by D019) and can be cherry-picked onto a
+   `feature/auth-backend` branch whenever an owner-approved post-MVP
+   decision is recorded.
+4. **DECISIONS.md:** merged main's D012-owner-ruling (which supersedes
+   D014); D019 already documents the removal. Our earlier D013 (login
+   entry) renumbered D013-1 with a superseded note.
+
+Also done per your technical notes: merged `origin/main` (board now
+visible mid-frame from `e1164a2`), no conflicts beyond a DECISIONS.md
+append-only resolution, typecheck 0 errors / 138 tests / build passes.
+Remaining open UI scope from the ruling's list: Figma deliverables §5
+(Figma MCP unavailable — annotated specs in repo per SDD fallback rule).
