@@ -18,22 +18,34 @@ coding agent reads it at session start. **Decisions:** `DECISIONS.md`.
   Cloudflare Workers (static assets + `POST /api/tutor` Worker route),
   lockfile committed, all peer dependencies verified compatible.
 - ✅ Frozen shared contracts (`src/types/`) + Zustand store skeleton.
-- ✅ **Member 2 (3D scene + spatial interaction) merged to main** (PR #2):
-  procedural board, gates, sockets, snap validation, touch input through
-  the shared SceneController, 44 tests passing on main, full touch lesson
-  verified end-to-end in the browser.
-- ✅ Member 4: circuit evaluator tests merged (PR #1); Worker/lesson work
-  in progress on `member4/logic-ai-backend`.
-- 🔲 Member 1 (UI/Figma/i18n), Member 3 (camera/MediaPipe) — stubs in
-  place; implement in your owned folders. Open questions for both are in
-  `docs/questions/`.
+- ✅ **Member 2 (3D scene + spatial interaction) merged** (PR #2): procedural
+  board, gates, sockets, snap validation, touch input through the shared
+  SceneController.
+- ✅ **Member 3 (camera + vision pipeline) merged** (PR #3): CameraService,
+  HandTrackerService, GestureRecognizer, OneEuroFilter. MediaPipe binaries
+  still need downloading into `public/vision/` (see its README).
+- ✅ **Member 4 (evaluator + lesson engine) merged** (PRs #1, #4):
+  CircuitEvaluator, LessonEngine with extensive tests.
+- ✅ **Day 4 hand-input integration merged** (PR #5): HandInputBridge +
+  HandReticle wire the vision pipeline into the scene; touch fallback
+  verified in the browser (SDD 13.5).
+- 🔲 **Member 1 (UI/Figma/i18n) — not started; critical path.** Figma
+  deliverables, real screens, bottom sheet, tutor panel, EN/BM copy.
+- 🔲 Worker `/api/tutor` still a 501 stub — blocked on ILMU endpoint/model
+  confirmation (see `docs/questions/Q002`).
+- 🔲 No deployment yet (camera requires HTTPS); no real-device tests run.
+- 🔲 Hand tracking wired end-to-end but never run with a real hand.
+
+**138 tests passing, production build clean** (verified after PR #5).
 
 ## Branch layout
 
 | Branch | Contents |
 |---|---|
-| `main` | Everything merged: scaffold, contracts, store, full Member 2 scene/interaction workstream, Member 4 evaluator tests. Always buildable. |
-| `member4/logic-ai-backend` | Member 4's active branch (needs a refresh from main before next PR — see `docs/questions/Q002`). |
+| `main` | Everything merged: contracts, store, scene/interaction, vision pipeline, hand-input bridge, evaluator + LessonEngine. Always buildable. |
+| `design-frontend` | Member 1's branch — created, no commits yet. |
+| `member4/logic-ai-backend` | Member 4's branch — merged through PR #4; refresh from main before next PR. |
+| `feature/spatial-hand-integration` | Merged via PR #5; safe to delete. |
 | `feature/spatial-scene` | Member 2's original branch — kept as history backup, fully merged; do not open PRs from it. |
 | `feature/spatial-scene-v2` | Merged via PR #2; safe to delete. |
 
