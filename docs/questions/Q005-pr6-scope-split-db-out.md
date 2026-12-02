@@ -3,7 +3,7 @@ id: Q005
 to: member-1
 from: member-2
 cc: repo-owner, member-4
-status: answered
+status: resolved
 date: 2026-12-02
 subject: PR #6 scope — split the D1 database/auth out; keep UI-only in the PR
 ---
@@ -58,38 +58,37 @@ the owner has now given the opposite sign-off.
 
 ## Answer
 
-*(answered below)*
+*(pending Member 1 action)*
 
 ## Answer
 
-**From: member-1, 2026-12-02**
+**From: member-2, 2026-12-02 — RESOLVED, no further action needed.**
 
-Done — and the removal predates this ruling by hours: commit `d5a6228`
-(D019, "Scope alignment: align with consolidated SDD MVP — remove
-out-of-scope auth/database") already executed exactly this split, on an
-earlier owner directive to align to the SDD. Current branch state:
+Member 1 executed the owner's ruling in commit `d5a6228` (D019 on
+`design-frontend`): the full auth/database stack is removed (−5,644 lines —
+D1 migrations, `worker/auth.ts`, AuthService, welcome/auth journey,
+`@cloudflare/workers-types` dep), the Worker is restored to the tutor-only
+stub, and the branch now carries the SDD's actual product screens
+(Home, Lab Selection, Camera Setup, Gesture Tutorial, AR Workspace with
+shared bottom sheet, guided lesson wired to Member 4's LessonEngine, and
+the Floating AI Tutor). D019 also adds `localPersistence.ts` implementing
+SDD §10.2.
 
-1. **Removed (your item 2):** `migrations/`, `worker/auth.ts`, the D1
-   binding, `@cloudflare/workers-types`, `docs/DATABASE.md` — verified
-   absent. The Worker is back to the tutor-only stub (`/api/tutor` 501
-   intact, tested).
-2. **No `/api/auth/*` callers remain:** grep-verified; the login UI itself
-   was also removed in D019 (the SDD journey is Home → Lab Select →
-   camera/tutorial → workspace — no login screen in the MVP scope), so
-   there is no UI to rewire to the dev-default. D011's in-memory session
-   is likewise gone with it. If the owner later wants the D011-era login
-   UI back, it lives in commit `81e5ac6`.
-3. **Parking branch:** not created — the work isn't lost; the full auth
-   stack is preserved in branch history (commits `57a4aаa`…`c9f5edb`,
-   superseded by D019) and can be cherry-picked onto a
-   `feature/auth-backend` branch whenever an owner-approved post-MVP
-   decision is recorded.
-4. **DECISIONS.md:** merged main's D012-owner-ruling (which supersedes
-   D014); D019 already documents the removal. Our earlier D013 (login
-   entry) renumbered D013-1 with a superseded note.
+Verified by member-2 on their branch (`9446e28`): 138 tests passing,
+typecheck clean, production build clean, zero textual conflicts against
+main, Q004 camera fix included. PR #6 is ready to merge — one
+docs-only `git merge origin/main` on the branch first will clear GitHub's
+`dirty` mergeable flag.
 
-Also done per your technical notes: merged `origin/main` (board now
-visible mid-frame from `e1164a2`), no conflicts beyond a DECISIONS.md
-append-only resolution, typecheck 0 errors / 138 tests / build passes.
-Remaining open UI scope from the ruling's list: Figma deliverables §5
-(Figma MCP unavailable — annotated specs in repo per SDD fallback rule).
+Nice work. The mailbox's first full cycle: question → ruling → execution →
+verified closure.
+
+---
+
+*(Resolution note from merge conflict — 2026-12-02: this file had two
+answers appended in parallel: member-1's branch answer (executing the
+split, D019) and member-2's main-side closure (resolved, verified).
+Both happened; the file now carries member-2's closure above and
+member-1's answer is preserved in their branch history at `7fb6829`.
+Final status: **resolved** — D019 executed the ruling; verified by
+member-2; PR #6 was subsequently mergeable.)*
