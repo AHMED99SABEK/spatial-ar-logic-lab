@@ -245,7 +245,7 @@ spec text values.
 (EN/MS). Shared JourneyStepper/FeatureStrip components added. Sign-out
 addition answers the open question from the D011 report.
 
-## D013 — 2026-12-02 — Login page becomes the app entry; role-based dev session
+## D013-1 — 2026-12-02 — Login page becomes the app entry; role-based dev session (superseded by D019)
 
 **Decision:** Page 00 supersedes the welcome-first entry: unauthenticated
 visitors land on `LoginPage` (email/password with validation, visibility
@@ -337,6 +337,72 @@ correct.
 should use slow multi-point paths; fast single-jump drags can miss the
 grace window (CDP dispatch cadence, not a product bug).
 
+## D012-owner-ruling — 2026-12-02 — D014 database/auth NOT owner-approved; PR #6 must split it out
+
+**Decision:** The D1 database + auth API work (commit `57a4eaa`, D014 on
+`design-frontend`) was not approved by the repo owner. The SDD scope stands:
+no user accounts, no authentication system, no remote database (SDD §1.3,
+rule 10, ADR-008; localStorage only). PR #6 is to be reduced to UI-only;
+the database/auth work moves to a parking branch for possible post-MVP
+revisit with explicit owner approval. Q005 in the mailbox carries the
+detailed instructions.
+
+**Reason:** The owner reviewed D014's claim of "owner's direct assignment"
+and states they did not approve the database or accounts. AGENTS.md treats
+the owner as the scope authority; the SDD requires deviations be recorded
+and owner-approved.
+
+**Impact:** Member 1's login UI reverts to the D011 dev-default in-memory
+session. No other members affected. Member 4's scope unchanged (the Worker
+tutor endpoint remains the only server-side API in the MVP).
+
+## D013 — 2026-12-02 — AI tutor rate-limiting posture (Member 4's PR #7 request)
+
+**Decision:** Per-isolate in-Worker rate limiter for development and the
+hackathon demo; distributed rate limiting (Durable Objects or a Cloudflare
+Rate Limiting binding) required before the live, credential-backed tutor
+endpoint is exposed publicly. Client-side debounce/cooldown (SDD §9.5)
+stays mandatory regardless.
+
+**Reason:** Matches SDD §19.8: edge rate limiting is approximate and
+per-location — adequate for abuse reduction in a controlled demo, not a
+claimed strict global quota. Member 4 proposed this; integration lead
+accepts. Post-hackathon upgrade path documented so the residual exposure
+is a known, deliberate trade rather than an oversight.
+
+**Impact:** No runtime change now. Worker keeps the per-isolate limiter.
+Public exposure of `/api/tutor` with live credentials is gated on the
+distributed upgrade + owner sign-off.
+
+## D014-note — 2026-12-02 — Specification documents added to the repo
+
+The Master SDD and 4-member team plan now live in `docs/spec/` (from the
+owner's local copies). `AGENTS.md` reading order updated to the in-repo
+paths. Every agent session can now read the authoritative spec; previously
+the documents existed only on the owner's machine and agents relied on
+summaries (Member 4's PR #7 flagged this gap).
+
+## D015 — 2026-12-02 — AI tutor model: ILMU ilmu-glm-5.3-flash (owner ruling)
+
+**Decision:** The tutor Worker uses `ilmu-glm-5.3-flash` via
+`https://api.ilmu.ai/v1` (OpenAI-compatible, Bearer auth). Confirmed
+values live in `.dev.vars.example`; the real key is a Worker secret /
+`.dev.vars` only (gitignored, verified).
+
+**Reason:** The owner's ILMU account has an RM 20 PAYG balance. GLM models
+are PAYG-only (plan tokens do not cover them — consistent with another
+team's report of credit deduction, and ILMU's documented billing). At flash
+rates the tutor's call profile (≈400 in + 120 out tokens) costs ≈ RM 0.0005
+per call → RM 20 funds ≈ 44,000 calls, removing any exhaustion risk across
+development and demo. The full glm-5.3 was also affordable (≈ RM 0.004/call)
+but flash was chosen for headroom. Gemini was considered as a free-tier
+fallback but is unnecessary at this budget.
+
+**Impact:** Q002 (the endpoint/model blocker) is answered — Member 4 is
+unblocked to implement the full Worker tutor (SDD §9.4). Budget-guard
+requirements recorded with it: fixed system-prompt prefix (prompt-cache
+eligible), bounded output (SDD 40–80 words doubles as cost control), and
+402/429 upstream errors must route to the local fallback library (§9.5).
 ## D017 — 2026-12-02 — Real user registration (POST /api/auth/register)
 
 **Decision:** Registration is real: server-side validation (email format,
