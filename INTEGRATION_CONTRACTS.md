@@ -71,11 +71,46 @@ store (SDD 3.5 rule).
 `src/scene/` exposes `<LabScene />` (R3F canvas + board) and the pure
 interaction helpers in `src/interaction/`:
 
-- `snap.ts` — `findSnapCandidate(position, sockets, radius)`:
-  closest compatible socket by squared distance; deterministic
-  `socketId` tie-break within `EPSILON`. Orientation check with tolerance.
+- `snap.ts` — `findSnapCandidate(componentYaw, position, sockets, occupancy,
+  gateType, radius)`: closest compatible socket by squared distance;
+  deterministic `socketId` tie-break within `EPSILON`. Compatibility is
+  validated before snapping (wrong gate type never accepted). Orientation
+  check with tolerance. Occupied sockets are rejected.
 - `clamp.ts` — `clampWorkspaceTransform` / `clampComponentPosition`:
   keep the board in the usable camera-relative range (SDD 7.1 Gesture 3).
+- `SceneController.ts` — the authoritative gesture state machine. Pointer/
+  touch and hand input feed it the SAME `InteractionFrame` contract; it owns
+  target selection, transforms, snap preview and commit. Unit-tested
+  (15 tests); do not reimplement its logic elsewhere.
 
-UI emits `SceneCommand`s via the `useSceneCommand()` hook channel; the scene
-reports placement outcomes via the `onPlacementOutcome` callback prop.
+**`<LabScene />` props (real signatures, verified against code):**
+
+```ts
+onPlacementOutcome?: (outcome: PlacementOutcome) => void;
+// Outcome kinds: "placed" {socketId, gateType} | "invalid" {socketId,
+// gateType, reason} | "cancelled". Fired once per completed release.
+handFrameEmitterRef?: React.MutableRefObject<((frame: InteractionFrame) => void) | null>;
+// Member 3's pipeline registers/calls this to inject hand frames.
+videoElement?: HTMLVideoElement | null;
+// Live camera <video> for the backdrop (VideoBackdrop). Null → dark
+// fallback background, scene stays playable.
+```
+
+**Command channel (real):** the UI spawns gates by dispatching
+`new CustomEvent("scene-command", { detail: { type: "spawn-gate", gateType } })`
+on the canvas element (see `GuidedLabScreen.spawn()`). There is no
+`useSceneCommand()` hook — earlier revisions of this doc mentioned one;
+that was wrong. Member 1's inventory UI should use this dispatch or propose
+a replacement in the mailbox (a replacement requires a contract note here).
+
+**Hand-input surfaces (Day 4 integration, merged):**
+
+- `HandInputBridge` (`src/scene/HandInputBridge.tsx`) owns the camera +
+  tracker lifecycle: `active` prop drives start/stop; `onFrame` receives
+  every recognizer frame; `videoRef` receives the live `<video>` element
+  (pass it to `LabScene`'s `videoElement`).
+- Member 3's `HandTrackerCallbacks.onFrame` emits `InteractionFrame | null`;
+  null frames (recognizer skips) are dropped by the bridge — never forwarded.
+- Status flows through the store: `setCameraStatus` / `setTrackingStatus`
+  (Member 1's HUD reads these).
+- `HandReticle` renders the hand cursor from frames; the bridge mounts it.
