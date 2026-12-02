@@ -34,7 +34,12 @@ function store(persistent: boolean): Storage {
   return persistent ? window.localStorage : window.sessionStorage;
 }
 
-export type AuthError = "invalid-credentials" | "network" | "unauthorized";
+export type AuthError =
+  | "invalid-credentials"
+  | "network"
+  | "unauthorized"
+  | "email-exists"
+  | "validation";
 
 export class ApiAuthError extends Error {
   constructor(public kind: AuthError) {
@@ -48,6 +53,37 @@ async function apiFetch(path: string, init?: RequestInit): Promise<Response> {
   } catch {
     throw new ApiAuthError("network");
   }
+}
+
+/**
+ * Register a new account via POST /api/auth/register (D017). On success the
+ * server returns a session token (the new user is signed in with the
+ * server-assigned default role) plus a verification state object — email
+ * delivery is Member 4's pending integration, so `emailVerified` starts
+ * false and nothing here claims an email was sent. Throws ApiAuthError
+ * with kind 'email-exists' (409) or 'validation' (422).
+ */
+export async function register(
+  email: string,
+  password: string,
+  fullName: string,
+  remember: boolean
+): Promise<Session & { emailVerified: boolean }> {
+  const res = await apiFetch("/api/auth/register", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ email, password, fullName }),
+  });
+  if (res.status === 409) throw new ApiAuthError("email-exists");
+  if (res.status === 422) throw new ApiAuthError("validation");
+  if (!res.ok) throw new ApiAuthError("network");
+  const data = (await res.json()) as Session & {
+    verification?: { emailVerified: boolean };
+  };
+  const session: Session = { token: data.token, user: data.user };
+  store(remember).setItem(STORAGE_KEY, JSON.stringify(session));
+  store(!remember).removeItem(STORAGE_KEY);
+  return { ...session, emailVerified: data.verification?.emailVerified ?? false };
 }
 
 /** Sign in against the real API. Throws ApiAuthError on failure. */

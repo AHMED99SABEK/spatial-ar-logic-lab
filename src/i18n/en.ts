@@ -67,15 +67,16 @@ export const en = {
     showPassword: "Show password",
     hidePassword: "Hide password",
     submit: "Create account",
-    unavailable:
-      "Account creation is not available yet — this project has no authentication service. Your details were not sent anywhere.",
-    continueToVerify: "Continue to email verification",
+    goToSignIn: "Sign in instead",
     hasAccount: "Already have an account?",
     signIn: "Sign in",
     errors: {
       required: "This field is required.",
       invalidEmail: "Enter a valid email address.",
       mismatch: "Passwords do not match.",
+      emailExists: "An account with this email already exists.",
+      serverValidation: "The server rejected some fields — please check your entries and try again.",
+      serverNetwork: "Could not reach the registration service. Check your connection and try again.",
     },
   },
   verify: {
@@ -404,13 +405,20 @@ export const en = {
     },
   },
   labSelect: {
-    heading: "Choose a laboratory",
+    heading: "Choose a Laboratory",
+    intro:
+      "Explore interactive laboratories and build your understanding of digital logic and spatial computing.",
+    meta: {
+      difficulty: "Beginner",
+      duration: "~15 min",
+    },
     circuitLab: {
       title: "Logic Circuit Lab",
       description: "Build Y = (A AND B) XOR B and test both input combinations.",
       open: "Open lab",
     },
     comingSoon: "More labs are coming soon",
+    comingSoonNote: "New spatial laboratories are being designed right now.",
   },
   onboarding: {
     heading: "Before we begin",

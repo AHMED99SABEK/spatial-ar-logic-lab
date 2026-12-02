@@ -70,14 +70,15 @@ export const ms: TranslationKeys = {
     showPassword: "Tunjuk kata laluan",
     hidePassword: "Sembunyi kata laluan",
     submit: "Cipta akaun",
-    unavailable:
-      "Penciptaan akaun belum tersedia — projek ini tiada perkhidmatan pengesahan. Maklumat anda tidak dihantar ke mana-mana.",
-    continueToVerify: "Teruskan ke pengesahan e-mel",
+    goToSignIn: "Log masuk sebaliknya",
     hasAccount: "Sudah ada akaun?",
     signIn: "Log masuk",
     errors: {
       required: "Medan ini diperlukan.",
       invalidEmail: "Masukkan alamat e-mel yang sah.",
+      emailExists: "Akaun dengan e-mel ini sudah wujud.",
+      serverValidation: "Pelayan menolak beberapa medan — semak input anda dan cuba lagi.",
+      serverNetwork: "Tidak dapat menghubungi perkhidmatan pendaftaran. Semak sambungan anda dan cuba lagi.",
       mismatch: "Kata laluan tidak sepadan.",
     },
   },
@@ -406,13 +407,20 @@ export const ms: TranslationKeys = {
     },
   },
   labSelect: {
-    heading: "Pilih makmal",
+    heading: "Pilih Makmal",
+    intro:
+      "Terokai makmal interaktif dan bina kefahaman anda tentang logik digital dan pengkomputeran spatial.",
+    meta: {
+      difficulty: "Pemula",
+      duration: "~15 minit",
+    },
     circuitLab: {
       title: "Makmal Litar Logik",
       description: "Bina Y = (A AND B) XOR B dan uji kedua-dua kombinasi input.",
       open: "Buka makmal",
     },
     comingSoon: "Makmal lain akan datang tidak lama lagi",
+    comingSoonNote: "Makmal spatial baharu sedang direka sekarang.",
   },
   onboarding: {
     heading: "Sebelum kita mula",

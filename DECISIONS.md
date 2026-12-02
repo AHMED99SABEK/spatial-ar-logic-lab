@@ -336,3 +336,44 @@ correct.
 1/3 need no code changes, only re-testing. Synthetic-drag verification
 should use slow multi-point paths; fast single-jump drags can miss the
 grace window (CDP dispatch cadence, not a product bug).
+
+## D017 — 2026-12-02 — Real user registration (POST /api/auth/register)
+
+**Decision:** Registration is real: server-side validation (email format,
+password ≥ 8 + uppercase + digit, fullName required), PBKDF2 hash with a
+per-user salt (the user id), atomic batch insert (users + user_roles
+'role-user' + profiles + onboarding_progress), race-safe duplicate guard
+(UNIQUE email + 409), and an immediate session token so the journey
+continues. Admin is NEVER granted through registration. Response never
+leaks internals; errors are `email-exists` / `validation` / `invalid-json`.
+Frontend: `AuthService.register()` + SignupView wired to it (loading,
+disabled submit, typed errors, duplicate → "already exists" + Sign-in
+link). Signup now ALWAYS creates a real account before the journey
+continues.
+
+**Verification boundary (Member 4):** accounts are created
+`email_verified=0` with `provider:"pending"`; no email is sent and no UI
+claims one was (the verification page says so honestly). Enforcement of
+unverified accounts is deliberately not applied — that decision belongs
+with the real email service. Integration contract filed as Q005.
+
+**Verified:** curl battery (valid/duplicate/bad email/weak pw/missing
+name/malformed → 201/409/422×3/400); new-user login + profile save + role
+check ('user', not admin); browser E2E — register Zainab via the UI →
+verification → profile (saved) → onboarding → user dashboard with her
+name; logout/login persists; duplicate UI flow shows the error + Sign-in
+link. Typecheck 0, 138/138 tests, build passes.
+
+## D018 — 2026-12-02 — Laboratory selection page redesign
+
+**Decision:** LabSelectView redesigned within the app column: back/title/
+settings header, intro description block, the real lab card enlarged with
+a mono expression chip, meta chips (Beginner, ~15 min — the actual MVP
+values), an always-visible Open action, hover/focus lift with icon
+inversion, and a dashed "coming soon" note placeholder. No fake labs, no
+behavior changes — `onOpenLab` still enters the same lesson.
+
+**Reason:** The old page was a cramped narrow list; the redesign uses the
+column's width properly and matches the journey pages' polish while
+staying in the dark app theme (this is the in-app product surface, not
+the light marketing pages).

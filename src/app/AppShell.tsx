@@ -174,8 +174,12 @@ export function AppShell() {
         <SignupView
           onBack={() => setView("home")}
           onSignIn={() => setView("login")}
-          onContinue={(email) => {
+          // REAL registration succeeded (D017): the user is signed in with
+          // their server-issued token; continue to Email Verification with
+          // the registered email.
+          onRegistered={(email) => {
             setPendingEmail(email);
+            setFirstLabEntry(true);
             setView("verify");
           }}
         />

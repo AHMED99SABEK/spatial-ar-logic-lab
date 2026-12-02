@@ -14,6 +14,7 @@ import {
   X,
 } from "lucide-react";
 import { useT } from "../../i18n";
+import { ApiAuthError, register } from "../../services/AuthService";
 import { CubeLogo } from "./WelcomeView";
 import { SpatialIllustration } from "./SpatialIllustration";
 
@@ -22,16 +23,15 @@ import { SpatialIllustration } from "./SpatialIllustration";
  * scoped --welcome-* tokens, light-only). Two columns at desktop: left
  * branding/illustration/features, right registration card.
  *
- * AUTH INTEGRATION STATUS (honest): the project has NO authentication
- * backend — the Worker exposes only the 501 /api/tutor stub, and
- * INTEGRATION_CONTRACTS.md defines no auth/user contract. Per the task
- * rules ("do not implement fake authentication", "never claim success
- * before the backend confirms"), the form performs full client-side
- * validation and, on submit, reports that account creation is not yet
- * available (same honest-unavailable pattern as the tutor panel).
- * Social buttons are therefore NOT rendered — provider config does not
- * exist. When a /api/auth contract lands, submit() is the single place
- * to wire it, and onRegistered navigation can be restored then.
+ * AUTH INTEGRATION (D017): REAL registration via POST /api/auth/register.
+ * Client-side validation runs first; submit creates the account in D1
+ * (server-validated, PBKDF2-hashed, default 'user' role) and signs the
+ * new user in with a server-issued token. Duplicate email → clear
+ * "already exists" error; network/other failures → retryable error.
+ * After success the journey continues to Email Verification — email
+ * delivery itself is Member 4's pending integration, so the next page
+ * is honest about no email having been sent. Social buttons stay omitted
+ * (no provider is configured).
  */
 
 type FieldName = "fullName" | "email" | "password" | "confirm";
@@ -69,12 +69,12 @@ function passwordRequirementsMet(password: string) {
 export function SignupView({
   onBack,
   onSignIn,
-  onContinue,
+  onRegistered,
 }: {
   onBack: () => void;
   onSignIn: () => void;
-  /** Proceed to Email Verification (journey step), carrying the typed email. */
-  onContinue: (email: string) => void;
+  /** Called after REAL successful registration with the registered email. */
+  onRegistered: (email: string) => void;
 }) {
   const t = useT();
   const [values, setValues] = useState<FormState>(EMPTY_FORM);
@@ -83,12 +83,8 @@ export function SignupView({
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirm, setShowConfirm] = useState(false);
   const [submitting, setSubmitting] = useState(false);
-  const [submitError, setSubmitError] = useState(false);
-  // Once the (future) backend confirms registration, continue to Email
-  // Verification with the typed email. Without a backend, the "Continue to
-  // email verification" link below is the honest path — it does not claim
-  // the account was created.
-  const [notified, setNotified] = useState(false);
+  // Typed submit failure: 'email-exists' | 'validation' | 'network' | null
+  const [submitError, setSubmitError] = useState<string | null>(null);
 
   const reqs = passwordRequirementsMet(values.password);
   const allReqsMet = reqs.length && reqs.uppercase && reqs.number;
@@ -111,23 +107,30 @@ export function SignupView({
   const errorText = (name: FieldName): string | undefined =>
     errors[name] ? t(`signup.errors.${errors[name]}`) : undefined;
 
-  const onSubmit = (e: FormEvent) => {
+  const onSubmit = async (e: FormEvent) => {
     e.preventDefault();
     if (submitting) return; // prevent duplicate submissions
+    setSubmitError(null);
     const nextErrors = validate(values);
     setErrors(nextErrors);
     setTouched({ fullName: true, email: true, password: true, confirm: true });
     if (Object.keys(nextErrors).length > 0) return;
     if (!allReqsMet) return; // requirements are announced below the fields
-    // No registration API exists yet (see header comment). Honest failure:
     setSubmitting(true);
-    setSubmitError(false);
-    setNotified(false);
-    window.setTimeout(() => {
+    try {
+      // Real registration (D017): server validates, hashes, assigns the
+      // default role, and returns a session token. The new user is signed
+      // in; the journey continues to Email Verification with their email.
+      await register(values.email.trim(), values.password, values.fullName, true);
+      onRegistered(values.email.trim());
+    } catch (err) {
+      if (err instanceof ApiAuthError) {
+        setSubmitError(err.kind);
+      } else {
+        setSubmitError("network");
+      }
       setSubmitting(false);
-      setSubmitError(true);
-      setNotified(true);
-    }, 350);
+    }
   };
 
   const leftFeatures = [
@@ -344,22 +347,33 @@ export function SignupView({
               {submitError && (
                 <div
                   role="alert"
-                  className="flex flex-col gap-2 rounded-md px-3 py-2 text-[15px]"
+                  className="flex flex-col gap-1 rounded-md px-3 py-2 text-[15px]"
                   style={{
-                    background: "rgba(220,38,38,0.06)",
-                    color: "var(--welcome-error)",
+                    background:
+                      submitError === "email-exists"
+                        ? "var(--welcome-bg-secondary)"
+                        : "rgba(220,38,38,0.06)",
+                    color:
+                      submitError === "email-exists"
+                        ? "var(--welcome-text-primary)"
+                        : "var(--welcome-error)",
                   }}
                 >
-                  <p>{t("signup.unavailable")}</p>
-                  {notified && (
-                    <button
-                      type="button"
-                      onClick={() => onContinue(values.email.trim())}
-                      className="self-start font-semibold underline underline-offset-2 focus-visible:outline-2 focus-visible:outline-[var(--welcome-brand)] focus-visible:outline-offset-4"
-                    >
-                      {t("signup.continueToVerify")}
-                    </button>
+                  {submitError === "email-exists" && (
+                    <>
+                      <p className="font-semibold">{t("signup.errors.emailExists")}</p>
+                      <button
+                        type="button"
+                        onClick={onSignIn}
+                        className="self-start text-[15px] font-semibold underline underline-offset-2 focus-visible:outline-2 focus-visible:outline-[var(--welcome-brand)] focus-visible:outline-offset-4"
+                        style={{ color: "var(--welcome-brand)" }}
+                      >
+                        {t("signup.goToSignIn")}
+                      </button>
+                    </>
                   )}
+                  {submitError === "validation" && <p>{t("signup.errors.serverValidation")}</p>}
+                  {submitError === "network" && <p>{t("signup.errors.serverNetwork")}</p>}
                 </div>
               )}
 
