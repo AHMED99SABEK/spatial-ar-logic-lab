@@ -56,6 +56,7 @@ export function DashboardView({
     { icon: FlaskConical, label: t("dash.nav.workspace"), action: onOpenWorkspace },
     { icon: BookOpen, label: t("dash.nav.resources"), planned: true },
     { icon: Folder, label: t("dash.nav.projects"), planned: true },
+    { icon: Settings, label: t("nav.settings"), action: onOpenSettings },
   ] as const;
 
   const quickAccess = [
@@ -304,7 +305,7 @@ export function DashboardView({
               {quickAccess.map((card) => (
                 <div
                   key={card.title}
-                  className="flex flex-col gap-3 rounded-2xl border p-5 transition-colors"
+                  className="flex flex-col gap-3 rounded-2xl border p-5 transition-all hover:shadow-md"
                   style={{
                     background: "#FFFFFF",
                     borderColor: "var(--welcome-border-light)",
