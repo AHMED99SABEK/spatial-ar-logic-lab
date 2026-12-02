@@ -16,7 +16,7 @@ import { HomeView } from "../components/lab/HomeView";
 import { LabSelectView } from "../components/lab/LabSelectView";
 import { LessonIntroView } from "../components/lab/LessonIntroView";
 import { CameraSetupView } from "../components/lab/CameraSetupView";
-import { OnboardingView } from "../components/lab/OnboardingView";
+import { GestureTutorialView } from "../components/lab/GestureTutorialView";
 import { WorkspaceView } from "../components/lab/WorkspaceView";
 import { SettingsView } from "../components/lab/SettingsView";
 
@@ -25,7 +25,7 @@ export type AppView =
   | "lab-select"
   | "intro"
   | "camera-setup"
-  | "onboarding"
+  | "tutorial"
   | "workspace"
   | "settings";
 
@@ -136,19 +136,15 @@ export function AppShell() {
           {view === "camera-setup" && (
             <CameraSetupView
               onBack={() => setView("intro")}
-              onContinue={(handTracking) => {
-                // Camera/tracking state is already live in the store; the
-                // gesture tutorial follows (or the workspace directly for
-                // returning users who have seen the tutorial).
-                if (handTracking && useAppStore.getState().tutorialSeen) {
-                  setView("workspace");
-                } else {
-                  setView("onboarding");
-                }
-              }}
+              onContinue={() => setView("tutorial")}
             />
           )}
-          {view === "onboarding" && <OnboardingView onDone={() => setView("workspace")} />}
+          {view === "tutorial" && (
+            <GestureTutorialView
+              onBack={() => setView("camera-setup")}
+              onContinueToLab={() => setView("workspace")}
+            />
+          )}
           {view === "workspace" && <WorkspaceView onExit={() => setView("home")} />}
           {view === "settings" && (
             <SettingsView onBack={() => setView(settingsReturn)} />
