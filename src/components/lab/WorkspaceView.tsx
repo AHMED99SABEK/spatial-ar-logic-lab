@@ -1,5 +1,5 @@
-import { Home, RotateCcw, FlaskConical, Wrench, Hand } from "lucide-react";
-import { useCallback, useMemo, useRef, useState } from "react";
+import { Check, Home, RotateCcw, FlaskConical, Wrench, Hand } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { LabScene } from "../../scene/LabScene";
 import { HandInputBridge } from "../../scene/HandInputBridge";
 import { useAppStore } from "../../store/useAppStore";
@@ -63,6 +63,27 @@ export function WorkspaceView({ onExit }: { onExit: () => void }) {
   const [, setVideoTick] = useState(0);
   const [testFeedback, setTestFeedback] = useState<"case1" | "case2" | "other" | null>(null);
   const [feedback, setFeedback] = useState<Feedback>(null);
+  // Objective-completion success banner (spec §4): fires on engine-confirmed
+  // phase transitions only — never optimistically.
+  const [successBanner, setSuccessBanner] = useState<string | null>(null);
+  const prevPhaseRef = useRef(lessonPhase);
+  useEffect(() => {
+    if (lessonPhase === prevPhaseRef.current) return;
+    const from = prevPhaseRef.current;
+    prevPhaseRef.current = lessonPhase;
+    if (from === "place-and" && lessonPhase === "place-xor") {
+      setSuccessBanner(t("workspace.objectiveDoneAnd"));
+    } else if (from === "place-xor" && lessonPhase === "run-tests") {
+      setSuccessBanner(t("workspace.objectiveDoneXor"));
+    } else if (from === "run-tests" && lessonPhase === "complete") {
+      setSuccessBanner(t("workspace.testDone2"));
+    }
+  }, [lessonPhase, t]);
+  useEffect(() => {
+    if (!successBanner) return;
+    const id = window.setTimeout(() => setSuccessBanner(null), 4000);
+    return () => window.clearTimeout(id);
+  }, [successBanner]);
 
   const lessonFlow = useMemo(() => createLessonFlow(), []);
 
@@ -257,6 +278,20 @@ export function WorkspaceView({ onExit }: { onExit: () => void }) {
           </div>
         </div>
       </div>
+
+      {/* Objective-completion success banner — engine-confirmed only. */}
+      {successBanner && !showFeedback && (
+        <div className="pointer-events-none absolute inset-x-3 top-[10.5rem] z-10">
+          <p
+            role="status"
+            className="flex items-start gap-2 rounded-md border border-success/40 bg-success-soft px-3 py-2
+              text-caption font-medium text-success shadow-elevation-1"
+          >
+            <Check className="mt-0.5 size-4 shrink-0" aria-hidden />
+            {successBanner}
+          </p>
+        </div>
+      )}
 
       {/* Non-blocking feedback banner (Phase C) — one surface at a time. */}
       {showFeedback && (

@@ -1,15 +1,30 @@
-// lessonFlow — guided-test progression recovered from the dev harness
-// (GuidedLabScreen, Q001). Consumes the store + evaluateCircuit results only;
-// never recalculates circuit outputs. Spawn channel is unchanged:
-// CustomEvent("scene-command", { detail: { type: "spawn-gate", gateType } })
-// on the canvas element.
-import { useAppStore } from "../../store/useAppStore";
-import { appendLessonRecord } from "../../services/localPersistence";
+// lessonFlow — Member 1 adapter over Member 4's LessonEngine (D025).
+//
+// History: this module originally re-implemented the guided progression
+// (Q001 harness handoff, pre-LessonEngine). The LessonEngine is the
+// authoritative, tested progression machine, so this adapter now delegates
+// to it instead of duplicating the rules. It keeps the same call surface
+// the workspace UI uses (onPlacementOutcome / onTestCombination /
+// guidedTestStep) and adds lesson-history recording via localPersistence
+// (SDD §10.2) on completion.
+//
+// Contract notes inherited from the engine:
+//  - Circuit outputs come ONLY from evaluateCircuit (src/types/circuit.ts).
+//  - Placement outcomes come from Member 2's SceneController (one per drop).
+//  - Cancelled releases count nothing; out-of-order placements are ignored;
+//    guided tests count only in Test mode with the circuit assembled.
+import {
+  createLessonState,
+  reduceLesson,
+  type LessonState,
+} from "../../logic/LessonEngine";
 import { evaluateCircuit } from "../../types/circuit";
+import { appendLessonRecord } from "../../services/localPersistence";
+import { useAppStore } from "../../store/useAppStore";
 import type { GateType } from "../../types/circuit";
 import type { PlacementOutcome } from "../../types/interaction";
 
-export type GuidedTestStep = 0 | 1 | 2; // 0 = none, 1 = case 1 done, 2 = both done
+export type GuidedTestStep = 0 | 1 | 2; // 0 = none, 1 = test 1 done, 2 = both done
 
 /** Dispatch a spawn command over the frozen scene-command channel. */
 export function spawnGate(canvasHost: HTMLElement | null, gateType: GateType): void {
@@ -21,52 +36,63 @@ export function spawnGate(canvasHost: HTMLElement | null, gateType: GateType): v
 }
 
 export interface LessonFlow {
-  /** Handle a placement outcome from LabScene: advances lessonPhase. */
+  /** Handle a placement outcome from LabScene; advances the lesson. */
   onPlacementOutcome: (outcome: PlacementOutcome) => void;
-  /** Call after every input toggle; tracks the two guided cases in order. */
+  /** Call after every input toggle; guided tests count in Test mode only. */
   onTestCombination: () => void;
-  /** How many of the 2 guided cases are verified. */
+  /** How many of the 2 guided tests are verified. */
   guidedTestStep: () => GuidedTestStep;
 }
 
 export function createLessonFlow(): LessonFlow {
-  const completedTests: { current: GuidedTestStep } = { current: 0 };
-  const startedAt = Date.now();
+  let state: LessonState = createLessonState();
 
   return {
     onPlacementOutcome(outcome) {
-      if (outcome.kind !== "placed") return;
-      const { setLessonPhase, setLabMode } = useAppStore.getState();
-      if (outcome.socketId === "gate_slot_1") {
-        setLessonPhase("place-xor");
-      } else if (outcome.socketId === "gate_slot_2") {
-        setLessonPhase("run-tests");
-        setLabMode("test");
+      const next = reduceLesson(state, { type: "placement", outcome });
+      if (next !== state) {
+        state = next;
+        // Mirror the engine's phase into the shared store (UI source).
+        const { setLessonPhase, setLabMode, lessonPhase } = useAppStore.getState();
+        if (lessonPhase !== state.phase) setLessonPhase(state.phase);
+        // Test mode unlocks only when the engine reaches run-tests (both
+        // required gates deterministically placed).
+        if (state.phase === "run-tests" && lessonPhase !== "run-tests") setLabMode("test");
       }
     },
 
     onTestCombination() {
-      const state = useAppStore.getState();
-      if (state.lessonPhase !== "run-tests") return;
-      // Guided cases (SDD §8.4 objective 3), in order: A=1,B=1 then A=0,B=1.
-      const isCaseOne = state.inputA === 1 && state.inputB === 1;
-      const isCaseTwo = state.inputA === 0 && state.inputB === 1;
-      if (completedTests.current === 0 && isCaseOne) {
-        completedTests.current = 1;
-      } else if (completedTests.current === 1 && isCaseTwo) {
-        completedTests.current = 2;
-        state.setLessonPhase("complete");
-        state.setLabMode("build");
-        // SDD §10.2: basic completed-lesson record (date, duration, tests).
-        appendLessonRecord({
-          completedAt: Date.now(),
-          durationMs: Date.now() - startedAt,
-          testsCompleted: 2,
-        });
+      const s = useAppStore.getState();
+      const next = reduceLesson(
+        state,
+        {
+          type: "input-change",
+          a: s.inputA,
+          b: s.inputB,
+          // The engine requires explicit Test-mode context (guided tests
+          // only count when the circuit is assembled AND the learner is in
+          // Test mode).
+          testModeActive: s.labMode === "test",
+        },
+        Date.now()
+      );
+      if (next !== state) {
+        const justCompleted = next.phase === "complete" && state.phase !== "complete";
+        state = next;
+        if (justCompleted) {
+          useAppStore.getState().setLessonPhase("complete");
+          useAppStore.getState().setLabMode("build");
+          // SDD §10.2: basic completed-lesson record (date, duration, tests).
+          appendLessonRecord({
+            completedAt: Date.now(),
+            durationMs: state.completedAt !== null ? state.completedAt - state.startedAt : null,
+            testsCompleted: state.requiredTestIndex,
+          });
+        }
       }
     },
 
-    guidedTestStep: () => completedTests.current,
+    guidedTestStep: () => state.requiredTestIndex,
   };
 }
 
