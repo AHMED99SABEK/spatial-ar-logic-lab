@@ -9,6 +9,9 @@ import { SignupView } from "../components/welcome/SignupView";
 import { EmailVerificationView } from "../components/welcome/EmailVerificationView";
 import { VerificationSuccessView } from "../components/welcome/VerificationSuccessView";
 import { SigninView } from "../components/welcome/SigninView";
+import { ProfileView } from "../components/welcome/ProfileView";
+import { GetStartedView } from "../components/welcome/GetStartedView";
+import { DashboardView } from "../components/welcome/DashboardView";
 import { HomeView } from "../components/lab/HomeView";
 import { LabSelectView } from "../components/lab/LabSelectView";
 import { LessonIntroView } from "../components/lab/LessonIntroView";
@@ -16,7 +19,7 @@ import { OnboardingView } from "../components/lab/OnboardingView";
 import { WorkspaceView } from "../components/lab/WorkspaceView";
 import { SettingsView } from "../components/lab/SettingsView";
 
-export type AppView = "home" | "signup" | "signin" | "verify" | "verify-success" | "lab-select" | "intro" | "onboarding" | "workspace" | "settings";
+export type AppView = "home" | "signup" | "signin" | "verify" | "verify-success" | "profile" | "get-started" | "dashboard" | "lab-select" | "intro" | "onboarding" | "workspace" | "settings";
 
 /** Explicit theme choice; module-scoped so it survives view changes (the
  *  frozen AppSettings contract has no theme field). "system" = follow OS. */
@@ -83,10 +86,18 @@ export function AppShell() {
   // The email typed at signup is carried to the verification page (never
   // hardcoded there).
   const [pendingEmail, setPendingEmail] = useState("");
+  const [pendingName, setPendingName] = useState("");
   const showSignup = view === "signup";
   const showSignin = view === "signin";
   const showVerify = view === "verify";
   const showVerifySuccess = view === "verify-success";
+  const showProfile = view === "profile";
+  const showGetStarted = view === "get-started";
+  const showDashboard = view === "dashboard";
+  // Greeting name: derived from the session email (journey state), never
+  // hardcoded — there is no user-profile backend to ask.
+  const displayName =
+    pendingName || (pendingEmail ? pendingEmail.split("@")[0] : "");
   // Scene state (placed gates/positions) is component-local to LabScene and
   // does NOT survive leaving the workspace (verified: LabScene keeps
   // components in useState/useRef). Only lessonPhase persists in the store.
@@ -126,10 +137,11 @@ export function AppShell() {
           onBack={() => setView("home")}
           onSuccess={(email) => {
             // Default-credentials sign-in (D011): remember who is signed in
-            // for the session and enter the app as a returning user.
+            // for the session and enter the app at the dashboard (onboarding
+            // pages 05–06 live in the signup journey, not the returning path).
             setPendingEmail(email);
             setFirstLabEntry(false);
-            setView("lab-select");
+            setView("dashboard");
           }}
         />
       ) : showVerify ? (
@@ -142,7 +154,36 @@ export function AppShell() {
           onDemoVerified={() => setView("verify-success")}
         />
       ) : showVerifySuccess ? (
-        <VerificationSuccessView email={pendingEmail} />
+        <VerificationSuccessView
+          email={pendingEmail}
+          onCompleteProfile={() => setView("profile")}
+        />
+      ) : showProfile ? (
+        <ProfileView
+          initialName={pendingName}
+          onContinue={() => setView("get-started")}
+          onSkip={() => setView("get-started")}
+        />
+      ) : showGetStarted ? (
+        <GetStartedView onGoToDashboard={() => setView("dashboard")} />
+      ) : showDashboard ? (
+        <DashboardView
+          userName={displayName}
+          onOpenLabs={() => setView("lab-select")}
+          onOpenWorkspace={() => setView("workspace")}
+          onOpenSettings={() => {
+            setSettingsReturn("dashboard");
+            setView("settings");
+          }}
+          onSignOut={() => {
+            // Session state is in-memory only (D011): clearing it is the
+            // whole sign-out; returns to the welcome entry.
+            setPendingEmail("");
+            setPendingName("");
+            setFirstLabEntry(true);
+            setView("home");
+          }}
+        />
       ) : (
       <div className="flex h-dvh w-full justify-center bg-surface">
         {/* Phone-width app column on wider screens; full-bleed on mobile. */}

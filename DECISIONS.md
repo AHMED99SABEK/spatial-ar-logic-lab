@@ -205,4 +205,44 @@ hardcoding different credentials must update D011 as well.
 signup's "Sign in" link also routes there now (previously welcome home).
 i18n keys `signin.*` (EN/MS).
 
+## D012 — 2026-12-02 — Journey pages 05–07 (Profile, Get Started, Dashboard) with honest data rules
+
+**Decision:** Three more pages in the shared identity, completing the
+spec'd journey (05 → 06 → 07):
+
+- **ProfileView (05):** 4-step stepper, local-only avatar upload
+  (type/size validation, object-URL preview, replace/remove; never claims
+  an upload), Full Name + optional Matric ID, Role/Institution/Programme/
+  Year selects (non-students get experience levels instead of academic
+  years), interest chips (6 base + 8 behind "More"), full validation.
+  Submitting a valid form reports "no profile backend" and offers a
+  labeled "Continue anyway (demo)" link; Skip advances without marking
+  anything complete.
+- **GetStartedView (06):** "Onboarding 4 of 4" badge, stepper, 3 feature
+  cards with a real 3-slide carousel (prev/next disabled at ends,
+  selectable indicators, tab semantics — a 4th slide is NOT invented).
+  Go to Dashboard navigates for real; the Quick Tour button is a note
+  ("no tour exists") rather than a fake play control.
+- **DashboardView (07):** sidebar (active Dashboard, Labs → lab-select,
+  Workspace → workspace, Resources/Projects labeled "Soon"), header with
+  a documented no-search note (no searchable data), account menu with
+  Settings + Sign Out, greeting from session email (never hardcoded),
+  hero, 4 quick-access cards (2 real, 2 coming-soon), the ONE real lab
+  (Logic Circuit Lab), and true empty states for progress/activity.
+  Sign-out clears the in-memory session (D011) and returns to welcome.
+
+Routing: sign-in now lands on the dashboard (returning user); the signup
+journey runs signup → verify → success → profile → get-started →
+dashboard. VerificationSuccessView's CTAs now navigate to real
+destinations (its alert()s and dead notices removed).
+
+**Reason:** Spec pages 05–07 with the same no-fake-data rules as
+D009–D011; every number, lab, and link shown is real or explicitly
+labeled. Reference images were again NOT supplied; QA baseline is the
+spec text values.
+
+**Impact:** i18n keys `journey.*`, `profile.*`, `started.*`, `dash.*`
+(EN/MS). Shared JourneyStepper/FeatureStrip components added. Sign-out
+addition answers the open question from the D011 report.
+
 **Impact:** None on functionality.

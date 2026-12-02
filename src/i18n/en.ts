@@ -155,6 +155,202 @@ export const en = {
       invalid: "Invalid email or password.",
     },
   },
+  journey: {
+    step: {
+      aria: "Account onboarding progress",
+      account: "Account Created",
+      email: "Email Verified",
+      profile: "Complete Profile",
+      started: "Get Started",
+    },
+  },
+  profile: {
+    heading: "Complete\nyour profile",
+    description:
+      "Tell us a bit about yourself to personalize\nyour learning experience in spatial, 3D, and AR.",
+    features: {
+      personalize: "Personalize\nYour Experience",
+      relevant: "Get Relevant\nContent",
+      unlock: "Unlock\nAll Features",
+    },
+    info: {
+      heading: "Profile Information",
+      description: "This information helps us customize your experience.",
+    },
+    fields: {
+      fullName: "Full Name",
+      matric: "Matric / Student ID (Optional)",
+      role: "Role",
+      institution: "Institution",
+      programme: "Programme / Field",
+      year: "Year / Level",
+      level: "Experience Level",
+    },
+    placeholders: {
+      fullName: "Enter your full name",
+      matric: "e.g., A24MJ4015",
+    },
+    roles: {
+      student: "Student",
+      educator: "Educator",
+      researcher: "Researcher",
+      professional: "Professional",
+      other: "Other",
+    },
+    institutions: {
+      utm: "Universiti Teknologi Malaysia (UTM)",
+      other: "Other",
+    },
+    programmes: {
+      software: "Software Engineering",
+      computer: "Computer Science",
+      electrical: "Electrical Engineering",
+      other: "Other",
+    },
+    years: {
+      year: "Year {y}",
+    },
+    levels: {
+      1: "Beginner",
+      2: "Intermediate",
+      3: "Advanced",
+      4: "Expert",
+    },
+    interests: {
+      heading: "Interests (Select at least one)",
+      more: "+ More",
+      spatial: "Spatial Computing",
+      ar: "Augmented Reality (AR)",
+      "3d": "3D Modeling",
+      ai: "Artificial Intelligence",
+      algorithms: "Algorithms",
+      sysdesign: "System Design",
+      cv: "Computer Vision",
+      robotics: "Robotics",
+      se: "Software Engineering",
+      math: "Mathematics",
+      physics: "Physics",
+      gamedev: "Game Development",
+      ml: "Machine Learning",
+      hci: "Human-Computer Interaction",
+    },
+    avatar: {
+      upload: "Upload photo",
+      replace: "Replace",
+      remove: "Remove",
+      hint: "JPG, PNG or WebP, up to 2MB. Preview only — nothing is uploaded (no backend).",
+      alt: "Profile photo preview",
+      type: "Unsupported file type — use JPG, PNG or WebP.",
+      size: "File is too large — maximum 2MB.",
+    },
+    continue: "Continue to Get Started",
+    continueAnyway: "Continue anyway (demo)",
+    skip: "Skip for Now",
+    unavailable:
+      "Profile saving is not available yet — this project has no profile backend. Your entries were not stored anywhere.",
+    errors: {
+      required: "This field is required.",
+      interest: "Select at least one interest.",
+    },
+  },
+  started: {
+    badge: "Onboarding 4 of 4",
+    heading: "Get Started\nwith Spatial AR",
+    description:
+      "A quick tour to help you explore, create,\nand learn in spatial, 3D, and AR environments.",
+    features: {
+      explore: "Explore",
+      create: "Create",
+      learn: "Learn",
+    },
+    discover: {
+      heading: "Discover what you can do",
+      description: "Explore the key features of Spatial AR Logic Lab.",
+    },
+    slides: {
+      explore3d: {
+        title: "Explore in 3D",
+        description: "Interact with immersive\n3D spaces and models.",
+      },
+      ar: {
+        title: "Experience AR",
+        description: "Bring ideas to life\nin your real world.",
+      },
+      learn: {
+        title: "Learn & Create",
+        description: "Build, experiment, and\nlearn at your own pace.",
+      },
+    },
+    carousel: {
+      aria: "Feature slides",
+      prev: "Previous feature",
+      next: "Next feature",
+    },
+    goToDashboard: "Go to Dashboard",
+    tourUnavailable:
+      "A guided quick tour is not available yet — no tour exists in this build. The lab's built-in tutorial covers the gestures.",
+  },
+  dash: {
+    nav: {
+      aria: "Main navigation",
+      dashboard: "Dashboard",
+      labs: "Laboratories",
+      workspace: "3D Workspace",
+      resources: "Learning Resources",
+      projects: "My Projects",
+    },
+    soon: "Soon",
+    demoAccount: "Demo account",
+    signOut: "Sign Out",
+    account: "Account menu",
+    help: "Help",
+    searchUnavailable: "Search coming soon — no searchable content yet",
+    notifications: {
+      aria: "Notifications",
+    },
+    welcome: "Welcome back, {name}!",
+    welcomeDescription: "Continue exploring, learning, and building in Spatial AR Logic Lab.",
+    hero: {
+      heading: "Continue Your Spatial Journey",
+      description:
+        "Explore interactive environments and continue developing your spatial understanding.",
+      cta: "Continue Exploring",
+    },
+    quick: {
+      heading: "Explore Your Workspace",
+      description: "Access your main learning and exploration tools.",
+      planned: "Coming soon",
+      labs: {
+        title: "Laboratories",
+        description: "Explore available spatial learning environments.",
+        cta: "Explore Laboratories",
+      },
+      workspace: {
+        title: "3D Workspace",
+        description: "Interact with supported 3D objects and spatial models.",
+        cta: "Open Workspace",
+      },
+      resources: {
+        title: "Learning Resources",
+        description: "Discover lessons, concepts, and learning materials.",
+      },
+      projects: {
+        title: "My Projects",
+        description: "Access and manage your saved projects and experiments.",
+      },
+    },
+    labs: {
+      heading: "Featured Laboratories",
+    },
+    progress: {
+      heading: "Your Learning Progress",
+      empty: "Start your first laboratory to begin tracking your progress.",
+    },
+    activity: {
+      heading: "Recent Activity",
+      empty: "No recent activity yet. Start exploring Spatial AR Logic Lab to see your activities here.",
+    },
+  },
   nav: {
     appTitle: "Spatial AR Logic Lab",
     start: "Start learning",

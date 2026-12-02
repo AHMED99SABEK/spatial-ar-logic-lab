@@ -157,6 +157,202 @@ export const ms: TranslationKeys = {
       invalid: "E-mel atau kata laluan tidak sah.",
     },
   },
+  journey: {
+    step: {
+      aria: "Kemajuan onboarding akaun",
+      account: "Akaun Dicipta",
+      email: "E-mel Disahkan",
+      profile: "Lengkapkan Profil",
+      started: "Mula",
+    },
+  },
+  profile: {
+    heading: "Lengkapkan\nprofil anda",
+    description:
+      "Beritahu kami sedikit tentang diri anda untuk\nmemperibadikan pengalaman pembelajaran spatial, 3D dan AR anda.",
+    features: {
+      personalize: "Peribadikan\nPengalaman Anda",
+      relevant: "Dapatkan Kandungan\nRelevan",
+      unlock: "Buka Semua\nCiri",
+    },
+    info: {
+      heading: "Maklumat Profil",
+      description: "Maklumat ini membantu kami menyesuaikan pengalaman anda.",
+    },
+    fields: {
+      fullName: "Nama Penuh",
+      matric: "No. Matrik / Pelajar (Pilihan)",
+      role: "Peranan",
+      institution: "Institusi",
+      programme: "Program / Bidang",
+      year: "Tahun / Tahap",
+      level: "Tahap Pengalaman",
+    },
+    placeholders: {
+      fullName: "Masukkan nama penuh anda",
+      matric: "cth., A24MJ4015",
+    },
+    roles: {
+      student: "Pelajar",
+      educator: "Pendidik",
+      researcher: "Penyelidik",
+      professional: "Profesional",
+      other: "Lain-lain",
+    },
+    institutions: {
+      utm: "Universiti Teknologi Malaysia (UTM)",
+      other: "Lain-lain",
+    },
+    programmes: {
+      software: "Kejuruteraan Perisian",
+      computer: "Sains Komputer",
+      electrical: "Kejuruteraan Elektrik",
+      other: "Lain-lain",
+    },
+    years: {
+      year: "Tahun {y}",
+    },
+    levels: {
+      1: "Pemula",
+      2: "Pertengahan",
+      3: "Lanjutan",
+      4: "Mahir",
+    },
+    interests: {
+      heading: "Minat (Pilih sekurang-kurangnya satu)",
+      more: "+ Lagi",
+      spatial: "Pengkomputeran Spatial",
+      ar: "Realiti Tambahan (AR)",
+      "3d": "Pemodelan 3D",
+      ai: "Kecerdasan Buatan",
+      algorithms: "Algoritma",
+      sysdesign: "Reka Bentuk Sistem",
+      cv: "Penglihatan Komputer",
+      robotics: "Robotik",
+      se: "Kejuruteraan Perisian",
+      math: "Matematik",
+      physics: "Fizik",
+      gamedev: "Pembangunan Permainan",
+      ml: "Pembelajaran Mesin",
+      hci: "Interaksi Manusia-Komputer",
+    },
+    avatar: {
+      upload: "Muat naik foto",
+      replace: "Ganti",
+      remove: "Buang",
+      hint: "JPG, PNG atau WebP, sehingga 2MB. Pratonton sahaja — tiada muat naik (tiada bahagian belakang).",
+      alt: "Pratonton foto profil",
+      type: "Jenis fail tidak disokong — gunakan JPG, PNG atau WebP.",
+      size: "Fail terlalu besar — maksimum 2MB.",
+    },
+    continue: "Teruskan ke Mula",
+    continueAnyway: "Teruskan juga (demo)",
+    skip: "Langkau buat Sekarang",
+    unavailable:
+      "Penyimpanan profil belum tersedia — projek ini tiada bahagian belakang profil. Input anda tidak disimpan di mana-mana.",
+    errors: {
+      required: "Medan ini diperlukan.",
+      interest: "Pilih sekurang-kurangnya satu minat.",
+    },
+  },
+  started: {
+    badge: "Onboarding 4 daripada 4",
+    heading: "Mula dengan\nAR Spatial",
+    description:
+      "Lawatan ringkas untuk membantu anda menerokai, mencipta,\ndan belajar dalam persekitaran spatial, 3D dan AR.",
+    features: {
+      explore: "Terokai",
+      create: "Cipta",
+      learn: "Belajar",
+    },
+    discover: {
+      heading: "Terokai apa yang anda boleh lakukan",
+      description: "Terokai ciri utama Spatial AR Logic Lab.",
+    },
+    slides: {
+      explore3d: {
+        title: "Terokai dalam 3D",
+        description: "Berinteraksi dengan ruang\ndan model 3D imersif.",
+      },
+      ar: {
+        title: "Alami AR",
+        description: "Hidupkan idea dalam\ndunia sebenar anda.",
+      },
+      learn: {
+        title: "Belajar & Cipta",
+        description: "Bina, uji, dan belajar\nmengikut rentak anda sendiri.",
+      },
+    },
+    carousel: {
+      aria: "Slaid ciri",
+      prev: "Ciri sebelumnya",
+      next: "Ciri seterusnya",
+    },
+    goToDashboard: "Pergi ke Papan Pemuka",
+    tourUnavailable:
+      "Lawatan panduan ringkas belum tersedia — tiada lawatan dalam binaan ini. Tutorial terbina dalam makmal merangkumi gerakan tersebut.",
+  },
+  dash: {
+    nav: {
+      aria: "Navigasi utama",
+      dashboard: "Papan Pemuka",
+      labs: "Makmal",
+      workspace: "Ruang Kerja 3D",
+      resources: "Sumber Pembelajaran",
+      projects: "Projek Saya",
+    },
+    soon: "Sebentar lagi",
+    demoAccount: "Akaun demo",
+    signOut: "Log Keluar",
+    account: "Menu akaun",
+    help: "Bantuan",
+    searchUnavailable: "Carian akan datang — tiada kandungan boleh dicari lagi",
+    notifications: {
+      aria: "Notifikasi",
+    },
+    welcome: "Selamat datang kembali, {name}!",
+    welcomeDescription: "Teruskan menerokai, belajar dan membina dalam Spatial AR Logic Lab.",
+    hero: {
+      heading: "Teruskan Perjalanan Spatial Anda",
+      description:
+        "Terokai persekitaran interaktif dan teruskan mengembangkan pemahaman spatial anda.",
+      cta: "Teruskan Menerokai",
+    },
+    quick: {
+      heading: "Terokai Ruang Kerja Anda",
+      description: "Akses alat pembelajaran dan penerokaan utama anda.",
+      planned: "Akan datang",
+      labs: {
+        title: "Makmal",
+        description: "Terokai persekitaran pembelajaran spatial yang tersedia.",
+        cta: "Terokai Makmal",
+      },
+      workspace: {
+        title: "Ruang Kerja 3D",
+        description: "Berinteraksi dengan objek 3D dan model spatial yang disokong.",
+        cta: "Buka Ruang Kerja",
+      },
+      resources: {
+        title: "Sumber Pembelajaran",
+        description: "Temui pelajaran, konsep dan bahan pembelajaran.",
+      },
+      projects: {
+        title: "Projek Saya",
+        description: "Akses dan urus projek serta eksperimen anda yang disimpan.",
+      },
+    },
+    labs: {
+      heading: "Makmal Pilihan",
+    },
+    progress: {
+      heading: "Kemajuan Pembelajaran Anda",
+      empty: "Mulakan makmal pertama anda untuk mula menjejaki kemajuan anda.",
+    },
+    activity: {
+      heading: "Aktiviti Terkini",
+      empty: "Tiada aktiviti terkini lagi. Mula terokai Spatial AR Logic Lab untuk melihat aktiviti anda di sini.",
+    },
+  },
   nav: {
     appTitle: "Makmal Logik AR Spatial",
     start: "Mula belajar",

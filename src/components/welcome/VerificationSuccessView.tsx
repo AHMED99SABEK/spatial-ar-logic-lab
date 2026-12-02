@@ -1,4 +1,3 @@
-import { useState } from "react";
 import { Box, Check, LayoutGrid, Lock, Mail, ShieldCheck, Zap } from "lucide-react";
 import { useT } from "../../i18n";
 import { CubeLogo } from "./WelcomeView";
@@ -24,18 +23,16 @@ import { SpatialIllustration } from "./SpatialIllustration";
 
 export function VerificationSuccessView({
   email,
+  onCompleteProfile,
+  onGoToDashboard,
 }: {
   email: string;
-  /**
-   * Future wiring points when real destinations exist (auth backend +
-   * profile step / dashboard). Both CTAs currently surface honest
-   * "not available" notices instead of fake navigation.
-   */
+  /** Navigate to the Complete Profile page (Page 05). */
   onCompleteProfile?: () => void;
+  /** Navigate to the dashboard (Page 07). */
   onGoToDashboard?: () => void;
 }) {
   const t = useT();
-  const [dashboardNotice, setDashboardNotice] = useState(false);
 
   const features = [
     { icon: Box, label: t("verified.features.accountActive") },
@@ -44,17 +41,14 @@ export function VerificationSuccessView({
   ] as const;
 
   const completeProfile = () => {
-    // No Complete-Profile route exists yet in this app (onboarding flow
-    // lives inside the lab journey). Honest failure instead of fake nav.
-    setDashboardNotice(false);
-    window.alert(t("verified.profileUnavailable"));
+    // Profile page exists (Page 05). Navigate there; the page itself
+    // honestly reports that nothing is persisted (no backend, D012).
+    onCompleteProfile?.();
   };
 
   const goToDashboard = () => {
-    // No dashboard view exists in this product (SDD MVP has no dashboard);
-    // the app's main surface is the lab. Honest notice instead of a dead
-    // or misleading destination.
-    setDashboardNotice(true);
+    // Dashboard exists now (Page 07) — navigate there.
+    onGoToDashboard?.();
   };
 
   return (
@@ -284,11 +278,6 @@ export function VerificationSuccessView({
               <LayoutGrid className="size-5" style={{ color: "var(--welcome-brand)" }} aria-hidden />
               {t("verified.goToDashboard")}
             </button>
-            {dashboardNotice && (
-              <p role="alert" className="mt-3 text-center text-[14px]" style={{ color: "var(--welcome-error)" }}>
-                {t("verified.dashboardUnavailable")}
-              </p>
-            )}
           </div>
         </section>
       </div>
