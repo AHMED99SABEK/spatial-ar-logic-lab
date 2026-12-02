@@ -8,12 +8,18 @@ export const en = {
     language: "Language",
   },
   home: {
+    brand: "Spatial AR Logic Lab",
+    productName: "Spatial AR Logic Lab",
     tagline: "Explore. Build. Understand.",
+    taglineDescription:
+      "Experience digital logic through interactive 3D environments, natural gestures and intelligent guidance.",
     heading: "Learn digital logic, hands-on",
     intro:
       "Build a real logic circuit in augmented reality. Drag gates onto a circuit board, test them, and watch the LED respond — using hand gestures or touch.",
     startLab: "Start Lab",
     tutorial: "Tutorial",
+    settingsAction: "Settings",
+    languageAria: "Switch language (English / Bahasa Melayu)",
   },
   labSelect: {
     heading: "Choose Your Laboratory",

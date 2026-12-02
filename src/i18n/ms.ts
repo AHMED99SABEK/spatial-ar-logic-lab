@@ -11,12 +11,18 @@ export const ms: TranslationKeys = {
     language: "Bahasa",
   },
   home: {
+    brand: "Spatial AR Logic Lab",
+    productName: "Spatial AR Logic Lab",
     tagline: "Terokai. Bina. Fahami.",
+    taglineDescription:
+      "Alami logik digital melalui persekitaran 3D interaktif, gerakan semula jadi dan panduan pintar.",
     heading: "Belajar logik digital secara praktikal",
     intro:
       "Bina litar logik sebenar dalam realiti terimbuh. Seret gerbang ke atas papan litar, uji litar tersebut, dan lihat lampu LED menyala — dengan gerakan tangan atau sentuhan.",
     startLab: "Mula Makmal",
     tutorial: "Tutorial",
+    settingsAction: "Tetapan",
+    languageAria: "Tukar bahasa (English / Bahasa Melayu)",
   },
   labSelect: {
     heading: "Pilih Makmal Anda",

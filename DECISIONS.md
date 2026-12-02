@@ -377,3 +377,45 @@ behavior changes — `onOpenLab` still enters the same lesson.
 column's width properly and matches the journey pages' polish while
 staying in the dark app theme (this is the in-app product surface, not
 the light marketing pages).
+
+## D019 — 2026-12-02 — Scope alignment: out-of-MVP auth/database removed
+
+**Decision:** The auth stack built across D011–D017 (login/registration,
+profiles, onboarding persistence, dashboards, D1 database, Worker auth
+API) was REMOVED to match the consolidated Master SDD v3.0 §1.3
+("Not included: user accounts, authentication system, cloud database,
+cross-device synchronization, analytics dashboard, social features").
+Removed: src/components/welcome/ (11 files), AuthService, worker/auth.ts,
+migrations/, D1 binding, DATABASE.md, Q005, auth i18n, --welcome-* tokens,
+@cloudflare/workers-types. Worker restored to the tutor-only stub (tutor
+route verified intact). SDD journey restored: Home (3 actions) → Lab
+Selection (§4.3 card) → intro/tutorial → workspace; returning users skip
+the tutorial via persisted tutorialSeen. New localPersistence.ts
+implements SDD §10.2 (namespaced versioned keys: preferences,
+tutorial-seen, lesson history; validated reads, safe fallbacks).
+
+**Reason:** Owner directive to align with the authoritative SDD after the
+out-of-scope features (built on earlier owner requests) accumulated.
+
+**Impact:** −5,644 lines. All prior auth commits remain in history; Q002's
+ILMU-endpoint blocker is unaffected. If accounts are ever re-scoped, the
+D014–D017 commits are the reference. Local D1 dev databases under
+.wrangler/state are untracked dev artifacts — no remote D1 database was
+ever created (database_id was "local" only), so there is nothing to
+clean up server-side.
+
+## D020 — 2026-12-02 — Home screen redesign (SDD §4.2)
+
+**Decision:** Premium-futurist home per SDD §4.1/§4.2: brand header (cube
+logo mark + wordmark + language shortcut), R3F glass-cube centerpiece
+(procedural, cyan/blue edges, orbit lines, reduced-motion aware, DPR cap),
+concise introduction (name + tagline + one line), and exactly three
+actions (Start Lab primary, Tutorial secondary, Settings ghost). Subtle
+blueprint grid backdrop. Figma MCP unavailable in this environment —
+annotated spec delivered at docs/design/HOME_SCREEN_SPEC.md instead (SDD
+fallback rule; no Figma file was created).
+
+**Verified:** typecheck 0, 138/138 tests, build passes; browser —
+navigation for all three actions, EN/BM language toggle, no horizontal
+overflow at 390×844 / 375×667 / 360×800 / 844×390, actions fully in view
+(48px targets).

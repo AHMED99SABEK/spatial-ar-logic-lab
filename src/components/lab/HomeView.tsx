@@ -1,12 +1,18 @@
-import { GraduationCap, Play, Settings } from "lucide-react";
+import { GraduationCap, Languages, Play, Settings } from "lucide-react";
 import { useT } from "../../i18n";
+import { useAppStore } from "../../store/useAppStore";
 import { Button, IconButton } from "../ui";
+import { HomeCenterpiece } from "./HomeCenterpiece";
 
 /**
- * Home screen (SDD §4.2, D019): app name, short tagline, and exactly three
- * primary actions — Start Lab (primary), Tutorial and Settings
- * (secondary). No login, profile, dashboard, analytics, or recent-labs
- * module. The language shortcut lives in Settings (frozen AppSettings).
+ * Home screen (SDD §4.2, D020 redesign).
+ *
+ * Four areas per the task spec: brand identity (cube logo mark + wordmark +
+ * compact language shortcut), 3D centerpiece (HomeCenterpiece — glass cube
+ * cluster with cyan edges and orbit lines), concise product introduction
+ * (name + tagline + one supporting line), and exactly three primary
+ * actions (Start Lab primary/cyan, Tutorial + Settings secondary).
+ * No profile, notifications, or anything outside the MVP scope.
  */
 export function HomeView({
   onStart,
@@ -18,33 +24,76 @@ export function HomeView({
   onOpenSettings: () => void;
 }) {
   const t = useT();
+  const language = useAppStore((s) => s.settings.language);
+  const setSettings = useAppStore((s) => s.setSettings);
 
   return (
-    <div className="flex h-full flex-col px-5 pb-6 pt-10">
-      <header className="flex items-start justify-between gap-2">
-        <div className="flex flex-col gap-1">
-          <p className="text-caption font-medium uppercase tracking-wide text-text-secondary">
-            {t("nav.appTitle")}
-          </p>
-          <p className="text-body text-accent">{t("home.tagline")}</p>
+    <div className="relative flex h-full flex-col overflow-hidden px-5 pb-6 pt-10">
+      {/* Subtle blueprint grid backdrop (SDD §4.1 "technical grid details
+          only where they add context") */}
+      <div
+        className="pointer-events-none absolute inset-0 opacity-[0.05]"
+        style={{
+          backgroundImage:
+            "linear-gradient(#27C5D9 1px, transparent 1px), linear-gradient(90deg, #27C5D9 1px, transparent 1px)",
+          backgroundSize: "44px 44px",
+        }}
+        aria-hidden
+      />
+
+      {/* A. Brand identity */}
+      <header className="relative z-10 flex items-start justify-between gap-2">
+        <div className="flex items-center gap-2.5">
+          <LogoMark />
+          <div className="flex flex-col">
+            <p className="text-caption font-semibold leading-none tracking-wide text-primary">
+              {t("home.brand")}
+            </p>
+            <p className="mt-1 text-caption leading-none text-text-secondary">
+              {t("home.tagline")}
+            </p>
+          </div>
         </div>
-        <IconButton
-          aria-label={t("nav.settings")}
-          onClick={onOpenSettings}
-          variant="ghost"
-          className="mt-1"
-        >
-          <Settings className="size-5" aria-hidden />
-        </IconButton>
+        <div className="flex items-center gap-1.5">
+          <IconButton
+            aria-label={t("home.languageAria")}
+            onClick={() => setSettings({ language: language === "en" ? "ms" : "en" })}
+            variant="ghost"
+          >
+            <Languages className="size-5" aria-hidden />
+          </IconButton>
+          <IconButton aria-label={t("nav.settings")} onClick={onOpenSettings} variant="ghost">
+            <Settings className="size-5" aria-hidden />
+          </IconButton>
+        </div>
       </header>
 
-      <h1 className="mt-10 text-display font-semibold text-text-primary">
-        {t("home.heading")}
-      </h1>
-      <p className="mt-2 text-body-lg text-text-secondary">{t("home.intro")}</p>
+      {/* B. Main visual centerpiece */}
+      <div className="relative z-10 min-h-0 flex-1 py-4">
+        <div className="h-full w-full">
+          <HomeCenterpiece />
+        </div>
+      </div>
 
-      <div className="mt-auto flex flex-col gap-3">
-        <Button size="lg" block icon={<Play className="size-5" aria-hidden />} onClick={onStart}>
+      {/* C. Product introduction */}
+      <div className="relative z-10">
+        <h1 className="text-display font-bold leading-tight text-text-primary">
+          {t("home.productName")}
+        </h1>
+        <p className="mt-1 text-body-lg font-medium text-primary">{t("home.tagline")}</p>
+        <p className="mt-2 max-w-[38ch] text-body leading-relaxed text-text-secondary">
+          {t("home.taglineDescription")}
+        </p>
+      </div>
+
+      {/* D. Primary navigation — exactly three actions */}
+      <div className="relative z-10 mt-6 flex flex-col gap-2.5">
+        <Button
+          size="lg"
+          block
+          icon={<Play className="size-5" aria-hidden />}
+          onClick={onStart}
+        >
           {t("home.startLab")}
         </Button>
         <Button
@@ -56,7 +105,38 @@ export function HomeView({
         >
           {t("home.tutorial")}
         </Button>
+        <Button
+          variant="ghost"
+          size="lg"
+          block
+          icon={<Settings className="size-5" aria-hidden />}
+          onClick={onOpenSettings}
+        >
+          {t("home.settingsAction")}
+        </Button>
       </div>
     </div>
+  );
+}
+
+/** Geometric cube logo mark — indigo-cyan outlined cube (SDD identity). */
+function LogoMark() {
+  return (
+    <svg width="34" height="34" viewBox="0 0 34 34" fill="none" aria-hidden className="shrink-0">
+      <path
+        d="M17 3 L30 10.5 V23.5 L17 31 L4 23.5 V10.5 Z"
+        stroke="#27C5D9"
+        strokeWidth="2"
+        strokeLinejoin="round"
+        fill="none"
+      />
+      <path
+        d="M4 10.5 L17 18 L30 10.5 M17 18 V31"
+        stroke="#668CFF"
+        strokeWidth="2"
+        strokeLinejoin="round"
+        fill="none"
+      />
+    </svg>
   );
 }
