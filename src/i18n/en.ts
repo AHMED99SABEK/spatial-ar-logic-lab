@@ -36,6 +36,36 @@ export const en = {
       tracking: "Hand Tracking",
     },
   },
+  cameraSetup: {
+    heading: "Camera & Tracking Setup",
+    subheading: "Get ready for spatial interaction",
+    previewLabel: "Camera preview",
+    previewHint: "Camera preview will appear here",
+    previewUnavailable: "Camera unavailable — touch controls keep the lesson playable",
+    overlayTracking: "Tracking active",
+    overlayWaiting: "Waiting for hand…",
+    permissionExplanation:
+      "Your camera allows Spatial AR Logic Lab to detect your hand movements and interact with virtual logic gates.",
+    enableCamera: "Enable Camera",
+    checking: "Requesting camera and starting hand tracking…",
+    retry: "Retry camera setup",
+    readiness: {
+      heading: "Tracking readiness",
+      permission: "Camera permission",
+      camera: "Camera availability",
+      tracking: "Hand tracking",
+      ready: "Ready",
+      checking: "Checking",
+      waiting: "Waiting",
+      unavailable: "Unavailable",
+    },
+    continue: "Continue",
+    continueTouch: "Continue with touch controls",
+    errors: {
+      cameraUnavailable:
+        "The camera is unavailable or was denied. Hand tracking needs camera access, but the lesson stays fully playable with touch.",
+    },
+  },
   onboarding: {
     heading: "Before we begin",
     cameraTitle: "1. Camera access",

@@ -39,6 +39,36 @@ export const ms: TranslationKeys = {
       tracking: "Penjejakan Tangan",
     },
   },
+  cameraSetup: {
+    heading: "Persediaan Kamera & Penjejakan",
+    subheading: "Bersedia untuk interaksi spatial",
+    previewLabel: "Pratonton kamera",
+    previewHint: "Pratonton kamera akan muncul di sini",
+    previewUnavailable: "Kamera tidak tersedia — kawalan sentuhan memastikan pelajaran boleh dimainkan",
+    overlayTracking: "Penjejakan aktif",
+    overlayWaiting: "Menunggu tangan…",
+    permissionExplanation:
+      "Kamera anda membolehkan Spatial AR Logic Lab mengesan pergerakan tangan anda dan berinteraksi dengan gerbang logik maya.",
+    enableCamera: "Aktifkan Kamera",
+    checking: "Meminta kamera dan memulakan penjejakan tangan…",
+    retry: "Cuba semula persediaan kamera",
+    readiness: {
+      heading: "Kesediaan penjejakan",
+      permission: "Kebenaran kamera",
+      camera: "Ketersediaan kamera",
+      tracking: "Penjejakan tangan",
+      ready: "Sedia",
+      checking: "Menyemak",
+      waiting: "Menunggu",
+      unavailable: "Tidak tersedia",
+    },
+    continue: "Teruskan",
+    continueTouch: "Teruskan dengan kawalan sentuhan",
+    errors: {
+      cameraUnavailable:
+        "Kamera tidak tersedia atau telah dinafikan. Penjejakan tangan memerlukan akses kamera, tetapi pelajaran tetap boleh dimainkan sepenuhnya dengan sentuhan.",
+    },
+  },
   onboarding: {
     heading: "Sebelum kita mula",
     cameraTitle: "1. Akses kamera",

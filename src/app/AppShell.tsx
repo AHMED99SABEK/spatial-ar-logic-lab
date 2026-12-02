@@ -15,11 +15,19 @@ import { LanguageProvider } from "../i18n";
 import { HomeView } from "../components/lab/HomeView";
 import { LabSelectView } from "../components/lab/LabSelectView";
 import { LessonIntroView } from "../components/lab/LessonIntroView";
+import { CameraSetupView } from "../components/lab/CameraSetupView";
 import { OnboardingView } from "../components/lab/OnboardingView";
 import { WorkspaceView } from "../components/lab/WorkspaceView";
 import { SettingsView } from "../components/lab/SettingsView";
 
-export type AppView = "home" | "lab-select" | "intro" | "onboarding" | "workspace" | "settings";
+export type AppView =
+  | "home"
+  | "lab-select"
+  | "intro"
+  | "camera-setup"
+  | "onboarding"
+  | "workspace"
+  | "settings";
 
 /** Explicit theme choice; module-scoped so it survives view changes (the
  *  frozen AppSettings contract has no theme field). "system" = follow OS. */
@@ -122,7 +130,22 @@ export function AppShell() {
           {view === "intro" && (
             <LessonIntroView
               onBack={() => setView("lab-select")}
-              onContinue={() => setView("onboarding")}
+              onContinue={() => setView("camera-setup")}
+            />
+          )}
+          {view === "camera-setup" && (
+            <CameraSetupView
+              onBack={() => setView("intro")}
+              onContinue={(handTracking) => {
+                // Camera/tracking state is already live in the store; the
+                // gesture tutorial follows (or the workspace directly for
+                // returning users who have seen the tutorial).
+                if (handTracking && useAppStore.getState().tutorialSeen) {
+                  setView("workspace");
+                } else {
+                  setView("onboarding");
+                }
+              }}
             />
           )}
           {view === "onboarding" && <OnboardingView onDone={() => setView("workspace")} />}
