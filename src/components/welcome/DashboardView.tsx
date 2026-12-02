@@ -1,6 +1,7 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   Bell,
+  Check,
   BookOpen,
   Boxes,
   CircleUserRound,
@@ -14,6 +15,11 @@ import {
   Settings,
   X,
 } from "lucide-react";
+import {
+  getMyProfile,
+  type OnboardingState,
+  type StoredProfile,
+} from "../../services/AuthService";
 import { useT } from "../../i18n";
 import { CubeLogo } from "./WelcomeView";
 
@@ -39,16 +45,43 @@ export function DashboardView({
   onOpenWorkspace,
   onOpenSettings,
   onSignOut,
+  onCompleteProfile,
 }: {
   userName: string;
   onOpenLabs: () => void;
   onOpenWorkspace: () => void;
   onOpenSettings: () => void;
   onSignOut: () => void;
+  /** Navigate to the profile page (shown when the profile is incomplete). */
+  onCompleteProfile?: () => void;
 }) {
   const t = useT();
   const [menuOpen, setMenuOpen] = useState(false);
   const [accountOpen, setAccountOpen] = useState(false);
+  // Real profile/onboarding data (D016): loaded once for the signed-in user.
+  const [profile, setProfile] = useState<StoredProfile | null>(null);
+  const [onboarding, setOnboarding] = useState<OnboardingState | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    void getMyProfile()
+      .then((data) => {
+        if (cancelled) return;
+        setProfile(data.profile);
+        setOnboarding(data.onboarding);
+      })
+      .catch(() => {
+        /* unauthenticated or transient failure: fall back to the session
+           name; the reminder simply doesn't render */
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  // Greeting prefers the stored profile's full name (real data), falling
+  // back to the session email's local part.
+  const displayName = profile?.full_name || userName;
 
   const navMain = [
     { icon: LayoutDashboard, label: t("dash.nav.dashboard"), active: true },
@@ -148,7 +181,7 @@ export function DashboardView({
                 className="truncate text-[15px] font-semibold"
                 style={{ color: "var(--welcome-text-primary)" }}
               >
-                {userName}
+                {displayName}
               </p>
               <p className="truncate text-[12px]" style={{ color: "var(--welcome-text-muted)" }}>
                 {t("dash.demoAccount")}
@@ -260,12 +293,47 @@ export function DashboardView({
           {/* Welcome */}
           <section>
             <h2 className="text-[28px] font-bold" style={{ color: "var(--welcome-text-primary)" }}>
-              {t("dash.welcome", { name: userName })}
+              {t("dash.welcome", { name: displayName })}
             </h2>
             <p className="mt-1 text-[16px]" style={{ color: "var(--welcome-text-secondary)" }}>
               {t("dash.welcomeDescription")}
+              {onboarding?.onboarding_completed_at && (
+                <span
+                  className="ml-3 inline-flex items-center gap-1 rounded-full px-2.5 py-1 align-middle text-[12px] font-semibold"
+                  style={{ background: "var(--welcome-success-light)", color: "var(--welcome-success-dark)" }}
+                >
+                  <Check className="size-3" aria-hidden />
+                  {t("dash.onboardingDone")}
+                </span>
+              )}
             </p>
           </section>
+
+          {/* Profile completion reminder — real status from the DB, hidden
+              when the profile is complete or skipped. */}
+          {profile && profile.completion_status === "incomplete" && onCompleteProfile && (
+            <div
+              className="mt-6 flex flex-wrap items-center gap-4 rounded-2xl border p-5"
+              style={{ background: "#EEEBFF", borderColor: "var(--welcome-border-light)" }}
+              role="note"
+            >
+              <div className="min-w-0 flex-1">
+                <p className="text-[17px] font-semibold" style={{ color: "var(--welcome-text-primary)" }}>
+                  {t("dash.profileReminder.heading")}
+                </p>
+                <p className="mt-0.5 text-[14px]" style={{ color: "var(--welcome-text-secondary)" }}>
+                  {t("dash.profileReminder.body")}
+                </p>
+              </div>
+              <button
+                onClick={onCompleteProfile}
+                className="rounded-full px-5 py-2.5 text-[15px] font-semibold text-white transition-all hover:brightness-110 focus-visible:outline-2 focus-visible:outline-[var(--welcome-brand)] focus-visible:outline-offset-4"
+                style={{ background: "var(--welcome-brand)" }}
+              >
+                {t("dash.profileReminder.cta")}
+              </button>
+            </div>
+          )}
 
           {/* Hero */}
           <section

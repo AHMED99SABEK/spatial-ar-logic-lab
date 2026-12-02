@@ -210,6 +210,7 @@ export function AppShell() {
             setSettingsReturn("admin-dashboard");
             setView("settings");
           }}
+          onCompleteProfile={() => setView("profile")}
           onSignOut={doSignOut}
         />
       ) : showDashboard ? (
@@ -221,6 +222,7 @@ export function AppShell() {
             setSettingsReturn("dashboard");
             setView("settings");
           }}
+          onCompleteProfile={() => setView("profile")}
           onSignOut={doSignOut}
         />
       ) : (

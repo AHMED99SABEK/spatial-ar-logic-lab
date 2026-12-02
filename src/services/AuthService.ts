@@ -122,3 +122,103 @@ export async function signOut(): Promise<void> {
   window.sessionStorage.removeItem(STORAGE_KEY);
   window.localStorage.removeItem(STORAGE_KEY);
 }
+
+/** ---------- Profile & onboarding (D016) ---------- */
+
+export interface StoredProfile {
+  user_id: string;
+  full_name: string;
+  avatar_url: string | null;
+  matric_id: string | null;
+  institution_id: string | null;
+  programme: string | null;
+  year_level: string | null;
+  completion_status: "incomplete" | "complete" | "skipped";
+}
+
+export interface OnboardingState {
+  email_verified_at: number | null;
+  profile_completed_at: number | null;
+  onboarding_completed_at: number | null;
+  onboarding_version: number;
+}
+
+export interface ProfilePayload {
+  fullName: string;
+  matricId?: string;
+  institutionId?: string; // DB id, e.g. "inst-utm"
+  programme?: string;
+  yearLevel?: string;
+  avatarUrl?: string | null;
+  completionStatus?: "incomplete" | "complete" | "skipped";
+  interests?: string[]; // DB ids, e.g. "int-ar"
+}
+
+/** Authed fetch helper for the /api/me/* family; throws ApiAuthError. */
+async function authedApi(
+  path: string,
+  init: RequestInit
+): Promise<{ ok: boolean; status: number; body: unknown }> {
+  const raw =
+    window.sessionStorage.getItem(STORAGE_KEY) ??
+    window.localStorage.getItem(STORAGE_KEY);
+  if (!raw) throw new ApiAuthError("unauthorized");
+  const { token } = JSON.parse(raw) as Session;
+  let res: Response;
+  try {
+    res = await fetch(path, {
+      ...init,
+      headers: { ...init.headers, Authorization: `Bearer ${token}` },
+    });
+  } catch {
+    throw new ApiAuthError("network");
+  }
+  let body: unknown = null;
+  if (res.status !== 204) {
+    try {
+      body = await res.json();
+    } catch {
+      /* empty body */
+    }
+  }
+  return { ok: res.ok, status: res.status, body };
+}
+
+/** GET /api/me/profile → { profile, interests, onboarding }. */
+export async function getMyProfile(): Promise<{
+  profile: StoredProfile | null;
+  interests: string[]; // interest ids
+  onboarding: OnboardingState | null;
+}> {
+  const res = await authedApi("/api/me/profile", { method: "GET" });
+  if (res.status === 401) throw new ApiAuthError("unauthorized");
+  if (!res.ok) throw new ApiAuthError("network");
+  return res.body as {
+    profile: StoredProfile | null;
+    interests: string[];
+    onboarding: OnboardingState | null;
+  };
+}
+
+/** PUT /api/me/profile — save profile + interests for the signed-in user. */
+export async function saveMyProfile(payload: ProfilePayload): Promise<void> {
+  const res = await authedApi("/api/me/profile", {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  if (res.status === 401) throw new ApiAuthError("unauthorized");
+  if (res.status === 422) throw new ApiAuthError("invalid-credentials"); // validation shape
+  if (!res.ok) throw new ApiAuthError("network");
+}
+
+/** PUT /api/me/onboarding — persist onboarding completion. */
+export async function completeOnboarding(completed: boolean): Promise<void> {
+  const res = await authedApi("/api/me/onboarding", {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ completed }),
+  });
+  if (res.status === 401) throw new ApiAuthError("unauthorized");
+  if (!res.ok) throw new ApiAuthError("network");
+}

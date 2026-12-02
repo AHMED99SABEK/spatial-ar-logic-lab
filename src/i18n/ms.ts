@@ -272,10 +272,10 @@ export const ms: TranslationKeys = {
       size: "Fail terlalu besar — maksimum 2MB.",
     },
     continue: "Teruskan ke Mula",
-    continueAnyway: "Teruskan juga (demo)",
     skip: "Langkau buat Sekarang",
-    unavailable:
-      "Penyimpanan profil belum tersedia — projek ini tiada bahagian belakang profil. Input anda tidak disimpan di mana-mana.",
+    saved: "Profil disimpan.",
+    saveError: "Tidak dapat menyimpan profil anda. Sila cuba lagi.",
+    loadError: "Tidak dapat memuatkan profil anda yang disimpan — anda masih boleh mengisi borang dan menyimpan.",
     errors: {
       required: "Medan ini diperlukan.",
       interest: "Pilih sekurang-kurangnya satu minat.",
@@ -371,6 +371,12 @@ export const ms: TranslationKeys = {
     },
     labs: {
       heading: "Makmal Pilihan",
+    },
+    onboardingDone: "Onboarding selesai",
+    profileReminder: {
+      heading: "Lengkapkan profil anda",
+      body: "Tambahkan maklumat yang tinggal untuk memperibadikan pengalaman anda.",
+      cta: "Lengkapkan Profil",
     },
     progress: {
       heading: "Kemajuan Pembelajaran Anda",

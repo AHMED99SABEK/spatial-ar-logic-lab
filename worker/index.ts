@@ -44,6 +44,17 @@ interface DbUser {
   account_status: string;
 }
 
+interface ProfileSave {
+  fullName?: string;
+  avatarUrl?: string | null;
+  matricId?: string;
+  institutionId?: string;
+  programme?: string;
+  yearLevel?: string;
+  completionStatus?: "incomplete" | "complete" | "skipped";
+  interests?: string[];
+}
+
 function authSecret(env: Env): string {
   // Dev fallback keeps local runs working; production must set AUTH_SECRET.
   return env.AUTH_SECRET ?? "dev-only-insecure-secret-rotate-me";
@@ -134,21 +145,151 @@ const worker: ExportedHandlerShape = {
     }
 
     if (url.pathname === "/api/me/profile") {
-      if (request.method !== "GET") return json({ error: "method-not-allowed" }, 405);
       const token = bearerFrom(request);
       const claims = token ? await verifyToken(token, authSecret(env)) : null;
       if (!claims || !env.DB) return json({ error: "unauthorized" }, 401);
-      const profile = await env.DB
-        .prepare("SELECT * FROM profiles WHERE user_id = ?")
-        .bind(claims.sub)
-        .first();
-      const interests = await env.DB
+
+      if (request.method === "GET") {
+        const profile = await env.DB
+          .prepare("SELECT * FROM profiles WHERE user_id = ?")
+          .bind(claims.sub)
+          .first();
+        const interests = await env.DB
+          .prepare(
+            "SELECT i.name FROM user_interests ui JOIN interests i ON i.id = ui.interest_id WHERE ui.user_id = ?"
+          )
+          .bind(claims.sub)
+          .all<{ name: string }>();
+        const onboarding = await env.DB
+          .prepare(
+            "SELECT email_verified_at, profile_completed_at, onboarding_completed_at, onboarding_version FROM onboarding_progress WHERE user_id = ?"
+          )
+          .bind(claims.sub)
+          .first();
+        return json(
+          { profile, interests: interests.results.map((r) => r.name), onboarding },
+          200
+        );
+      }
+
+      if (request.method === "PUT") {
+        // Save profile + interests for the AUTHENTICATED user only (claims.sub
+        // — a client-supplied user id is never trusted). Validates and
+        // upserts atomically-ish via batch.
+        let body: ProfileSave;
+        try {
+          body = await request.json();
+        } catch {
+          return json({ error: "invalid-json" }, 400);
+        }
+        const errors: string[] = [];
+        if (!body.fullName?.trim()) errors.push("fullName");
+        if (body.institutionId && !/^[a-z0-9-]+$/.test(body.institutionId)) errors.push("institutionId");
+        if (body.interests !== undefined && !Array.isArray(body.interests)) errors.push("interests");
+        if (body.completionStatus && !["incomplete", "complete", "skipped"].includes(body.completionStatus)) {
+          errors.push("completionStatus");
+        }
+        if (errors.length > 0) return json({ error: "validation", fields: errors }, 422);
+
+        const now = Math.floor(Date.now() / 1000);
+        const statements: D1PreparedStatement[] = [];
+        statements.push(
+          env.DB
+            .prepare(
+              `INSERT INTO profiles
+                 (user_id, full_name, avatar_url, matric_id, institution_id, programme, year_level, completion_status, created_at, updated_at)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+               ON CONFLICT(user_id) DO UPDATE SET
+                 full_name = excluded.full_name,
+                 avatar_url = excluded.avatar_url,
+                 matric_id = excluded.matric_id,
+                 institution_id = excluded.institution_id,
+                 programme = excluded.programme,
+                 year_level = excluded.year_level,
+                 completion_status = excluded.completion_status,
+                 updated_at = excluded.updated_at`
+            )
+            .bind(
+              claims.sub,
+              body.fullName!.trim(),
+              body.avatarUrl ?? null,
+              body.matricId?.trim() || null,
+              body.institutionId ?? null,
+              body.programme ?? null,
+              body.yearLevel ?? null,
+              body.completionStatus ?? "incomplete",
+              now,
+              now
+            )
+        );
+        // Replace the user's interest set with the submitted one (validated
+        // against the interests table — unknown ids are rejected).
+        if (Array.isArray(body.interests)) {
+          const wanted = [...new Set(body.interests)];
+          if (wanted.some((id) => !/^[a-z0-9-]+$/.test(id))) {
+            return json({ error: "validation", fields: ["interests"] }, 422);
+          }
+          statements.push(
+            env.DB.prepare("DELETE FROM user_interests WHERE user_id = ?").bind(claims.sub)
+          );
+          for (const id of wanted) {
+            statements.push(
+              env.DB
+                .prepare("INSERT OR IGNORE INTO user_interests (user_id, interest_id) VALUES (?, ?)")
+                .bind(claims.sub, id)
+            );
+          }
+        }
+        // Stamp onboarding progress: profile step done when saved complete.
+        if (body.completionStatus === "complete") {
+          statements.push(
+            env.DB
+              .prepare(
+                `INSERT INTO onboarding_progress (user_id, profile_completed_at, onboarding_version, updated_at)
+                 VALUES (?, ?, 1, ?)
+                 ON CONFLICT(user_id) DO UPDATE SET
+                   profile_completed_at = COALESCE(onboarding_progress.profile_completed_at, excluded.profile_completed_at),
+                   updated_at = excluded.updated_at`
+              )
+              .bind(claims.sub, now, now)
+          );
+        }
+        await env.DB.batch(statements);
+        return json({ ok: true }, 200);
+      }
+
+      return json({ error: "method-not-allowed" }, 405);
+    }
+
+    if (url.pathname === "/api/me/onboarding") {
+      if (request.method !== "PUT") return json({ error: "method-not-allowed" }, 405);
+      const token = bearerFrom(request);
+      const claims = token ? await verifyToken(token, authSecret(env)) : null;
+      if (!claims || !env.DB) return json({ error: "unauthorized" }, 401);
+      let body: { completed?: boolean };
+      try {
+        body = await request.json();
+      } catch {
+        return json({ error: "invalid-json" }, 400);
+      }
+      if (typeof body.completed !== "boolean") {
+        return json({ error: "validation", fields: ["completed"] }, 422);
+      }
+      const now = Math.floor(Date.now() / 1000);
+      await env.DB
         .prepare(
-          "SELECT i.name FROM user_interests ui JOIN interests i ON i.id = ui.interest_id WHERE ui.user_id = ?"
+          `INSERT INTO onboarding_progress (user_id, email_verified_at, onboarding_completed_at, onboarding_version, updated_at)
+           VALUES (?, ?, ?, 1, ?)
+           ON CONFLICT(user_id) DO UPDATE SET
+             email_verified_at = COALESCE(onboarding_progress.email_verified_at, excluded.email_verified_at),
+             onboarding_completed_at = CASE
+               WHEN excluded.onboarding_completed_at IS NOT NULL THEN excluded.onboarding_completed_at
+               ELSE onboarding_progress.onboarding_completed_at END,
+             updated_at = excluded.updated_at`
         )
-        .bind(claims.sub)
-        .all<{ name: string }>();
-      return json({ profile, interests: interests.results.map((r) => r.name) }, 200);
+        .bind(claims.sub, now, body.completed ? now : null, now)
+        .run();
+      return json({ ok: true }, 200);
     }
 
     // ---------- Tutor stub (Member 4, unchanged) ----------

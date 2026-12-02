@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import {
   Camera,
@@ -11,6 +11,7 @@ import {
   UserRound,
 } from "lucide-react";
 import { useT } from "../../i18n";
+import { getMyProfile, saveMyProfile } from "../../services/AuthService";
 import { CubeLogo } from "./WelcomeView";
 import { SpatialIllustration } from "./SpatialIllustration";
 import { FeatureStrip, OnboardingStepper } from "./JourneyShared";
@@ -18,15 +19,16 @@ import { FeatureStrip, OnboardingStepper } from "./JourneyShared";
 /**
  * Complete Your Profile page (Page 05) — same journey identity.
  *
- * INTEGRATION STATUS (D012): no profile backend exists, so nothing is
- * persisted; Continue runs full client-side validation, then reports
- * honestly that profile saving is unavailable (never a fake success) and
- * offers a clearly-labeled Continue anyway link that advances the demo
- * journey. Avatar upload is fully local (type/size validation + preview
- * via object URL; never claims to be saved). Fields marked * validate;
- * Matric/Student ID is optional. Role "Student" shows academic year;
- * other roles see an experience-level alternative instead (spec: don't
- * force academic year on non-students).
+ * INTEGRATION (D016): real backend. On mount it loads the signed-in
+ * user's stored profile via GET /api/me/profile (resume-in-progress);
+ * submit PUTs the profile + interests through the same endpoint — the
+ * user is identified by the session token server-side, never a client
+ * id. On success the journey continues; on failure an error shows and
+ * nothing advances. Skip saves a 'skipped' status (never 'complete').
+ * Avatar stays a validated LOCAL preview only (no upload endpoint
+ * exists — documented gap), so the avatar is not sent on save.
+ * Role select is retained for UX but persisted as year_level context;
+ * role assignments are an auth concern (user_roles, server-side).
  */
 
 const ROLES = ["student", "educator", "researcher", "professional", "other"] as const;
@@ -45,6 +47,15 @@ const MORE_INTERESTS = [
   "ml",
   "hci",
 ] as const;
+
+// UI keys ↔ DB ids (institutions / interests reference seeded rows)
+const INSTITUTION_DB: Record<string, string> = { utm: "inst-utm", other: "inst-other" };
+const INTEREST_DB: Record<string, string> = {
+  spatial: "int-spatial", ar: "int-ar", "3d": "int-3d", ai: "int-ai",
+  algorithms: "int-algorithms", sysdesign: "int-sysdesign", cv: "int-cv",
+  robotics: "int-robotics", se: "int-se", math: "int-math", physics: "int-physics",
+  gamedev: "int-gamedev", ml: "int-ml", hci: "int-hci",
+};
 
 const MAX_AVATAR_MB = 2;
 const AVATAR_TYPES = ["image/jpeg", "image/jpg", "image/png", "image/webp"];
@@ -78,8 +89,50 @@ export function ProfileView({
   const [avatarUrl, setAvatarUrl] = useState<string | null>(null);
   const [avatarError, setAvatarError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
-  const [saveNotice, setSaveNotice] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [saveError, setSaveError] = useState<string | null>(null);
+  const [savedOk, setSavedOk] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
+
+  // Load the user's stored profile (resume support). The user is resolved
+  // from the session token server-side — never a client-supplied id.
+  useEffect(() => {
+    let cancelled = false;
+    void getMyProfile()
+      .then((data) => {
+        if (cancelled) return;
+        if (data.profile) {
+          const p = data.profile;
+          const instUi = p.institution_id === "inst-utm" ? "utm" : p.institution_id ? "other" : "";
+          const storedInterests = data.interests
+            .map((name) => {
+              const entry = Object.entries(INTEREST_DB).find(([, db]) => db === name);
+              return entry?.[0];
+            })
+            .filter((k): k is string => !!k);
+          setValues((v) => ({
+            ...v,
+            fullName: p.full_name || v.fullName,
+            matricId: p.matric_id ?? "",
+            institution: instUi as FormValues["institution"],
+            programme: (p.programme === "Software Engineering" ? "software"
+              : p.programme === "Computer Science" ? "computer"
+              : p.programme === "Electrical Engineering" ? "electrical"
+              : p.programme ? "other" : "") as FormValues["programme"],
+            year: (p.year_level?.replace("Year ", "") || "") as FormValues["year"],
+          }));
+          setInterests(storedInterests);
+          if (storedInterests.some((k) => !BASE_INTERESTS.includes(k as never))) setShowMore(true);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setLoadError(t("profile.loadError"));
+      });
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const validate = (v: FormValues, selectedInterests: string[]) => {
     const e: Partial<Record<keyof FormValues, boolean>> = {};
@@ -139,18 +192,48 @@ export function ProfileView({
     if (fileRef.current) fileRef.current.value = "";
   };
 
-  const onSubmit = (e: FormEvent) => {
+  const onSubmit = async (e: FormEvent) => {
     e.preventDefault();
     if (submitting) return;
+    setSaveError(null);
+    setSavedOk(false);
     const { errors: nextErrors, interestsMissing } = validate(values, interests);
     setErrors(nextErrors);
     setTouched({ fullName: true, role: true, institution: true, programme: true, year: true, interests: interestsMissing });
     if (Object.keys(nextErrors).length > 0 || interestsMissing) return;
     setSubmitting(true);
-    window.setTimeout(() => {
+    try {
+      // Real save (D016): profile + interests via PUT /api/me/profile.
+      // Server derives the user from the token; interests map to seeded ids.
+      await saveMyProfile({
+        fullName: values.fullName,
+        matricId: values.matricId || undefined,
+        institutionId: values.institution ? INSTITUTION_DB[values.institution] : undefined,
+        programme:
+          values.programme === "software"
+            ? "Software Engineering"
+            : values.programme === "computer"
+              ? "Computer Science"
+              : values.programme === "electrical"
+                ? "Electrical Engineering"
+                : values.programme === "other"
+                  ? "Other"
+                  : undefined,
+        yearLevel: values.year
+          ? isStudent
+            ? `Year ${values.year}`
+            : values.year === "1" ? "Beginner" : values.year === "2" ? "Intermediate"
+            : values.year === "3" ? "Advanced" : "Expert"
+          : undefined,
+        completionStatus: "complete",
+        interests: interests.map((k) => INTEREST_DB[k]).filter(Boolean),
+      });
+      setSavedOk(true);
+      onContinue();
+    } catch {
+      setSaveError(t("profile.saveError"));
       setSubmitting(false);
-      setSaveNotice(true); // honest: nothing is saved (no backend)
-    }, 350);
+    }
   };
 
   const fieldError = (key: keyof FormValues) =>
@@ -399,21 +482,20 @@ export function ProfileView({
                 )}
               </fieldset>
 
-              {saveNotice && (
-                <div
-                  role="alert"
-                  className="flex flex-col gap-2 rounded-md px-3 py-2 text-[14px]"
-                  style={{ background: "rgba(220,38,38,0.06)", color: "var(--welcome-error)" }}
-                >
-                  <p>{t("profile.unavailable")}</p>
-                  <button
-                    type="button"
-                    onClick={onContinue}
-                    className="self-start font-semibold underline underline-offset-2 focus-visible:outline-2 focus-visible:outline-[var(--welcome-brand)] focus-visible:outline-offset-4"
-                  >
-                    {t("profile.continueAnyway")}
-                  </button>
-                </div>
+              {loadError && (
+                <p role="alert" className="rounded-md px-3 py-2 text-[14px]" style={{ background: "#F8F9FF", color: "var(--welcome-text-muted)" }}>
+                  {loadError}
+                </p>
+              )}
+              {saveError && (
+                <p role="alert" className="rounded-md px-3 py-2 text-[14px]" style={{ background: "rgba(220,38,38,0.06)", color: "var(--welcome-error)" }}>
+                  {saveError}
+                </p>
+              )}
+              {savedOk && (
+                <p role="status" className="rounded-md px-3 py-2 text-[14px]" style={{ background: "var(--welcome-success-light)", color: "var(--welcome-success-dark)" }}>
+                  {t("profile.saved")}
+                </p>
               )}
 
               <button
@@ -437,8 +519,21 @@ export function ProfileView({
 
               <button
                 type="button"
-                onClick={onSkip}
-                className="h-[54px] w-full rounded-[28px] bg-transparent text-[19px] font-semibold transition-colors hover:bg-white/70 focus-visible:outline-2 focus-visible:outline-[var(--welcome-brand)] focus-visible:outline-offset-4"
+                disabled={submitting}
+                onClick={() => {
+                  // Skip persists a real 'skipped' status (never 'complete')
+                  // when the user is signed in; the journey continues either way.
+                  if (values.fullName.trim()) {
+                    void saveMyProfile({
+                      fullName: values.fullName.trim(),
+                      completionStatus: "skipped",
+                    }).catch(() => {
+                      /* best-effort: skip proceeds even if the save fails */
+                    });
+                  }
+                  onSkip();
+                }}
+                className="h-[54px] w-full rounded-[28px] bg-transparent text-[19px] font-semibold transition-colors hover:bg-white/70 focus-visible:outline-2 focus-visible:outline-[var(--welcome-brand)] focus-visible:outline-offset-4 disabled:opacity-50"
                 style={{ border: "1.5px solid var(--welcome-brand)", color: "var(--welcome-text-primary)" }}
               >
                 {t("profile.skip")}

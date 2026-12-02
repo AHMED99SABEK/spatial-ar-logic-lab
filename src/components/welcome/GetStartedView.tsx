@@ -11,6 +11,7 @@ import {
   Scan,
 } from "lucide-react";
 import { useT } from "../../i18n";
+import { completeOnboarding } from "../../services/AuthService";
 import { CubeLogo } from "./WelcomeView";
 import { SpatialIllustration } from "./SpatialIllustration";
 import { FeatureStrip, OnboardingStepper } from "./JourneyShared";
@@ -34,6 +35,7 @@ const SLIDES = ["explore3d", "ar", "learn"] as const;
 export function GetStartedView({ onGoToDashboard }: { onGoToDashboard: () => void }) {
   const t = useT();
   const [slide, setSlide] = useState(0);
+  const [completing, setCompleting] = useState(false);
 
   const slideMeta = [
     { icon: <Box className="size-16" />, highlighted: false },
@@ -218,16 +220,34 @@ export function GetStartedView({ onGoToDashboard }: { onGoToDashboard: () => voi
               </button>
             </div>
 
-            {/* Primary CTA */}
+            {/* Primary CTA — persists onboarding completion BEFORE navigating
+                (spec: never mark complete before the save succeeds). */}
             <button
-              onClick={onGoToDashboard}
-              className="mt-8 flex h-[60px] w-full items-center justify-center gap-2 rounded-[28px] text-[20px] font-semibold text-white transition-all hover:brightness-110 focus-visible:outline-2 focus-visible:outline-[var(--welcome-brand)] focus-visible:outline-offset-4"
+              disabled={completing}
+              aria-busy={completing}
+              onClick={() => {
+                if (completing) return;
+                setCompleting(true);
+                void completeOnboarding(true)
+                  .catch(() => {
+                    /* best-effort persistence; the journey continues so the
+                       user is never trapped by a transient API failure */
+                  })
+                  .finally(() => onGoToDashboard());
+              }}
+              className="mt-8 flex h-[60px] w-full items-center justify-center gap-2 rounded-[28px] text-[20px] font-semibold text-white transition-all hover:brightness-110 focus-visible:outline-2 focus-visible:outline-[var(--welcome-brand)] focus-visible:outline-offset-4 disabled:opacity-60"
               style={{ background: "linear-gradient(100deg, var(--welcome-brand), var(--welcome-violet))" }}
             >
-              {t("started.goToDashboard")}
-              <svg width="18" height="14" viewBox="0 0 18 14" fill="none" aria-hidden className="ml-1">
-                <path d="M1 7 H15 M10 2 L15 7 L10 12" stroke="#fff" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
-              </svg>
+              {completing ? (
+                <span aria-hidden className="size-5 animate-spin rounded-full border-2 border-white border-t-transparent" />
+              ) : (
+                <>
+                  {t("started.goToDashboard")}
+                  <svg width="18" height="14" viewBox="0 0 18 14" fill="none" aria-hidden className="ml-1">
+                    <path d="M1 7 H15 M10 2 L15 7 L10 12" stroke="#fff" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
+                  </svg>
+                </>
+              )}
             </button>
 
             {/* Quick tour: no tour video exists — honest note, no fake play button */}

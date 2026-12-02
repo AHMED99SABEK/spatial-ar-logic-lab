@@ -270,10 +270,10 @@ export const en = {
       size: "File is too large — maximum 2MB.",
     },
     continue: "Continue to Get Started",
-    continueAnyway: "Continue anyway (demo)",
     skip: "Skip for Now",
-    unavailable:
-      "Profile saving is not available yet — this project has no profile backend. Your entries were not stored anywhere.",
+    saved: "Profile saved.",
+    saveError: "Could not save your profile. Please try again.",
+    loadError: "Could not load your saved profile — you can still fill the form and save.",
     errors: {
       required: "This field is required.",
       interest: "Select at least one interest.",
@@ -369,6 +369,12 @@ export const en = {
     },
     labs: {
       heading: "Featured Laboratories",
+    },
+    onboardingDone: "Onboarding complete",
+    profileReminder: {
+      heading: "Complete your profile",
+      body: "Add the remaining information to personalize your experience.",
+      cta: "Complete Profile",
     },
     progress: {
       heading: "Your Learning Progress",
