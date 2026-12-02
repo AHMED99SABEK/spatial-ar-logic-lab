@@ -44,6 +44,15 @@ interface SceneVisualComponent {
 }
 
 const DEFAULT_CAMERA: [number, number, number] = [0, 2.2, 3.2];
+/**
+ * Camera framing target (Q004 fix): the board center. R3F cameras do not
+ * auto-lookAt, so without this the camera looked straight down −Z and the
+ * board projected to the bottom ~45px of the viewport — occluded behind
+ * Member 1's bottom panel. Aiming at the workspace home puts the board
+ * center at screen middle, sockets slightly above, staging above that:
+ * everything inside the visible band above the panel.
+ */
+const DEFAULT_LOOK_AT: [number, number, number] = [0, -0.8, -4];
 const DESK_ROTATION: [number, number, number] = [-0.55, 0, 0];
 
 /**
@@ -239,7 +248,11 @@ export function LabScene({ onPlacementOutcome, handFrameEmitterRef, videoElement
         camera={{ position: DEFAULT_CAMERA, fov: 50, near: 0.1, far: 50 }}
         dpr={[1, 1.3]}
         gl={{ antialias: true, alpha: true, powerPreference: "high-performance" }}
-        onCreated={({ gl }) => {
+        onCreated={({ gl, camera }) => {
+          // Q004 framing fix: aim the camera at the board center. Applied
+          // here (once) rather than per-frame; the camera pose is static.
+          camera.lookAt(...DEFAULT_LOOK_AT);
+          camera.updateProjectionMatrix();
           // Transparent so the camera feed / fallback shows through.
           gl.setClearColor(0x000000, 0);
           bindContextLossRecovery(
