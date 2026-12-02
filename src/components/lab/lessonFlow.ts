@@ -16,6 +16,10 @@
 import {
   createLessonState,
   reduceLesson,
+  completedObjectives,
+  placementAccuracy,
+  testCasesCompleted,
+  TOTAL_OBJECTIVES,
   type LessonState,
 } from "../../logic/LessonEngine";
 import { evaluateCircuit } from "../../types/circuit";
@@ -35,6 +39,19 @@ export function spawnGate(canvasHost: HTMLElement | null, gateType: GateType): v
   );
 }
 
+/** Engine snapshot for the completion overlay (SDD §3.5 metrics). */
+export interface LessonSnapshot {
+  completedObjectives: number;
+  totalObjectives: number;
+  placementAttempts: number;
+  correctPlacements: number;
+  invalidPlacements: number;
+  placementAccuracy: number | null;
+  testCasesCompleted: number;
+  totalTestCases: number;
+  durationMs: number | null;
+}
+
 export interface LessonFlow {
   /** Handle a placement outcome from LabScene; advances the lesson. */
   onPlacementOutcome: (outcome: PlacementOutcome) => void;
@@ -42,6 +59,12 @@ export interface LessonFlow {
   onTestCombination: () => void;
   /** How many of the 2 guided tests are verified. */
   guidedTestStep: () => GuidedTestStep;
+  /** Reset the engine to a fresh session (D021 Task B; SDD §10.3 retry). */
+  retry: () => void;
+  /** The engine's most recent invalid-placement reason, or null. */
+  lastMistake: () => string | null;
+  /** Authoritative engine metrics for the completion overlay. */
+  snapshot: () => LessonSnapshot;
 }
 
 export function createLessonFlow(): LessonFlow {
@@ -82,10 +105,12 @@ export function createLessonFlow(): LessonFlow {
         if (justCompleted) {
           useAppStore.getState().setLessonPhase("complete");
           useAppStore.getState().setLabMode("build");
-          // SDD §10.2: basic completed-lesson record (date, duration, tests).
+          // SDD §10.2: completed-lesson record — one per completed session.
           appendLessonRecord({
             completedAt: Date.now(),
             durationMs: state.completedAt !== null ? state.completedAt - state.startedAt : null,
+            objectives: completedObjectives(state),
+            placementAttempts: state.metrics.placementAttempts,
             testsCompleted: state.requiredTestIndex,
           });
         }
@@ -93,6 +118,27 @@ export function createLessonFlow(): LessonFlow {
     },
 
     guidedTestStep: () => state.requiredTestIndex,
+
+    retry() {
+      // Engine-level retry: fresh phase, metrics, mistake and timestamps
+      // (SDD §10.3 — retry starts a new session record on re-completion).
+      state = reduceLesson(state, { type: "retry" }, Date.now());
+    },
+
+    lastMistake: () => state.lastMistake,
+
+    snapshot: () => ({
+      completedObjectives: completedObjectives(state),
+      totalObjectives: TOTAL_OBJECTIVES,
+      placementAttempts: state.metrics.placementAttempts,
+      correctPlacements: state.metrics.correctPlacements,
+      invalidPlacements: state.metrics.invalidPlacements,
+      placementAccuracy: placementAccuracy(state.metrics),
+      testCasesCompleted: testCasesCompleted(state),
+      totalTestCases: 2,
+      durationMs:
+        state.completedAt !== null ? state.completedAt - state.startedAt : null,
+    }),
   };
 }
 

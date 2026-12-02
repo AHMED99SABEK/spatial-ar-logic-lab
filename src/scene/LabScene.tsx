@@ -205,6 +205,21 @@ export function LabScene({ onPlacementOutcome, handFrameEmitterRef, videoElement
   const handleCommand = useCallback(
     (command: SceneCommand) => {
       if (command.type === "spawn-gate") {
+        // Lesson-order guard (D021 Task A): XOR may not spawn before the AND
+        // objective is satisfied. Socket occupancy stays the honest circuit
+        // state — the out-of-order gate simply never enters the scene.
+        if (
+          command.gateType === "XOR" &&
+          useAppStore.getState().sockets.gate_slot_1 === null
+        ) {
+          return;
+        }
+        // Duplicate-spawn guard: a gate already occupying its socket is
+        // never re-spawned, so progression/occupancy cannot double-count.
+        const occupied = (Object.values(useAppStore.getState().sockets) as string[]).some(
+          (gate) => gate === command.gateType
+        );
+        if (occupied) return;
         const index = spawnCounter.current++;
         const id = `gate-${command.gateType}-${index}`;
         const staging = stagingSlotForIndex(index);

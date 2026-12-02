@@ -45,8 +45,6 @@ export function WorkspaceView({ onExit }: { onExit: () => void }) {
   const setInputB = useAppStore((s) => s.setInputB);
   const lessonPhase = useAppStore((s) => s.lessonPhase);
   const labMode = useAppStore((s) => s.labMode);
-  const setLessonPhase = useAppStore((s) => s.setLessonPhase);
-  const setLabMode = useAppStore((s) => s.setLabMode);
   const trackingStatus = useAppStore((s) => s.trackingStatus);
   const cameraStatus = useAppStore((s) => s.cameraStatus);
   const sockets = useAppStore((s) => s.sockets);
@@ -87,22 +85,66 @@ export function WorkspaceView({ onExit }: { onExit: () => void }) {
 
   const lessonFlow = useMemo(() => createLessonFlow(), []);
 
+  // D021 Task B: session-scoped substate remount key. A retry/exit resets
+  // the session, and bumping the key remounts LabScene + TutorPanel with
+  // fresh engine flow, scene controller, components, spawn counter and
+  // tutor chat — while preferences, tutorial flag and lesson history
+  // (persisted) stay untouched. The frozen reset-workspace command keeps
+  // its board-transform-only meaning.
+  const [sessionKey, setSessionKey] = useState(0);
+  const restartSession = useCallback(() => {
+    lessonFlow.retry();
+    useAppStore.getState().resetLessonSession();
+    setTestFeedback(null);
+    setFeedback(null);
+    setSuccessBanner(null);
+    setSessionKey((k) => k + 1);
+    setCompletionDismissed(false);
+    setTutorReviewPending(false);
+  }, [lessonFlow]);
+  const exitLesson = useCallback(() => {
+    lessonFlow.retry();
+    useAppStore.getState().resetLessonSession();
+    onExit();
+  }, [lessonFlow, onExit]);
+
+  // SDD §3.5 completion actions (D021 Task D). "Review Circuit" dismisses
+  // the overlay WITHOUT resetting the completed lesson (it must not
+  // immediately reopen — only a new completion transition re-shows it);
+  // "Ask AI to Review" opens TutorPanel with an explain-state request.
+  // B2-03: the pending-review flag is forwarded to TutorPanel as a boolean
+  // prop (not a counter), so the panel consumes it exactly once even when
+  // a request is in flight — it defers until the current ask settles.
+  const [completionDismissed, setCompletionDismissed] = useState(false);
+  const [tutorReviewPending, setTutorReviewPending] = useState(false);
+  const dismissCompletion = useCallback(() => setCompletionDismissed(true), []);
+  const askTutorReview = useCallback(() => {
+    setCompletionDismissed(true);
+    setTutorReviewPending(true);
+  }, []);
+  const clearTutorReviewPending = useCallback(() => setTutorReviewPending(false), []);
+
   const circuitComplete = sockets.gate_slot_1 !== null && sockets.gate_slot_2 !== null;
   const { andOutput, finalOutput } = evaluateCircuit({ a: inputA, b: inputB });
 
   const onPlacementOutcome = useCallback(
     (outcome: PlacementOutcome) => {
+      lessonFlow.onPlacementOutcome(outcome);
+      // B2-01: the tutor's mistake context mirrors the AUTHORITATIVE engine
+      // state after every outcome — a mistake sets it, a successful
+      // placement clears it (the engine nulls lastMistake on success).
+      window.dispatchEvent(
+        new CustomEvent("tutor-mistake", {
+          detail: { reason: lessonFlow.lastMistake() },
+        })
+      );
       if (outcome.kind === "invalid") {
         setFeedback("invalid");
-        // Page 07 (D027): a mistake makes a tutor hint available — badge the
-        // bubble (never auto-opens the panel).
-        window.dispatchEvent(new CustomEvent("tutor-hint-available"));
         window.setTimeout(() => setFeedback((f) => (f === "invalid" ? null : f)), 4000);
       } else if (outcome.kind === "cancelled") {
         setFeedback("cancelled");
         window.setTimeout(() => setFeedback((f) => (f === "cancelled" ? null : f)), 4000);
       }
-      lessonFlow.onPlacementOutcome(outcome);
     },
     [lessonFlow]
   );
@@ -127,17 +169,6 @@ export function WorkspaceView({ onExit }: { onExit: () => void }) {
     },
     [inputA, inputB, setInputA, setInputB, lessonFlow]
   );
-
-  const restartLesson = useCallback(() => {
-    const canvas = cameraHostRef.current?.querySelector("canvas");
-    canvas?.dispatchEvent(
-      new CustomEvent("scene-command", { detail: { type: "reset-workspace" } })
-    );
-    setLessonPhase("place-and");
-    setLabMode("build");
-    setTestFeedback(null);
-    setFeedback(null);
-  }, [setLabMode, setLessonPhase]);
 
   const inBuild = labMode === "build" && lessonPhase !== "complete";
   const showFeedback = feedback ?? recovery;
@@ -182,7 +213,7 @@ export function WorkspaceView({ onExit }: { onExit: () => void }) {
           if (phase === "idle") setVideoTick((n) => n + 1);
         }}
       >
-        <div ref={cameraHostRef} className="absolute inset-0">
+        <div ref={cameraHostRef} className="absolute inset-0" key={sessionKey}>
           <LabScene
             onPlacementOutcome={onPlacementOutcome}
             handFrameEmitterRef={handFrameEmitterRef}
@@ -214,9 +245,9 @@ export function WorkspaceView({ onExit }: { onExit: () => void }) {
                     </Button>
                   </DialogClose>
                   <DialogClose asChild>
-                    <Button variant="danger" block onClick={onExit}>
-                      {t("workspace.exitLeave")}
-                    </Button>
+                      <Button variant="danger" block onClick={exitLesson}>
+                        {t("workspace.exitLeave")}
+                      </Button>
                   </DialogClose>
                 </div>
               </DialogContent>
@@ -271,7 +302,7 @@ export function WorkspaceView({ onExit }: { onExit: () => void }) {
                     <Button variant="secondary" block onClick={() => undefined /* Radix close handles it */}>
                       {t("workspace.cancel")}
                     </Button>
-                    <Button variant="danger" block onClick={restartLesson}>
+                    <Button variant="danger" block onClick={restartSession}>
                       {t("workspace.resetConfirm")}
                     </Button>
                   </div>
@@ -424,11 +455,21 @@ export function WorkspaceView({ onExit }: { onExit: () => void }) {
         }
       />
 
-      {/* D. Floating AI assistant (bottom-right, clear of the circuit) */}
-      <TutorPanel />
+      {/* D. Floating AI assistant (bottom-right, clear of the circuit).
+          sessionKey: remounts with a fresh chat + cancelled in-flight
+          request on every session reset (D021 Tasks B/C).
+          reviewPending: "Ask AI to Review" from the completion overlay
+          (D021 Task D); TutorPanel consumes it once (B2-03). */}
+      <TutorPanel key={sessionKey} reviewPending={tutorReviewPending} onReviewConsumed={clearTutorReviewPending} />
 
-      {lessonPhase === "complete" && (
-        <CompletionOverlay onRestart={restartLesson} onExit={onExit} />
+      {lessonPhase === "complete" && !completionDismissed && (
+        <CompletionOverlay
+          onRestart={restartSession}
+          onExit={exitLesson}
+          onReviewCircuit={dismissCompletion}
+          onAskAiReview={askTutorReview}
+          metrics={lessonFlow.snapshot()}
+        />
       )}
     </div>
   );

@@ -485,3 +485,33 @@ fallback rule; no Figma file was created).
 navigation for all three actions, EN/BM language toggle, no horizontal
 overflow at 390×844 / 375×667 / 360×800 / 844×390, actions fully in view
 (48px targets).
+
+## D021 — 2026-12-03 — Human approval: Batch 2 coordinated integration scope
+
+**Decision:** The human team approved the Batch 2 integration plan
+(assessed read-only in the prior session) across the usual ownership
+boundaries, limited to this scope:
+
+- Ordered gate placement (XOR cannot spawn/place before AND is placed),
+  enforced at the UI inventory and the scene-command boundary — WITHOUT
+  simulating socket occupancy (the store stays the honest circuit state).
+- Full lesson-session lifecycle: engine retry, store reset (phase, mode,
+  sockets, inputs), scene/controller component + manipulation state,
+  transient feedback, and tutor chat/request cleanup. reset-workspace
+  keeps its frozen meaning (board transform only); session reset is a
+  UI-level remount, not a command-semantic change.
+- TutorPanel rewired onto the Batch 1 TutorClient + LocalTutor stack
+  (all four intents, recentMistake context, EN/BM, fallback indicator,
+  cancellation/supersession semantics, cleanup on reset/unmount).
+- CompletionOverlay gets real LessonEngine metrics/selectors and the four
+  SDD §3.5 actions (Review Circuit, Ask AI to Review, Retry Lab, Return
+  to Laboratories).
+- localPersistence: enum-validated preferences, complete lesson records
+  (objectives, attempts, tests, duration), one record per completed
+  session incl. retries; tutorial revisit fixed for same-session re-entry.
+- Regression tests over these integration boundaries.
+
+**Scope:** the approved file list from the Batch 2 work order (M1 UI
+files, LabScene/SceneController, lessonFlow, store, AppShell, i18n,
+persistence, tests, this file). No Worker changes, no frozen-contract
+edits, no new dependencies, no D013 rate-limiting changes.
