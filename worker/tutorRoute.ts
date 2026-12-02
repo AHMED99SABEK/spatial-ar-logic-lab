@@ -73,7 +73,7 @@ interface RouteDeps {
   now?: () => number;
   /**
    * Approved upstream hostnames (tests inject; production defaults to the
-   * empty APPROVED_LLM_HOSTS constant — see worker/llmProvider.ts).
+   * APPROVED_LLM_HOSTS constant — api.ilmu.ai, see worker/llmProvider.ts).
    */
   approvedHosts?: ReadonlySet<string>;
   /** Upstream timeout override for deterministic tests. */
@@ -259,8 +259,8 @@ function isValidContentTypeParameters(parameters: string): boolean {
     // "=" OWS ( token / quoted-string )).
     skipOws();
     if (i < n && parameters[i] === ";") return false; // name without a value
-
     if (i >= n) return false; // '=' never appeared → name without value
+    if (parameters[i] !== "=") return false; // not '=' (e.g. `a/b`) → reject
     i++; // consume '='
     skipOws();
 

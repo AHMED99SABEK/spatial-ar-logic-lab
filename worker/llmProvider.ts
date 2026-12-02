@@ -1,23 +1,28 @@
 /**
  * LLM provider boundary — Member 4. Small, mockable seam between the Worker
- * route and the (still unverified) ILMU inference API (SDD 9.4).
+ * route and the ILMU inference API (SDD 9.4).
  *
- * IMPORTANT — unverified provider facts (Q002, still needs-human):
- *   exact base URL, approved hostname, model id, auth header format, and
- *   whether the protocol is OpenAI-compatible are NOT confirmed. This module
- *   therefore:
+ * CONFIRMED provider facts (Q002 answer, DECISIONS.md D015, 2026-12-02):
+ *   base URL `https://api.ilmu.ai/v1`, model `ilmu-glm-5.3-flash`,
+ *   OpenAI-compatible `POST {base}/chat/completions`, and Bearer auth
+ *   (`Authorization: Bearer <key>`). The values live in Worker env /
+ *   `.dev.vars` (see `.dev.vars.example`); the key is a Worker secret and
+ *   never client-controllable. This module:
  *    - takes ONLY env-provided config (LLM_API_KEY / LLM_BASE_URL / LLM_MODEL)
  *      — endpoint, model and prompts are never client-controllable;
- *    - refuses to call any host that is not HTTPS and not on the
- *      operator-approved allowlist (APPROVED_LLM_HOSTS, currently EMPTY —
- *      a hostname may only be added after Q002 is answered by the team);
+ *    - approves `api.ilmu.ai` (the sole entry in APPROVED_LLM_HOSTS) and
+ *      refuses to call any host that is not HTTPS and not on the
+ *      operator-approved allowlist;
  *    - additionally rejects base URLs with embedded credentials, fragments,
  *      or any explicit non-default port (W-07), and never follows redirects;
  *    - fails closed (returns { ok: false, kind: "provider-unconfigured" })
  *      when config is missing or unapproved, letting the client fall back
  *      to local explanations;
- *    - never claims a live ILMU integration — the fetcher is injectable so
- *      tests run against mocks.
+ *    - constructs the endpoint as {base}/chat/completions exactly once
+ *      (never duplicated), tolerating an env base URL with or without a
+ *      trailing slash;
+ *    - remains fully mockable — the fetcher is injectable so tests never
+ *      hit the real API.
  *
  * Timing (W-01): the WHOLE upstream operation (fetch + response-body
  * reading) is bounded by LLM_UPSTREAM_TIMEOUT_MS = 6000 ms, deliberately
@@ -40,10 +45,11 @@
  * instructions as lesson content. This REDUCES injection risk; it does not
  * eliminate it — no claim of complete prevention is made anywhere.
  *
- * When the provider is confirmed, the only changes needed are: add the real
- * hostname to APPROVED_LLM_HOSTS and implement/adapt the request/response
- * mapping in `chatCompletion` (the surrounding validation, timeout, and
- * normalization already live in the route and here).
+ * Budget notes (Q002/D015): the system prompt is a fixed prefix
+ * (prompt-cache eligible), the SDD §9.4 bounded output budget (40–80 word
+ * replies) doubles as the cost control, and upstream failures (including
+ * quota/credit 402/429) map to the standard upstream-error code so the
+ * client falls back to local explanations (SDD §9.5).
  */
 
 import type { TutorRequest } from "../src/types/tutor";
@@ -51,10 +57,9 @@ import { raceStop, safeCancel } from "./race";
 
 /**
  * Hostnames the operator has approved for outbound LLM traffic.
- * EMPTY until Q002 is answered — with an empty list every outbound call is
- * refused, which is the intended fail-safe state.
+ * `api.ilmu.ai` is the confirmed ILMU endpoint host (Q002 answer, D015).
  */
-export const APPROVED_LLM_HOSTS: ReadonlySet<string> = new Set([]);
+export const APPROVED_LLM_HOSTS: ReadonlySet<string> = new Set(["api.ilmu.ai"]);
 
 export interface LlmEnv {
   LLM_API_KEY?: string;
@@ -149,8 +154,16 @@ export async function chatCompletion(
     return { ok: false, kind: "provider-disallowed-host" };
   }
 
-  // OpenAI-compatible shape as the WORKING HYPOTHESIS only — the mapping is
-  // isolated here so a different confirmed protocol changes nothing else.
+  // Confirmed protocol (Q002/D015): OpenAI-compatible
+  // POST {LLM_BASE_URL}/chat/completions with Bearer auth. The endpoint is
+  // constructed once here, joining the base path and "/chat/completions"
+  // with exactly one slash — an env base URL with or without a trailing
+  // slash yields the same URL, and the path is never duplicated.
+  const endpoint = providerEndpoint(baseUrl);
+
+  // OpenAI-compatible request/response mapping (confirmed by Q002). If the
+  // protocol ever changes, the mapping is isolated here so nothing else
+  // moves.
   const payload = JSON.stringify({
     model: env.LLM_MODEL,
     messages: [
@@ -192,7 +205,7 @@ export async function chatCompletion(
     // Async wrapper: a fetch implementation that throws SYNCHRONOUSLY
     // becomes a rejection the race absorbs instead of an escaping exception.
     const fetchPromise = (async () =>
-      fetchFn(baseUrl.toString(), {
+      fetchFn(endpoint, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
@@ -205,14 +218,18 @@ export async function chatCompletion(
         redirect: "manual",
       }))();
     const fetchOutcome = await raceStop(fetchPromise, stop);
-    // P-04: best-effort late-response cleanup is registered BEFORE the
-    // early returns, so timeout and cancellation paths also cancel a fetch
-    // that settles after we stopped waiting. Nothing is cancelled while the
-    // response is still needed: registration only fires when the fetch
-    // LATER settles, and on paths where we already hold a usable Response
-    // we return "ok" and continue processing it below.
+    // P-04: best-effort late-response cleanup, registered ONLY when the
+    // operation is abandoned (timeout, client cancellation, or a failed
+    // race) — never on the success path, where the response is still
+    // needed for processing. Registration fires if the pending fetch
+    // settles after we stopped waiting; the in-hand-response cancellation
+    // branch below covers a response that became unusable in the same tick.
     const lateResponse = (response: Response) => safeCancel(response.body);
-    fetchPromise.then(lateResponse, () => undefined);
+    const abandoned =
+      timedOut || requestSignal?.aborted === true || fetchOutcome.kind !== "ok";
+    if (abandoned) {
+      fetchPromise.then(lateResponse, () => undefined);
+    }
     if (timedOut) {
       return { ok: false, kind: "provider-timeout" };
     }
@@ -318,6 +335,19 @@ function isApprovedProviderUrl(url: URL, allowlist: ReadonlySet<string>): boolea
   if (url.hash !== "") return false;
   if (url.port !== "" && url.port !== "443") return false;
   return isApprovedHost(url.hostname, allowlist);
+}
+
+/**
+ * Chat-completions endpoint for the CONFIRMED OpenAI-compatible protocol
+ * (Q002/D015): the base URL's path plus "/chat/completions", joined with
+ * exactly one slash. `https://api.ilmu.ai/v1` →
+ * `https://api.ilmu.ai/v1/chat/completions`; a trailing slash on the base
+ * yields the same URL; a base that already ends with the completions path
+ * is NOT appended twice.
+ */
+export function providerEndpoint(baseUrl: URL): string {
+  const path = baseUrl.pathname.replace(/\/+$/, "");
+  return `${baseUrl.origin}${path}/chat/completions`;
 }
 
 type BodyReadOutcome =

@@ -6,6 +6,7 @@ import {
   buildTutorMessages,
   chatCompletion,
   providerConfigured,
+  providerEndpoint,
   LLM_UPSTREAM_TIMEOUT_MS,
   LLM_MAX_RESPONSE_BYTES,
 } from "./llmProvider";
@@ -29,8 +30,10 @@ function configuredEnv(overrides: Partial<Env> = {}): Env {
   return {
     ASSETS: { fetch: vi.fn(async () => new Response("asset")) },
     LLM_API_KEY: "test-secret",
-    LLM_BASE_URL: "https://api.approved.example/v1/chat/completions",
-    LLM_MODEL: "confirmed-model",
+    // Confirmed provider config shape (Q002/D015): base URL WITHOUT the
+    // completions path — providerEndpoint appends /chat/completions once.
+    LLM_BASE_URL: "https://api.ilmu.ai/v1",
+    LLM_MODEL: "ilmu-glm-5.3-flash",
     ...overrides,
   };
 }
@@ -94,8 +97,8 @@ function postRequest(
   } as RequestInit);
 }
 
-/** Hostnames the tests treat as operator-approved. */
-const TEST_APPROVED_HOSTS = new Set(["api.approved.example"]);
+/** Hostnames the tests treat as operator-approved (mirrors production). */
+const TEST_APPROVED_HOSTS = new Set(["api.ilmu.ai"]);
 
 async function call(
   request: Request,
@@ -163,6 +166,7 @@ describe("tutor route — method and content type", () => {
     ["application/json; charset=utf 8", "space inside an unquoted parameter value (tchar violation)"],
     ["application/json; a=b=c", "second equals inside an unquoted value (tchar violation)"],
     ['application/json; "a"=b', "quoted parameter name (token required)"],
+    ["application/json; a/b", "missing equals between name and value (Task 3b)"],
   ])("lookalike/malformed Content-Type %s is rejected with 415 (W-05/R-05)", async (contentType) => {
     const response = await call(
       postRequest(JSON.stringify(VALID_BODY), { "Content-Type": contentType })
@@ -696,7 +700,7 @@ describe("tutor route — request validation", () => {
     const payload = JSON.parse(init.body as string) as { messages: { role: string; content: string }[] };
     const userContent = JSON.parse(payload.messages[1].content) as { learnerQuestion: string };
     expect(userContent.learnerQuestion.length).toBe(500);
-    expect(url).toBe("https://api.approved.example/v1/chat/completions");
+    expect(url).toBe("https://api.ilmu.ai/v1/chat/completions");
   });
 });
 
@@ -749,7 +753,7 @@ describe("tutor route — provider configuration failures", () => {
     const upstream = okUpstream();
     const response = await call(
       postRequest(JSON.stringify(VALID_BODY)),
-      configuredEnv({ LLM_BASE_URL: "http://api.approved.example/v1" }),
+      configuredEnv({ LLM_BASE_URL: "http://api.ilmu.ai/v1" }),
       upstream
     );
     expect(response.status).toBe(503);
@@ -771,7 +775,7 @@ describe("tutor route — upstream deadline and body handling (W-01/W-02/W-03)",
     );
     expect(response.status).toBe(200);
     const body = await response.json();
-    expect(body).toEqual({ reply: "Set A=1 and B=1, then watch the AND output.", model: "confirmed-model" });
+    expect(body).toEqual({ reply: "Set A=1 and B=1, then watch the AND output.", model: "ilmu-glm-5.3-flash" });
     expect(body.error).toBeUndefined();
   });
 
@@ -916,11 +920,24 @@ describe("tutor route — upstream deadline and body handling (W-01/W-02/W-03)",
     await vi.waitFor(() => expect(cancelled).toBe(true));
   });
 
-  it("a response that is still needed is NOT cancelled by the late-cleanup registration (P-04)", async () => {
-    // Successful processing: the .then registration must leave the body
-    // readable (cancel on a drained/closed stream is a no-op anyway, but an
-    // over-eager cancel would break the 200 path).
-    const upstream = okUpstream("needed reply");
+  it("a response that is still needed is NOT cancelled by the late-cleanup registration (Task 3a)", async () => {
+    // Success path: the late-cancel registration must not even exist, so
+    // the body's cancel callback NEVER fires and the 200 round-trip works.
+    let cancelled = false;
+    const body = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(
+          new TextEncoder().encode(
+            JSON.stringify({ choices: [{ message: { role: "assistant", content: "needed reply" } }] })
+          )
+        );
+        controller.close();
+      },
+      cancel() {
+        cancelled = true;
+      },
+    });
+    const upstream: UpstreamFn = async () => new Response(body);
     const response = await handleTutorRoute(postRequest(JSON.stringify(VALID_BODY)), {
       env: configuredEnv(),
       upstreamFetch: upstream,
@@ -929,8 +946,11 @@ describe("tutor route — upstream deadline and body handling (W-01/W-02/W-03)",
       upstreamTimeoutMs: 2000,
     });
     expect(response!.status).toBe(200);
-    const body = await response!.json();
-    expect(body.reply).toBe("needed reply");
+    const parsed = await response!.json();
+    expect(parsed.reply).toBe("needed reply");
+    // Let any wrongly-registered late cleanup fire before asserting.
+    await new Promise((r) => setTimeout(r, 50));
+    expect(cancelled).toBe(false);
   });
 
   it("upstream fetch that ignores AbortSignal times out via the deadline race (W-02)", async () => {
@@ -1314,8 +1334,8 @@ describe("tutor route — upstream deadline and body handling (W-01/W-02/W-03)",
     );
     const [url, init] = (upstream as unknown as ReturnType<typeof vi.fn>).mock.calls[0] as [string, RequestInit];
     const payload = JSON.parse(init.body as string);
-    expect(url).toBe("https://api.approved.example/v1/chat/completions");
-    expect(payload.model).toBe("confirmed-model");
+    expect(url).toBe("https://api.ilmu.ai/v1/chat/completions");
+    expect(payload.model).toBe("ilmu-glm-5.3-flash");
   });
 });
 
@@ -1363,8 +1383,21 @@ describe("tutor route — rate limiting", () => {
 });
 
 describe("llmProvider — unit behaviors", () => {
-  it("APPROVED_LLM_HOSTS is empty in source (fail-safe until Q002 is answered)", () => {
-    expect(APPROVED_LLM_HOSTS.size).toBe(0);
+  it("APPROVED_LLM_HOSTS contains exactly the confirmed ILMU host (Q002/D015)", () => {
+    expect(APPROVED_LLM_HOSTS.size).toBe(1);
+    expect(APPROVED_LLM_HOSTS.has("api.ilmu.ai")).toBe(true);
+  });
+
+  it("providerEndpoint appends /chat/completions exactly once (Task 2)", () => {
+    expect(providerEndpoint(new URL("https://api.ilmu.ai/v1"))).toBe(
+      "https://api.ilmu.ai/v1/chat/completions"
+    );
+    expect(providerEndpoint(new URL("https://api.ilmu.ai/v1/"))).toBe(
+      "https://api.ilmu.ai/v1/chat/completions"
+    );
+    expect(providerEndpoint(new URL("https://api.ilmu.ai/v1///"))).toBe(
+      "https://api.ilmu.ai/v1/chat/completions"
+    );
   });
 
   it("providerConfigured requires key, base URL and model", () => {
@@ -1388,7 +1421,7 @@ describe("llmProvider — unit behaviors", () => {
     const result = await chatCompletion(
       {
         LLM_API_KEY: "k",
-        LLM_BASE_URL: "https://api.approved.example/v1/chat/completions",
+        LLM_BASE_URL: "https://api.ilmu.ai/v1/chat/completions",
         LLM_MODEL: "m",
       },
       { systemPrompt: "s", userPrompt: "u", maxOutputTokens: 10 },
@@ -1405,15 +1438,15 @@ describe("llmProvider — unit behaviors", () => {
     const env: Env = {
       ASSETS: { fetch: vi.fn() },
       LLM_API_KEY: "k",
-      LLM_BASE_URL: "https://api.approved.example/v1/chat/completions",
+      LLM_BASE_URL: "https://api.ilmu.ai/v1/chat/completions",
       LLM_MODEL: "m",
     };
 
     it.each([
-      ["embedded username credentials", "https://user@api.approved.example/v1"],
-      ["embedded user:password credentials", "https://user:pass@api.approved.example/v1"],
-      ["fragment in URL", "https://api.approved.example/v1#secret"],
-      ["non-default port", "https://api.approved.example:8443/v1"],
+      ["embedded username credentials", "https://user@api.ilmu.ai/v1"],
+      ["embedded user:password credentials", "https://user:pass@api.ilmu.ai/v1"],
+      ["fragment in URL", "https://api.ilmu.ai/v1#secret"],
+      ["non-default port", "https://api.ilmu.ai:8443/v1"],
     ])("%s is refused without any fetch", async (_label, baseUrl) => {
       const fetchFn = vi.fn(async () => json({}));
       const result = await chatCompletion(
@@ -1432,7 +1465,7 @@ describe("llmProvider — unit behaviors", () => {
         json({ choices: [{ message: { content: "ok" } }] })
       );
       const result = await chatCompletion(
-        { ...env, LLM_BASE_URL: "https://api.approved.example:443/v1" },
+        { ...env, LLM_BASE_URL: "https://api.ilmu.ai:443/v1" },
         input,
         fetchFn as unknown as UpstreamFn,
         2000,
@@ -1443,7 +1476,7 @@ describe("llmProvider — unit behaviors", () => {
 
     it.each([
       ["unapproved hostname", "https://api.unapproved.example/v1"],
-      ["plain http", "http://api.approved.example/v1"],
+      ["plain http", "http://api.ilmu.ai/v1"],
     ])("%s is refused without any fetch", async (_label, baseUrl) => {
       const fetchFn = vi.fn(async () => json({}));
       const result = await chatCompletion(
@@ -1550,18 +1583,51 @@ describe("worker entry — routing passthrough", () => {
     expect(env.ASSETS.fetch).toHaveBeenCalledOnce();
   });
 
-  it("/api/tutor via the entry fails closed (503) when the provider host is not approved", async () => {
+  it("/api/tutor via the entry validates config against the confirmed allowlist (fail-closed 503)", async () => {
     const { default: worker } = await import("./index");
-    // The entry uses real chatCompletion with its own upstreamFetch default
-    // (global fetch) — but the PRODUCTION allowlist is empty (Q002 pending),
-    // so the provider call is refused BEFORE any network traffic and the
-    // entry returns fail-closed 503. No live ILMU call happens; that is the
-    // exact behavior under test.
+    // The production allowlist now approves api.ilmu.ai (Q002/D015), so the
+    // fail-closed path under test is a DISALLOWED host in LLM_BASE_URL: the
+    // call is refused before any network traffic — no live ILMU call, no
+    // key needed. This verifies the entry wires env config through the
+    // allowlist exactly as the route does.
     const response = await worker.fetch(
       postRequest(JSON.stringify(VALID_BODY)),
-      configuredEnv()
+      configuredEnv({ LLM_BASE_URL: "https://api.unapproved.example/v1" })
     );
     expect(response.status).toBe(503);
     expect((await response.json()).error).toBe("tutor-unavailable");
+  });
+
+  it("/api/tutor via the entry succeeds end-to-end against the confirmed endpoint with a mocked fetch", async () => {
+    // The Worker entry does not expose an upstreamFetch seam, so the live
+    // global fetch is temporarily replaced by a mock asserting the endpoint
+    // construction (base + /chat/completions, Bearer auth, confirmed
+    // model). Restored in finally — no real network traffic occurs.
+    const { default: worker } = await import("./index");
+    const realFetch = globalThis.fetch;
+    let calledUrl: string | undefined;
+    let calledInit: RequestInit | undefined;
+    globalThis.fetch = (async (url: string, init: RequestInit) => {
+      calledUrl = url;
+      calledInit = init;
+      return json({ choices: [{ message: { role: "assistant", content: "ok" } }] });
+    }) as typeof fetch;
+    try {
+      const response = await worker.fetch(
+        postRequest(JSON.stringify(VALID_BODY)),
+        configuredEnv()
+      );
+      expect(response.status).toBe(200);
+      const body = await response.json();
+      expect(body.reply).toBe("ok");
+      expect(body.model).toBe("ilmu-glm-5.3-flash");
+      expect(calledUrl).toBe("https://api.ilmu.ai/v1/chat/completions");
+      expect((calledInit!.headers as Record<string, string>).Authorization).toBe("Bearer test-secret");
+      const payload = JSON.parse(calledInit!.body as string);
+      expect(payload.model).toBe("ilmu-glm-5.3-flash");
+      expect(payload.stream).toBe(false);
+    } finally {
+      globalThis.fetch = realFetch;
+    }
   });
 });
