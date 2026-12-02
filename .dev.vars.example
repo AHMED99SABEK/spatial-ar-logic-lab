@@ -1,6 +1,9 @@
 # Copy to .dev.vars for local Worker development. NEVER commit the real .dev.vars.
-# Exact base URL, model ID, and auth format must be confirmed from the hackathon
-# dashboard before use (SDD Section 9.2 / Open verification item 1).
-LLM_API_KEY=your-hackathon-api-key
-LLM_BASE_URL=https://confirmed-ilmu-endpoint.example
-LLM_MODEL=confirmed-exact-model-id
+# Values CONFIRMED by the owner 2026-12-02 (mailbox Q002):
+#   - Model: flash tier chosen to protect the RM 20 PAYG credit balance
+#     (~44,000 tutor calls at our usage profile).
+#   - Endpoint is OpenAI-compatible: POST {LLM_BASE_URL}/chat/completions
+#     with Authorization: Bearer <key>; max_tokens and temperature supported.
+LLM_API_KEY=your-ilmu-api-key
+LLM_BASE_URL=https://api.ilmu.ai/v1
+LLM_MODEL=ilmu-glm-5.3-flash

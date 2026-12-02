@@ -1,0 +1,158 @@
+// AppShell — theme/font-size application, safe areas, and view switching.
+// View state is component-local (not in the shared store): navigation is
+// Member 1 UI concern, lesson progress lives in the shared store.
+//
+// D019 scope alignment: the auth journey (login/signup/verification/
+// profile/onboarding pages, dashboards, session handling from D011–D017)
+// is OUT of the seven-day MVP per SDD §1.3 and has been removed. The
+// journey is the SDD §4 one: Home → (Start Lab →) Laboratory Selection →
+// intro/tutorial → workspace, with Settings. No auth, no accounts — the
+// SDD's localStorage persistence handles preferences/tutorial/lesson
+// history.
+import { useEffect, useState } from "react";
+import { useAppStore } from "../store/useAppStore";
+import { LanguageProvider } from "../i18n";
+import { HomeView } from "../components/lab/HomeView";
+import { LabSelectView } from "../components/lab/LabSelectView";
+import { LessonIntroView } from "../components/lab/LessonIntroView";
+import { CameraSetupView } from "../components/lab/CameraSetupView";
+import { GestureTutorialView } from "../components/lab/GestureTutorialView";
+import { WorkspaceView } from "../components/lab/WorkspaceView";
+import { SettingsView } from "../components/lab/SettingsView";
+
+export type AppView =
+  | "home"
+  | "lab-select"
+  | "intro"
+  | "camera-setup"
+  | "tutorial"
+  | "workspace"
+  | "settings";
+
+/** Explicit theme choice; module-scoped so it survives view changes (the
+ *  frozen AppSettings contract has no theme field). "system" = follow OS. */
+let themeChoice: "system" | "light" | "dark" = "system";
+export function getThemeChoice() {
+  return themeChoice;
+}
+export function setThemeChoice(choice: "system" | "light" | "dark") {
+  themeChoice = choice;
+}
+
+/**
+ * Theme source: the shared AppSettings contract (frozen) has no theme field,
+ * so the shell follows the OS preference and exposes a local override via
+ * CustomEvent("app-theme", { detail: { theme } }) from the settings UI.
+ */
+export function useResolvedTheme(): "light" | "dark" {
+  const [systemDark, setSystemDark] = useState(
+    () => window.matchMedia("(prefers-color-scheme: dark)").matches
+  );
+  const [override, setOverride] = useState<"light" | "dark" | null>(null);
+
+  useEffect(() => {
+    const mq = window.matchMedia("(prefers-color-scheme: dark)");
+    const onChange = (e: MediaQueryListEvent) => setSystemDark(e.matches);
+    mq.addEventListener("change", onChange);
+    const onOverride = (e: Event) => {
+      const detail = (e as CustomEvent<{ theme: "light" | "dark" }>).detail;
+      setOverride(detail.theme);
+    };
+    window.addEventListener("app-theme", onOverride);
+    return () => {
+      mq.removeEventListener("change", onChange);
+      window.removeEventListener("app-theme", onOverride);
+    };
+  }, []);
+
+  return override ?? (systemDark ? "dark" : "light");
+}
+
+export function AppShell() {
+  const settings = useAppStore((s) => s.settings);
+  const [view, setView] = useState<AppView>("home");
+  // Remember where settings was opened from so Back returns there.
+  const [settingsReturn, setSettingsReturn] = useState<AppView>("home");
+  // Whether the next "open lab" goes through the intro/tutorial flow
+  // (first entry) or straight into the workspace (returning user). The
+  // tutorial-seen flag persists per SDD §10.2, so a returning user on a
+  // fresh load skips the tutorial (task §6: "direct entry for returning
+  // users").
+  const [firstLabEntry, setFirstLabEntry] = useState(() => !useAppStore.getState().tutorialSeen);
+  // Scene state (placed gates/positions) is component-local to LabScene and
+  // does NOT survive leaving the workspace. Only lessonPhase persists in
+  // the store. Honest UX: re-entry always goes through intro → setup →
+  // fresh workspace, and the lab card never says "Resume".
+  const theme = useResolvedTheme();
+
+  // Apply theme + font-size preference to <html> (tokens read data-theme /
+  // data-font-size).
+  useEffect(() => {
+    document.documentElement.setAttribute("data-theme", theme);
+  }, [theme]);
+  useEffect(() => {
+    document.documentElement.setAttribute("data-font-size", settings.fontSize);
+  }, [settings.fontSize]);
+
+  return (
+    <LanguageProvider>
+      <div className="flex min-h-dvh w-full justify-center bg-page">
+        {/* Centered application shell (D028, spec §4): full-bleed on phones,
+            max 640px centered on desktop, on the app background — the outer
+            page stays the deeper #0B1220. */}
+        <div className="relative flex min-h-dvh w-full max-w-[640px] flex-col bg-app pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)]">
+          {view === "home" && (
+            <HomeView
+              onStart={() => {
+                setView("lab-select");
+              }}
+              // SDD §4.2: Tutorial opens the gesture tutorial flow (the
+              // lesson intro + camera/gesture onboarding) without entering
+              // the lab itself.
+              onOpenTutorial={() => {
+                setFirstLabEntry(true);
+                setView("intro");
+              }}
+              onOpenSettings={() => {
+                setSettingsReturn("home");
+                setView("settings");
+              }}
+            />
+          )}
+          {view === "lab-select" && (
+            <LabSelectView
+              onBack={() => setView("home")}
+              onOpenLab={() => setView(firstLabEntry ? "intro" : "workspace")}
+              onOpenSettings={() => {
+                setSettingsReturn("lab-select");
+                setView("settings");
+              }}
+            />
+          )}
+          {view === "intro" && (
+            <LessonIntroView
+              onBack={() => setView("lab-select")}
+              onContinue={() => setView("camera-setup")}
+            />
+          )}
+          {view === "camera-setup" && (
+            <CameraSetupView
+              onBack={() => setView("intro")}
+              onContinue={() => setView("tutorial")}
+            />
+          )}
+          {view === "tutorial" && (
+            <GestureTutorialView
+              onBack={() => setView("camera-setup")}
+              onContinueToLab={() => setView("workspace")}
+            />
+          )}
+          {view === "workspace" && <WorkspaceView onExit={() => setView("home")} />}
+          {view === "settings" && (
+            <SettingsView onBack={() => setView(settingsReturn)} />
+          )}
+        </div>
+      </div>
+    </LanguageProvider>
+  );
+}

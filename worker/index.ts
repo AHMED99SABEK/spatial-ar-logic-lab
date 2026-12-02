@@ -1,9 +1,14 @@
+
 /**
  * Worker entry — Member 4. Routes /api/tutor to the tutor route handler;
- * everything else falls through to static assets (unchanged behavior).
+ * everything else falls through to static assets.
+ *
  * All /api/* traffic runs the Worker first (wrangler.jsonc
- * run_worker_first), so unrelated application routes are preserved by
- * delegating non-tutor paths straight to ASSETS.
+ * run_worker_first).
+ *
+ * D019 scope alignment: authentication and D1 database functionality
+ * are outside the seven-day MVP scope (SDD §1.3).
+ * This Worker handles only the AI tutor backend, as required by SDD §11.
  */
 
 import { handleTutorRoute } from "./tutorRoute";

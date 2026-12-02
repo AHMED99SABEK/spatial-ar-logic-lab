@@ -1,15 +1,12 @@
 /**
- * App shell — integration lead.
- * Renders the dev harness (GuidedLabScreen) until Member 1's real UI lands;
- * the harness hosts the full Member 2 scene + Day 4 hand-input integration.
+ * App entry — composes the Member 1 AppShell (theme, i18n, navigation).
+ * Scope per the consolidated SDD §1.3 (D019): one guided Digital Logic
+ * Lab experience; no accounts/auth (the auth stack from D011–D017 was
+ * removed as out-of-MVP).
  */
 
-import { GuidedLabScreen } from "./components/GuidedLabScreen";
+import { AppShell } from "./app/AppShell";
 
 export function App() {
-  return (
-    <div className="h-[100dvh] w-full overflow-hidden">
-      <GuidedLabScreen />
-    </div>
-  );
+  return <AppShell />;
 }
