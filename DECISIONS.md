@@ -115,3 +115,22 @@ correct.
 1/3 need no code changes, only re-testing. Synthetic-drag verification
 should use slow multi-point paths; fast single-jump drags can miss the
 grace window (CDP dispatch cadence, not a product bug).
+
+## D012-owner-ruling — 2026-12-02 — D014 database/auth NOT owner-approved; PR #6 must split it out
+
+**Decision:** The D1 database + auth API work (commit `57a4eaa`, D014 on
+`design-frontend`) was not approved by the repo owner. The SDD scope stands:
+no user accounts, no authentication system, no remote database (SDD §1.3,
+rule 10, ADR-008; localStorage only). PR #6 is to be reduced to UI-only;
+the database/auth work moves to a parking branch for possible post-MVP
+revisit with explicit owner approval. Q005 in the mailbox carries the
+detailed instructions.
+
+**Reason:** The owner reviewed D014's claim of "owner's direct assignment"
+and states they did not approve the database or accounts. AGENTS.md treats
+the owner as the scope authority; the SDD requires deviations be recorded
+and owner-approved.
+
+**Impact:** Member 1's login UI reverts to the D011 dev-default in-memory
+session. No other members affected. Member 4's scope unchanged (the Worker
+tutor endpoint remains the only server-side API in the MVP).
