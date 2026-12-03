@@ -515,3 +515,26 @@ boundaries, limited to this scope:
 files, LabScene/SceneController, lessonFlow, store, AppShell, i18n,
 persistence, tests, this file). No Worker changes, no frozen-contract
 edits, no new dependencies, no D013 rate-limiting changes.
+
+## D022 — 2026-12-03 — Workspace usability geometry (Q008)
+
+**Decision:** Camera (0, 4.4, 0.5) looking at the board center, board tilt
+flattened to −0.25 rad (WORKSPACE_TILT_RAD in boardLayout.ts). View meets
+the board surface at ~35°; full board + staging visible in a 390×720
+portrait viewport. The workspace pose moved from hardcoded values in
+LabScene to exported constants (`WORKSPACE_HOME`, `WORKSPACE_TILT_RAD`) so
+world anchors, the drag plane, camera framing, and future pose changes all
+derive from one source.
+
+**Reason:** Mobile deployment testing (Q008) reported the board at a
+grazing angle — measured ~9° from the board plane with the old geometry,
+rendering it a thin sliver. Computed candidate framings by projection math;
+the chosen pose gives a 4× taller board band with all elements in the
+visible NDC region.
+
+**Impact:** Interaction math recomputed automatically via the constants
+(all 453 tests unchanged and passing); no contract changes. Visual
+additions: socket labels + objective glow + DROP HERE beacon +
+snapHintSocket feedback + lighting/contrast pass. Full-journey verified in
+the real product UI at desktop 390×720; on-phone testing still owed by a
+human (Q008 item 9).
