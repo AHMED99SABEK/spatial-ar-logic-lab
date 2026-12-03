@@ -288,6 +288,16 @@ export const ms: TranslationKeys = {
     reviewCircuit: "Semak litar",
     askAiReview: "Minta AI menyemak",
     returnToLabs: "Kembali ke makmal",
+    completion2: {
+      heading: "Makmal selesai",
+      accomplished: "Apa yang anda capai",
+      circuitReview: "Litar anda, hujung ke hujung",
+      reviewIntro: "Cara litar berfungsi",
+      truthTableTitle: "Jadual kebenaran",
+      reviewNote:
+        "G1 ialah output gerbang AND. Y menyalakan LED apabila nilainya 1. Dua kes berpandukan telah disemak.",
+      guidedMark: "Kes berpandukan",
+    },
     tracking: {
       unavailable: "Penjejakan tangan dimatikan — gunakan sentuhan",
       initializing: "Memulakan penjejakan tangan…",
@@ -310,6 +320,10 @@ export const ms: TranslationKeys = {
     close: "Tutup penutor",
     retry: "Cuba lagi",
     badge: "Penutor ILMU",
+    title: "Penutor Makmal AI",
+    role: "Menerangkan litar ini semasa anda membina",
+    liveAi: "AI dalam talian",
+    localMode: "Panduan tempatan",
     suggest: {
       state: "Mengapa outputnya begitu?",
       step: "Bantu langkah semasa saya",
@@ -317,7 +331,6 @@ export const ms: TranslationKeys = {
       placement: "Ke mana gerbang ini patut diletakkan?",
     },
     localFallbackNote: "AI dalam talian tidak tersedia — penjelasan tempatan.",
-    title: "Penutor AI",
     placeholder: "Tanya tentang litar ini…",
     send: "Hantar",
     intro:
@@ -328,6 +341,7 @@ export const ms: TranslationKeys = {
     hintTitle: "Petunjuk",
     hint:
       "Gerbang AND hanya mengeluarkan 1 apabila kedua-dua input ialah 1. XOR mengeluarkan 1 apabila kedua-dua inputnya berbeza.",
+    you: "Anda",
   },
   settings: {
     groups: {

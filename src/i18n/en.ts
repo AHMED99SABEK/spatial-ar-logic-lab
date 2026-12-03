@@ -284,6 +284,16 @@ export const en = {
     reviewCircuit: "Review circuit",
     askAiReview: "Ask AI to review",
     returnToLabs: "Return to laboratories",
+    completion2: {
+      heading: "Laboratory complete",
+      accomplished: "What you accomplished",
+      circuitReview: "Your circuit, end to end",
+      reviewIntro: "How the circuit works",
+      truthTableTitle: "The truth table",
+      reviewNote:
+        "G1 is the AND gate's output. Y lights the LED when it equals 1. The two guided cases are checked.",
+      guidedMark: "Guided case",
+    },
     tracking: {
       unavailable: "Hand tracking off — use touch",
       initializing: "Starting hand tracking…",
@@ -306,6 +316,10 @@ export const en = {
     close: "Close tutor",
     retry: "Retry",
     badge: "ILMU Tutor",
+    title: "AI Lab Tutor",
+    role: "Explains this circuit as you build it",
+    liveAi: "Live AI",
+    localMode: "Local guidance",
     suggest: {
       state: "Why is the output what it is?",
       step: "Help with my current step",
@@ -313,7 +327,6 @@ export const en = {
       placement: "Where should this gate go?",
     },
     localFallbackNote: "Live AI unavailable — local explanation.",
-    title: "AI Tutor",
     placeholder: "Ask about this circuit…",
     send: "Send",
     intro:
@@ -324,6 +337,7 @@ export const en = {
     hintTitle: "Hint",
     hint:
       "The AND gate outputs 1 only when both inputs are 1. XOR outputs 1 when its two inputs differ.",
+    you: "You",
   },
   settings: {
     groups: {
