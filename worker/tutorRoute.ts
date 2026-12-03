@@ -1,5 +1,5 @@
 /**
- * POST /api/tutor route — Member 4 (SDD 9.4, D022 distributed limits).
+ * POST /api/tutor route — Member 4 (SDD 9.4, D024 distributed limits).
  *
  * Request handling:
  *  - POST only (405 carries an Allow: POST header); Content-Type must be
@@ -18,7 +18,7 @@
  * Validation: structured validation of the frozen TutorRequest via the same
  * shared validator the client uses (src/services/tutorValidation.ts).
  *
- * Rate limiting (D022): AFTER validation and BEFORE the upstream attempt,
+ * Rate limiting (D024): AFTER validation and BEFORE the upstream attempt,
  * each request reserves atomically against the TUTOR_LIMITER Durable Object
  * (per-IP 5/min, global 20/min, global 200/day, plus a lifetime allowance
  * configured via TUTOR_LIFETIME_LIMIT — RL-02). Limit exceeded → 429;
@@ -116,7 +116,7 @@ interface RouteDeps {
   /** Injected for tests; defaults to global fetch for upstream calls. */
   upstreamFetch?: FetchLike;
   /**
-   * Distributed limiter binding (D022). When present, every provider-backed
+   * Distributed limiter binding (D024). When present, every provider-backed
    * request reserves against the authoritative Durable Object BEFORE the
    * upstream call; missing/failing/invalid limiter → 503 (fail closed). When
    * absent (legacy tests / pre-migration), no per-isolate fallback runs:
@@ -243,7 +243,7 @@ export async function handleTutorRoute(
     return json({ error: "tutor-unavailable" }, 503);
   }
 
-  // D022 distributed rate limiting: reserve atomically against the
+  // D024 distributed rate limiting: reserve atomically against the
   // authoritative Durable Object BEFORE the upstream attempt. Placement is
   // deliberate — AFTER full request validation (invalid requests consume
   // no provider allowance) and BEFORE any provider traffic. Failed upstream

@@ -1,5 +1,5 @@
 /**
- * REAL Durable Object runtime integration tests — Member 4 (D022).
+ * REAL Durable Object runtime integration tests — Member 4 (D024).
  *
  * These run the ACTUAL TutorRateLimiter Durable Object inside workerd via
  * Miniflare (the same runtime engine Cloudflare uses, shipped as a
@@ -130,7 +130,7 @@ afterAll(async () => {
   await handle?.mf.dispose();
 });
 
-describe("D022 — Durable Object rate limiter (real workerd runtime)", () => {
+describe("D024 — Durable Object rate limiter (real workerd runtime)", () => {
   it("healthy path: allowed request reaches the mocked provider and returns 200", async () => {
     const r = await dispatch(handle!.mf, tutorRequest("203.0.113.10"));
     expect(r.status).toBe(200);
@@ -232,7 +232,7 @@ describe("D022 — Durable Object rate limiter (real workerd runtime)", () => {
   });
 });
 
-describe("D022 — persistence across Durable Object restarts", () => {
+describe("D024 — persistence across Durable Object restarts", () => {
   it("counters survive a full Miniflare runtime restart (SQLite-backed)", async () => {
     // Fresh runtime with the SAME persisted DO state: a NEW Miniflare with
     // the same resourcePersistencePath reloads the DO's SQLite database
@@ -563,7 +563,7 @@ export default {
   });
 });
 
-describe("D022 — fail-closed without the limiter binding", () => {  it("missing TUTOR_LIMITER binding → 503, upstream never called", async () => {
+describe("D024 — fail-closed without the limiter binding", () => {  it("missing TUTOR_LIMITER binding → 503, upstream never called", async () => {
     const tmpDir = mkdtempSync(join(tmpdir(), "d022-nolimiter-"));
     const entryPath = join(tmpDir, "entry.ts");
     // Absolute import path: the temp entry lives outside the repo, so the

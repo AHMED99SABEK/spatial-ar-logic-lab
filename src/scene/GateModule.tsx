@@ -12,8 +12,8 @@ import type { GateType } from "../types/circuit";
 import { GATE_SIZE } from "./boardLayout";
 import { disposeResource, registerResource } from "./sceneResources";
 
-const BODY_COLOR = "#1c2f45";
-const PIN_COLOR = "#91A1B5";
+const BODY_COLOR = "#2a4a75";
+const PIN_COLOR = "#c5d2e3";
 const SELECT_COLOR = "#27C5D9";
 const SNAP_OK_COLOR = "#4ADE80";
 const SNAP_BAD_COLOR = "#F87171";
@@ -24,13 +24,16 @@ const POSITION_TMP = new THREE.Vector3();
 export type GateVisualState = "idle" | "hover" | "grabbed" | "snap-ok" | "snap-bad" | "locked" | "invalid-flash";
 
 const STATE_TINT: Record<GateVisualState, { color: string; emissive: number }> = {
-  idle: { color: BODY_COLOR, emissive: 0 },
-  hover: { color: "#24405f", emissive: 0.1 },
-  grabbed: { color: SELECT_COLOR, emissive: 0.35 },
-  "snap-ok": { color: SNAP_OK_COLOR, emissive: 0.5 },
-  "snap-bad": { color: SNAP_BAD_COLOR, emissive: 0.5 },
-  "invalid-flash": { color: SNAP_BAD_COLOR, emissive: 0.8 },
-  locked: { color: "#2f6b52", emissive: 0.12 },
+  // Q008 item 7 — gate visibility: brighter idle body + baseline emissive
+  // so gates separate from the dark board; state tints stronger so snap
+  // feedback reads instantly on a small screen.
+  idle: { color: BODY_COLOR, emissive: 0.12 },
+  hover: { color: "#36598c", emissive: 0.25 },
+  grabbed: { color: SELECT_COLOR, emissive: 0.5 },
+  "snap-ok": { color: SNAP_OK_COLOR, emissive: 0.75 },
+  "snap-bad": { color: SNAP_BAD_COLOR, emissive: 0.75 },
+  "invalid-flash": { color: SNAP_BAD_COLOR, emissive: 1.1 },
+  locked: { color: "#3f8f68", emissive: 0.25 },
 };
 
 function gateSilhouetteGeometry(type: GateType): THREE.BufferGeometry {

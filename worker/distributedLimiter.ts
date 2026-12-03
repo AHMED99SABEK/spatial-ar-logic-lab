@@ -1,5 +1,5 @@
 /**
- * Distributed limiter access for the tutor route — Member 4 (D022).
+ * Distributed limiter access for the tutor route — Member 4 (D024).
  *
  * The Worker routes every provider-backed request through ONE authoritative
  * TutorRateLimiter Durable Object instance (idFromName("global")), so all
@@ -43,7 +43,7 @@ import {
 /** Timeout for the limiter DO round-trip. Fail-closed on expiry. */
 export const LIMITER_TIMEOUT_MS = 1500;
 
-/** The single authoritative limiter instance name (D022 requirement 2). */
+/** The single authoritative limiter instance name (D024 requirement 2). */
 const LIMITER_INSTANCE_NAME = "global";
 
 export type LimiterOutcome =

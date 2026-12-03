@@ -10,7 +10,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
 import { Canvas, useThree } from "@react-three/fiber";
 import { useAppStore } from "../store/useAppStore";
-import { evaluateCircuit } from "../types/circuit";
+import { evaluateCircuit, type SocketId } from "../types/circuit";
 import type {
   InteractionFrame,
   PlacementOutcome,
@@ -26,6 +26,8 @@ import type { SocketAnchor } from "../interaction/snap";
 import {
   SNAP_RADIUS,
   SOCKET_ANCHORS,
+  WORKSPACE_HOME,
+  WORKSPACE_TILT_RAD,
   stagingSlotForIndex,
 } from "./boardLayout";
 import { CircuitBoard } from "./CircuitBoard";
@@ -43,17 +45,16 @@ interface SceneVisualComponent {
   dragging: boolean;
 }
 
-const DEFAULT_CAMERA: [number, number, number] = [0, 2.2, 3.2];
 /**
- * Camera framing target (Q004 fix): the board center. R3F cameras do not
- * auto-lookAt, so without this the camera looked straight down −Z and the
- * board projected to the bottom ~45px of the viewport — occluded behind
- * Member 1's bottom panel. Aiming at the workspace home puts the board
- * center at screen middle, sockets slightly above, staging above that:
- * everything inside the visible band above the panel.
+ * Camera pose (Q008 usability pass): elevated position over the board with
+ * the view meeting the board surface at ~35° (with the flatter
+ * WORKSPACE_TILT_RAD). Renders the board as a tall readable band instead of
+ * the grazing sliver mobile testing reported. All board corners + staging
+ * slots stay inside the visible NDC band (verified by projection math).
  */
-const DEFAULT_LOOK_AT: [number, number, number] = [0, -0.8, -4];
-const DESK_ROTATION: [number, number, number] = [-0.55, 0, 0];
+const DEFAULT_CAMERA: [number, number, number] = [0, 4.4, 0.5];
+const DEFAULT_LOOK_AT: [number, number, number] = [...WORKSPACE_HOME];
+const DESK_ROTATION: [number, number, number] = [WORKSPACE_TILT_RAD, 0, 0];
 
 /**
  * Socket anchors transformed into WORLD space through the workspace root's
@@ -62,7 +63,7 @@ const DESK_ROTATION: [number, number, number] = [-0.55, 0, 0];
  */
 const WORLD_SOCKET_ANCHORS: readonly SocketAnchor[] = (() => {
   const rootMatrix = new THREE.Matrix4().compose(
-    new THREE.Vector3(0, -0.8, -4),
+    new THREE.Vector3(...WORKSPACE_HOME),
     new THREE.Quaternion().setFromEuler(new THREE.Euler(DESK_ROTATION[0], 0, 0)),
     new THREE.Vector3(1, 1, 1)
   );
@@ -101,7 +102,9 @@ export function LabScene({ onPlacementOutcome, handFrameEmitterRef, videoElement
 
   const [components, setComponents] = useState<SceneVisualComponent[]>([]);
   const [handleState, setHandleState] = useState<HandleVisualState>("idle");
-  const [workspace, setWorkspace] = useState({ position: [0, -0.8, -4] as [number, number, number], yaw: 0 });
+  /** Socket the dragged gate is hovering near (Q008 item 6). */
+  const [snapHintSocket, setSnapHintSocket] = useState<SocketId | null>(null);
+  const [workspace, setWorkspace] = useState({ position: [...WORKSPACE_HOME] as [number, number, number], yaw: 0 });
   const [contextLost, setContextLost] = useState(false);
 
   const controllerRef = useRef<SceneController | null>(null);
@@ -185,6 +188,11 @@ export function LabScene({ onPlacementOutcome, handFrameEmitterRef, videoElement
             };
           })
         );
+        // Socket-side feedback (Q008 item 6): the socket under the dragged
+        // gate lights up so the gate↔socket pairing reads at a glance.
+        setSnapHintSocket(
+          event.preview ? (event.preview.socketId as SocketId) : null
+        );
       }
       if (event.type === "invalid-flash") {
         setComponents((cs) =>
@@ -230,7 +238,7 @@ export function LabScene({ onPlacementOutcome, handFrameEmitterRef, videoElement
         ]);
       }
       if (command.type === "reset-workspace") {
-        setWorkspace({ position: [0, -0.8, -4], yaw: 0 });
+        setWorkspace({ position: [...WORKSPACE_HOME] as [number, number, number], yaw: 0 });
       }
     },
     [controller]
@@ -293,6 +301,7 @@ export function LabScene({ onPlacementOutcome, handFrameEmitterRef, videoElement
             andOutput={andOutput}
             finalOutput={finalOutput}
             highlightSocket={highlightSocket}
+            snapHintSocket={snapHintSocket}
           />
           <WorkspaceHandle state={handleState} />
           {components.map((c) => (
@@ -347,8 +356,13 @@ function VideoBackdrop({ videoElement }: { videoElement: HTMLVideoElement }) {
 function SceneLights() {
   return (
     <>
-      <hemisphereLight args={["#bcd8e8", "#1a2432", 0.9]} />
-      <directionalLight position={[3, 6, 2]} intensity={1.1} />
+      {/* Q008 item 7 — visibility: brighter ambient floor so gates read on
+          the dark board; key light from the camera side so gate faces
+          facing the user are lit; cool rim from behind for edge
+          separation. No shadows (SDD 7.5 perf budget). */}
+      <hemisphereLight args={["#d7e6f2", "#1a2432", 1.4]} />
+      <directionalLight position={[0, 6, 4]} intensity={1.6} />
+      <directionalLight position={[-4, 3, -2]} intensity={0.5} color="#668CFF" />
     </>
   );
 }
@@ -374,8 +388,8 @@ function SceneBridge({
 // Shared temp objects: no per-frame allocations in input handlers (SDD 7.5).
 const PLANE_UP_TMP = new THREE.Vector3();
 const BOARD_PLANE_TMP = new THREE.Plane();
-/** Workspace home: the board surface plane is anchored through the root. */
-const WORKSPACE_HOME = new THREE.Vector3(0, -0.8, -4);
+/** Board-plane anchor in world space (derived from the layout constant). */
+const WORKSPACE_HOME_WORLD = new THREE.Vector3(...WORKSPACE_HOME);
 
   // Refresh the interactive-object cache when the scene graph changes.
   const refreshCache = useCallback(() => {
@@ -436,7 +450,7 @@ const WORKSPACE_HOME = new THREE.Vector3(0, -0.8, -4);
       if (raycaster.ray.intersectPlane(plane, out)) {
         return [out.x, out.y, out.z];
       }
-      return [WORKSPACE_HOME.x, WORKSPACE_HOME.y, WORKSPACE_HOME.z];
+      return [WORKSPACE_HOME_WORLD.x, WORKSPACE_HOME_WORLD.y, WORKSPACE_HOME_WORLD.z];
     },
     [camera, raycaster]
   );

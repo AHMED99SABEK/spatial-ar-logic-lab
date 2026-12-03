@@ -1,7 +1,7 @@
 /**
  * TutorRateLimiter — Member 4. SQLite-backed Cloudflare Durable Object for
  * persistent, globally coordinated provider-backed tutor rate limiting
- * (SDD §9.4/§19.8, D013 upgrade, D022).
+ * (SDD §9.4/§19.8, D013 upgrade, D024).
  *
  * Design:
  *  - ONE authoritative instance (the Worker always uses idFromName("global")),

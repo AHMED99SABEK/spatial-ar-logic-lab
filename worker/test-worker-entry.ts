@@ -1,4 +1,4 @@
-// D022 integration-test Worker entry — Member 4.
+// D024 integration-test Worker entry — Member 4.
 // Bundled by esbuild and executed by the REAL workerd runtime (Miniflare)
 // in worker/tutorRateLimiter.integration.test.ts. Uses the REAL tutor
 // route and REAL TutorRateLimiter Durable Object; only the upstream
@@ -31,7 +31,7 @@ export default {
       );
       return new Response(hash, { status: 200 });
     }
-    // D022 concurrency probe: reports how many mocked upstream calls this
+    // D024 concurrency probe: reports how many mocked upstream calls this
     // isolate has made, so tests can assert the exact upstream traffic of a
     // dispatch batch (read before/after and diff).
     if (new URL(request.url).pathname === "/test/upstream-calls") {

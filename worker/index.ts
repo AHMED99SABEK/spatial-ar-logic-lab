@@ -10,7 +10,7 @@
  * are outside the seven-day MVP scope (SDD §1.3).
  * This Worker handles only the AI tutor backend, as required by SDD §11.
  *
- * D022: the tutor rate limiter is a SQLite-backed Durable Object
+ * D024: the tutor rate limiter is a SQLite-backed Durable Object
  * (TutorRateLimiter, worker/tutorRateLimiter.ts) bound as TUTOR_LIMITER —
  * persistent, globally coordinated limits replacing the per-isolate
  * counter. The class MUST be re-exported from the entry script for the
@@ -31,7 +31,7 @@ export interface Env extends IpHashEnv, LifetimeLimitEnv {
   LLM_API_KEY?: string;
   LLM_BASE_URL?: string;
   LLM_MODEL?: string;
-  /** Durable Object binding for the distributed tutor rate limiter (D022). */
+  /** Durable Object binding for the distributed tutor rate limiter (D024). */
   TUTOR_LIMITER?: DurableObjectNamespace;
   /**
    * Server-side HMAC key for client-IP hashing (RL-01). Wrangler secret

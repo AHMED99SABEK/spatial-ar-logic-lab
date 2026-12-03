@@ -679,7 +679,7 @@ describe("tutor route — body read time and stream failures (W-04)", () => {
     expect(upstream).not.toHaveBeenCalled();
   });
 
-  it("a rejected request (429 rate limit) never triggers an upstream call (W-09/D022)", async () => {
+  it("a rejected request (429 rate limit) never triggers an upstream call (W-09/D024)", async () => {
     // Stateful mock: allows the first 20 requests, denies from 21 on —
     // the real DO's decision logic is covered by the Miniflare
     // integration tests; this verifies the route's no-upstream-on-429.
@@ -733,7 +733,7 @@ describe("tutor route — body read time and stream failures (W-04)", () => {
   });
 });
 
-describe("tutor route — remaining-budget upstream bounding (W-01, D022 final)", () => {
+describe("tutor route — remaining-budget upstream bounding (W-01, D024 final)", () => {
   it("computeUpstreamBudgetMs caps the upstream phase by the remaining Worker deadline", () => {
     // Fresh request: the full configured upstream ceiling is available
     // (6000 < 7000, so the ceiling binds, not the deadline).
@@ -1521,7 +1521,7 @@ describe("tutor route — upstream deadline and body handling (W-01/W-02/W-03)",
   });
 });
 
-describe("tutor route — distributed rate limiting (D022)", () => {
+describe("tutor route — distributed rate limiting (D024)", () => {
   it("denied limiter decision → 429 tutor-rate-limited, never an upstream call", async () => {
     const upstream = okUpstream();
     const limiter = createMockLimiter({
@@ -1812,7 +1812,7 @@ describe("tutorRateLimiter — TUTOR_LIFETIME_LIMIT parsing (RL-02)", () => {
   });
 });
 
-describe("tutorRateLimiter — parseLimiterDecision malformed bodies (D022 hardening)", () => {
+describe("tutorRateLimiter — parseLimiterDecision malformed bodies (D024 hardening)", () => {
   const validRemaining = { minute: 19, daily: 199, lifetime: 9999 };
 
   it("parses a well-formed allowed decision", () => {
@@ -2311,7 +2311,7 @@ describe("worker entry — routing passthrough", () => {
     // global fetch is temporarily replaced by a mock asserting the endpoint
     // construction (base + /chat/completions, Bearer auth, confirmed
     // model). Restored in finally — no real network traffic occurs.
-    // D022: the entry now REQUIRES the distributed limiter binding; a
+    // D024: the entry now REQUIRES the distributed limiter binding; a
     // pass-through mock env binding stands in for the Durable Object here
     // (the real DO is exercised by tutorRateLimiter.integration.test.ts).
     const { default: worker } = await import("./index");

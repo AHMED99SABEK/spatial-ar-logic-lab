@@ -516,91 +516,77 @@ files, LabScene/SceneController, lessonFlow, store, AppShell, i18n,
 persistence, tests, this file). No Worker changes, no frozen-contract
 edits, no new dependencies, no D013 rate-limiting changes.
 
-## D022 — 2026-12-03 — Distributed rate limiting via SQLite Durable Object (D013 upgrade)
+## D022 — 2026-12-03 — Workspace usability geometry (Q008)
 
-**Decision:** The AI tutor's provider-backed endpoint now routes every
-request through ONE authoritative SQLite-backed Durable Object
-(`TutorRateLimiter`, bound as `TUTOR_LIMITER` with a `new_sqlite_classes`
-migration) implementing persistent, globally coordinated limits:
-per-IP 5/minute, global 20/minute, global 200/day, and a lifetime
-allowance of 10,000 requests (deliberately below the ~44,000 calls the
-RM 20 PAYG balance funds — D015 arithmetic). The reservation is atomic
-(check-all-limits-then-increment under the DO input gate), happens AFTER
-request validation (invalid requests consume no allowance) and BEFORE the
-upstream provider call; failed upstream attempts do NOT restore consumed
-allowance. Client identification uses a keyed SHA-256 of the edge-set
-CF-Connecting-IP (raw IPs never stored; client-supplied forwarding
-headers never trusted). The route fails CLOSED (503, client serves
-LocalTutor fallback) when the limiter is missing, unreachable, times out
-or returns an invalid result; exceeded limits return 429. Bounded
-retention prunes expired per-IP/per-minute (48h) and per-day rows.
-No public administrative or counter-reset endpoint exists.
+**Decision:** Camera (0, 4.4, 0.5) looking at the board center, board tilt
+flattened to −0.25 rad (WORKSPACE_TILT_RAD in boardLayout.ts). View meets
+the board surface at ~35°; full board + staging visible in a 390×720
+portrait viewport. The workspace pose moved from hardcoded values in
+LabScene to exported constants (`WORKSPACE_HOME`, `WORKSPACE_TILT_RAD`) so
+world anchors, the drag plane, camera framing, and future pose changes all
+derive from one source.
 
-**Requires integration-lead sign-off on:** the wrangler.jsonc
-`durable_objects` binding + `new_sqlite_classes` migration (config change
-outside Member 4's file ownership).
+**Reason:** Mobile deployment testing (Q008) reported the board at a
+grazing angle — measured ~9° from the board plane with the old geometry,
+rendering it a thin sliver. Computed candidate framings by projection math;
+the chosen pose gives a 4× taller board band with all elements in the
+visible NDC region.
 
-**Verified:** typecheck 0; 468/468 tests (18 files), including 7 real
-workerd-runtime integration tests via Miniflare (limits, 25-concurrent-
-request global cap ≤20, SQLite persistence across full runtime restarts,
-fail-closed 503 without the binding) and 8 route-level distributed-
-limiter tests (429 paths, fail-closed on non-200/invalid-body limiter
-responses, validate-before-consume, no allowance restore on upstream
-failure); production build passes. No live provider calls; no secrets
-read or logged.
+**Impact:** Interaction math recomputed automatically via the constants
+(all 453 tests unchanged and passing); no contract changes. Visual
+additions: socket labels + objective glow + DROP HERE beacon +
+snapHintSocket feedback + lighting/contrast pass. Full-journey verified in
+the real product UI at desktop 390×720; on-phone testing still owed by a
+human (Q008 item 9).
 
-**Security limitations (documented, NOT mitigated by request limits):**
-request COUNT limits do NOT guarantee a monetary spending limit — a
-single request costs variable tokens, provider pricing can change, and a
-leaked API key bypasses this Worker entirely. Before public production
-activation the owner must verify provider-side controls: ILMU
-account-level token/credit caps, per-key token ceilings if offered,
-hard monthly spending limits on the PAYG balance, and balance-drawdown
-alerting. CF-Connecting-IP spoofing resistance also depends on the zone
-staying proxied (orange-cloud); gray-cloud exposure would need a
-different client identity.
+## D023 — 2026-12-03 — MediaPipe runtime assets committed to the repo
 
-## D023 — 2026-12-03 — D022 final integration batch: deadline arithmetic, example lifetime value, doc reconciliation
+**Decision:** `public/vision/hand_landmarker.task` (float16, ~7.8 MB) and
+the 4 WASM runtime files matched to `@mediapipe/tasks-vision@1.2.3` are
+committed (~16 MB total). Owner decision after diagnosing that the
+binaries existed only on the dev machine: fresh clones and Cloudflare
+deploys would 404 and hand tracking would silently degrade to touch-only.
 
-**Decision (amends D022):**
+**Reason:** SDD §13.4 requires self-hosted pinned assets; committing them
+is the simplest way to guarantee every clone and deploy serves them. The
+25 MiB per-file static-asset ceiling (SDD §12.3) is respected. Package +
+WASM + model stay one pinned tested set (§12.2); refresh together if the
+package version bumps, recorded in TECH_STACK.md.
 
-1. **Timeout mismatch resolved (W-01).** The phase ceilings (body read
-   1000 ms + limiter 1500 ms + upstream 6000 ms = 8500 ms worst case)
-   could exceed the browser client's 8000 ms deadline
-   (TUTOR_REQUEST_TIMEOUT_MS in src/services/TutorClient.ts). The route
-   now tracks elapsed request time and bounds the upstream phase by the
-   REMAINING budget: `TUTOR_WORKER_DEADLINE_MS = 7000` (1000 ms response
-   margin under the client deadline), upstream runs with
-   `min(LLM_UPSTREAM_TIMEOUT_MS, 7000 − elapsed)` and is SKIPPED (fail
-   closed, 503, no provider traffic) when the remaining budget is below
-   `TUTOR_MIN_UPSTREAM_BUDGET_MS = 1000`. The client deadline and the
-   300-token upstream output limit (SDD §9.4) are unchanged. Tests may
-   still inject `upstreamTimeoutMs` wholesale to exercise upstream
-   timeout mechanics in isolation.
-2. **Example lifetime allowance is now 100, not 10000.** `.dev.vars.example`,
-   `worker/index.ts` and `worker/tutorRateLimiter.ts` all mark the value
-   as an EXAMPLE for controlled testing (burn 100 requests → 429
-   "lifetime" without spending real credits), NOT a production default;
-   the real value must be sized per deployment PAYG budget (D015). The
-   10000 figure in D022 described an example configuration, not code.
-3. **Limiter-decision parsing hardened (earlier D022 phase):**
-   `parseLimiterDecision` rejects remaining counts that are negative,
-   fractional, non-finite (NaN/±Infinity) or unsafe integers (> 2^53−1);
-   malformed decisions fail closed (503) with no upstream call.
-4. **Test-only hooks verified isolated.** `/test/ip-hash`,
-   `/test/upstream-calls` and the `X-Test-Now` clock pin exist ONLY in
-   `worker/test-worker-entry.ts`, which is bundled solely by
-   worker/tutorRateLimiter.integration.test.ts (esbuild, direct file
-   reference); wrangler.jsonc `main` is `worker/index.ts`, which contains
-   none of them — verified by a source-scan regression test. A deployed
-   Worker cannot serve the probes or honor the header.
+**Impact:** No code changes; Member 3's service paths now resolve
+everywhere (Q009 notice filed). Member 3 informed via the mailbox.
 
-**Concurrency guarantee (strengthened D022 test):** 25 simultaneous
-requests from 25 distinct IPs in one pinned minute → exactly 20 × 200,
-5 × 429, 20 mocked upstream calls, on the real workerd runtime (Miniflare).
+## D024 - 2026-12-03 - Distributed AI tutor rate limiting
 
-**Verified:** `npm run typecheck` 0; `npx vitest run
-worker/tutorRoute.test.ts` 227 passed; `npx vitest run
-worker/tutorRateLimiter.integration.test.ts` 18 passed; `npm run build`
-passes. No rate-limit values, UI, camera, scene or circuit logic touched.
-No commits, pushes or deploys performed; MediaPipe assets untouched.
+- Upgrades the per-isolate rate limiter in D013.
+- Uses one authoritative SQLite-backed Durable Object.
+- Per-IP limit: 5 requests per minute.
+- Global limit: 20 requests per minute.
+- Daily limit: 200 requests.
+- Lifetime allowance configured through TUTOR_LIFETIME_LIMIT.
+- Stable HMAC-SHA256 client identification using TUTOR_IP_HASH_SECRET.
+- Atomic persistent reservation before upstream calls.
+- Failed upstream attempts do not restore allowance.
+- Missing or failing protection returns 503.
+- Exceeded limits return 429.
+- LocalTutor fallback preserved.
+- No public counter-reset endpoint.
+- Wrangler configuration requires integration-lead approval.
+- Request limits are not a monetary spending guarantee.
+- Provider-side spending safeguards must be verified before public activation.
+
+## D025 - 2026-12-03 - Distributed limiter final integration
+
+- Amends and finalizes D024.
+- Worker processing budget: 7000 ms.
+- Client timeout: 8000 ms.
+- Upstream timeout ceiling: 6000 ms.
+- Minimum remaining upstream budget: 1000 ms.
+- Upstream output limit: 300 tokens.
+- Limiter response validation hardened.
+- Test-only endpoints isolated from production.
+- Example lifetime allowance: 100 requests, not a production default.
+- Concurrency verified using 25 distinct IP identities.
+- Persistent counters verified across runtime restarts.
+- Pre-merge verification: 551 passing tests across 18 files.
+- No production credentials activated during implementation.
