@@ -1,5 +1,5 @@
 /**
- * POST /api/tutor route — Member 4 (SDD 9.4).
+ * POST /api/tutor route — Member 4 (SDD 9.4, D022 distributed limits).
  *
  * Request handling:
  *  - POST only (405 carries an Allow: POST header); Content-Type must be
@@ -18,12 +18,28 @@
  * Validation: structured validation of the frozen TutorRequest via the same
  * shared validator the client uses (src/services/tutorValidation.ts).
  *
+ * Rate limiting (D022): AFTER validation and BEFORE the upstream attempt,
+ * each request reserves atomically against the TUTOR_LIMITER Durable Object
+ * (per-IP 5/min, global 20/min, global 200/day, plus a lifetime allowance
+ * configured via TUTOR_LIFETIME_LIMIT — RL-02). Limit exceeded → 429;
+ * limiter missing/failing/timing out/invalid or the lifetime configuration
+ * missing/invalid → 503 (fail closed — no upstream call without verified
+ * protection). Failed upstream attempts do not restore consumed allowance.
+ * Raw IPs are never stored; the limiter receives only an HMAC-SHA256 of the
+ * edge-set CF-Connecting-IP, keyed by the TUTOR_IP_HASH_SECRET env secret
+ * (RL-01) — a missing or invalid secret fails closed with 503 BEFORE the
+ * limiter reserve or any upstream call, so no request is attributed to an
+ * unkeyed identity.
+ *
  * Upstream: system prompt built server-side only; provider config from env
  * only; approved-host allowlist enforced; fails closed to 503 so the client
  * can serve a local explanation. The upstream call is bounded by
- * LLM_UPSTREAM_TIMEOUT_MS (6000 ms) and propagates incoming request
- * cancellation; together with the 1000 ms body-read budget the total Worker
- * budget stays below the client's 8000 ms deadline (W-01).
+ * LLM_UPSTREAM_TIMEOUT_MS (6000 ms) AND by the REMAINING Worker budget
+ * (TUTOR_WORKER_DEADLINE_MS 7000 ms minus elapsed body-read + limiter
+ * time), and it propagates incoming request cancellation; the phases can
+ * therefore never sum past the client's 8000 ms deadline, and the 1000 ms
+ * margin between the Worker deadline and the client deadline covers
+ * response delivery (W-01).
  *
  * Error hygiene: every failure maps to a short opaque code; upstream bodies,
  * headers, provider errors and secrets never reach the client. Operational
@@ -37,20 +53,52 @@ import {
   chatCompletion,
   clampReply,
   providerConfigured,
+  LLM_UPSTREAM_TIMEOUT_MS,
   type FetchLike,
   type LlmEnv,
 } from "./llmProvider";
-import { consumeRateLimit, type RateLimitState } from "./rateLimit";
+import type { DurableObjectNamespace } from "./cloudflare-runtime";
+import {
+  hashConnectionIp,
+  isValidIpHashSecret,
+  reserveWithDistributedLimiter,
+  type IpHashEnv,
+} from "./distributedLimiter";
 import { raceStop, safeCancel } from "./race";
 
 export const TUTOR_MAX_BODY_BYTES = 8192;
 
 /**
  * Budget for reading the incoming request body (W-04). Stalled or broken
- * client streams settle within this time; see LLM_UPSTREAM_TIMEOUT_MS for
+ * client streams settle within this time; see TUTOR_WORKER_DEADLINE_MS for
  * the full Worker budget arithmetic (W-01).
  */
 export const TUTOR_BODY_READ_TIMEOUT_MS = 1000;
+
+/**
+ * Total Worker processing deadline (W-01): the browser TutorClient gives up
+ * after TUTOR_REQUEST_TIMEOUT_MS (8000 ms, src/services/TutorClient.ts), so
+ * the Worker must answer BEFORE that deadline. This constant keeps the
+ * route's budget arithmetic in one place: body read + limiter reserve +
+ * upstream call (plus response-serialization slack) all fit inside it,
+ * leaving a deliberate margin so the response still reaches the client
+ * before its deadline expires. It is a budget GUIDE, not a new timeout:
+ * each phase keeps its own enforced ceiling (body read 1000 ms, limiter
+ * 1500 ms, upstream LLM_UPSTREAM_TIMEOUT_MS) and the upstream phase
+ * additionally runs with the REMAINING budget (see handleTutorRoute), so
+ * the phases can never sum past the client deadline even in the worst
+ * case.
+ */
+export const TUTOR_WORKER_DEADLINE_MS = 7000;
+
+/**
+ * Minimum upstream budget (W-01). When the elapsed pre-upstream phases
+ * leave less than this in the Worker deadline, the upstream call is
+ * skipped and the route fails closed — a provider call that could not
+ * complete in the remaining time is pointless traffic. The value leaves
+ * room for a short but real provider round-trip.
+ */
+export const TUTOR_MIN_UPSTREAM_BUDGET_MS = 1000;
 
 /** Opaque client-safe error codes (never upstream details). */
 export type TutorRouteErrorCode =
@@ -64,13 +112,33 @@ export type TutorRouteErrorCode =
   | "tutor-unavailable";
 
 interface RouteDeps {
-  env: LlmEnv & { ASSETS?: unknown };
+  env: LlmEnv & IpHashEnv & { ASSETS?: unknown; TUTOR_LIMITER?: DurableObjectNamespace };
   /** Injected for tests; defaults to global fetch for upstream calls. */
   upstreamFetch?: FetchLike;
-  /** Shared limiter state owned by the worker entry (per isolate). */
-  rateLimitState?: RateLimitState;
+  /**
+   * Distributed limiter binding (D022). When present, every provider-backed
+   * request reserves against the authoritative Durable Object BEFORE the
+   * upstream call; missing/failing/invalid limiter → 503 (fail closed). When
+   * absent (legacy tests / pre-migration), no per-isolate fallback runs:
+   * provider-backed public operation REQUIRES the distributed limiter.
+   */
+  limiterBinding?: DurableObjectNamespace;
   /** Injectable clock for deterministic tests. */
   now?: () => number;
+  /**
+   * Injectable deadline clock (W-01): supplies the monotonic time (ms) used
+   * to measure elapsed request time, which bounds the upstream phase by the
+   * REMAINING budget so all phases together never exceed the client's
+   * 8000 ms deadline. Defaults to Date.now. Tests inject a controllable
+   * clock.
+   */
+  deadlineClock?: () => number;
+  /**
+   * Trusted client IP for limiter attribution (tests inject; production
+   * reads the CF-Connecting-IP header set by Cloudflare's edge — never a
+   * client-supplied X-Forwarded-For).
+   */
+  clientIp?: string | null;
   /**
    * Approved upstream hostnames (tests inject; production defaults to the
    * APPROVED_LLM_HOSTS constant — api.ilmu.ai, see worker/llmProvider.ts).
@@ -84,6 +152,19 @@ interface RouteDeps {
 
 export interface TutorRouteResult {
   response: Response;
+}
+
+/**
+ * Upstream budget for the remaining request time (W-01): the configured
+ * upstream ceiling (LLM_UPSTREAM_TIMEOUT_MS), minus the time already
+ * consumed by the body-read and limiter phases, floored at zero — so the
+ * sum of all phases stays within TUTOR_WORKER_DEADLINE_MS whatever the
+ * earlier phases actually took. Exported for unit tests.
+ */
+export function computeUpstreamBudgetMs(elapsedMs: number): number {
+  const remainingDeadline = TUTOR_WORKER_DEADLINE_MS - elapsedMs;
+  if (remainingDeadline <= 0) return 0;
+  return Math.min(LLM_UPSTREAM_TIMEOUT_MS, remainingDeadline);
 }
 
 function json(body: TutorResponse | { error: string }, status: number): Response {
@@ -107,6 +188,16 @@ export async function handleTutorRoute(
   const url = new URL(request.url);
   if (url.pathname !== "/api/tutor") return null;
 
+  // W-01 deadline tracking: elapsed time since the request arrived, used
+  // after the pre-upstream phases to bound the upstream call by the
+  // REMAINING Worker budget (all phases must fit the client's 8000 ms
+  // deadline). Date.now() is monotonic enough here: the budget carries a
+  // full second of response margin, dwarfing any clock adjustment within a
+  // single request's lifetime.
+  const deadlineClock = deps.deadlineClock ?? Date.now;
+  const startedAt = deadlineClock();
+  const elapsedMs = () => deadlineClock() - startedAt;
+
   if (request.method !== "POST") {
     const response = json({ error: "tutor-method-not-allowed" }, 405);
     response.headers.set("Allow", "POST");
@@ -117,14 +208,6 @@ export async function handleTutorRoute(
   }
   if (!isSameOrigin(request, url)) {
     return json({ error: "tutor-bad-origin" }, 403);
-  }
-
-  const limiter = deps.rateLimitState;
-  if (limiter) {
-    const decision = consumeRateLimit(limiter, undefined, deps.now?.() ?? Date.now());
-    if (!decision.allowed) {
-      return json({ error: "tutor-rate-limited" }, 429);
-    }
   }
 
   const bodyRead = await readBodyWithLimit(
@@ -160,12 +243,68 @@ export async function handleTutorRoute(
     return json({ error: "tutor-unavailable" }, 503);
   }
 
+  // D022 distributed rate limiting: reserve atomically against the
+  // authoritative Durable Object BEFORE the upstream attempt. Placement is
+  // deliberate — AFTER full request validation (invalid requests consume
+  // no provider allowance) and BEFORE any provider traffic. Failed upstream
+  // attempts do NOT restore the consumed allowance (by design). A MISSING
+  // limiter binding fails closed too: provider-backed operation requires
+  // verified protection (503, client falls back to a local explanation).
+  const limiterBinding = deps.limiterBinding ?? deps.env.TUTOR_LIMITER;
+  if (!limiterBinding) {
+    return json({ error: "tutor-unavailable" }, 503);
+  }
+  // RL-01: the IP-hash HMAC key must be valid BEFORE any reserve or
+  // upstream traffic. A missing/invalid secret fails closed (503) — no
+  // request is ever attributed to an unkeyed or unstable identity.
+  const ipHashSecret = deps.env.TUTOR_IP_HASH_SECRET;
+  if (!isValidIpHashSecret(ipHashSecret)) {
+    return json({ error: "tutor-unavailable" }, 503);
+  }
+  // RL-04: HMAC computation failures (crypto runtime errors) fail closed
+  // with 503 — no limiter reserve (no allowance consumed) and no upstream
+  // call, matching the missing/invalid-secret posture.
+  let ipHash: string;
+  try {
+    ipHash = await hashConnectionIp(deps.clientIp ?? null, ipHashSecret);
+  } catch {
+    return json({ error: "tutor-unavailable" }, 503);
+  }
+  const outcome = await reserveWithDistributedLimiter(
+    { limiterBinding, now: deps.now },
+    ipHash
+  );
+  if (!outcome.ok) {
+    if (outcome.kind === "denied") {
+      return json({ error: "tutor-rate-limited" }, 429);
+    }
+    return json({ error: "tutor-unavailable" }, 503);
+  }
+
   const { systemPrompt, userPrompt } = buildTutorMessages(tutorRequest);
+
+  // W-01: bound the upstream phase by the REMAINING Worker budget so body
+  // read + limiter reserve + upstream call can never exceed the client's
+  // 8000 ms deadline. An explicit upstreamTimeoutMs test override wins
+  // wholesale (tests exercise upstream timeout mechanics in isolation);
+  // otherwise the phase runs with computeUpstreamBudgetMs(elapsed) and is
+  // SKIPPED (fail closed, no provider traffic) when the remaining budget is
+  // below TUTOR_MIN_UPSTREAM_BUDGET_MS — a provider call that cannot
+  // complete in the remaining time is pointless traffic. The 1000 ms
+  // response margin between TUTOR_WORKER_DEADLINE_MS (7000) and the
+  // client's 8000 ms covers response serialization and delivery.
+  const explicitUpstreamTimeout = deps.upstreamTimeoutMs;
+  const upstreamBudgetMs =
+    explicitUpstreamTimeout ?? computeUpstreamBudgetMs(elapsedMs());
+  if (explicitUpstreamTimeout === undefined && upstreamBudgetMs < TUTOR_MIN_UPSTREAM_BUDGET_MS) {
+    return json({ error: "tutor-unavailable" }, 503);
+  }
+
   const result = await chatCompletion(
     deps.env,
     { systemPrompt, userPrompt, maxOutputTokens: 300 },
     deps.upstreamFetch,
-    deps.upstreamTimeoutMs,
+    upstreamBudgetMs,
     {
       ...(deps.approvedHosts ? { approvedHosts: deps.approvedHosts } : {}),
       // Propagate incoming request cancellation to the upstream call where
