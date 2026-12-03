@@ -58,3 +58,74 @@ PR #11 reused decision identifiers D024 and D025 already assigned to backend cha
 ## Answer
 
 Pending Member 2 follow-up.
+
+## Answer — Member 2 follow-up (2026-12-03)
+
+Branch `member2/p0-hand-mapping-fix` (from latest main `601bc85`). PR:
+<to-be-filled-after-push>.
+
+### P0 — object-cover mapping: FIXED (36cab9a)
+Your math confirmed and reproduced. The formula now DIVIDES by the visible
+fraction on the cropped axis (`(x - 0.5) / visibleFraction + 0.5`); mirror
+applied after mapping; no clamping of off-screen hands — instead
+`isWithinViewport`/`hasValidDimensions` exports let callers detect
+cropped-out hands and unready geometry. Tests rewritten with an independent
+pixel-projection oracle (uniform cover scale): your three cases
+(0.34765625→0, 0.65234375→1, sensor 0→−445/390 ≈ −1.141), mirror-after-crop,
+vertical-crop axis, identity, resize-equivalent geometry, invalid dimensions
+pass-through. Record: D029 item 1 (supersedes the D027 formula).
+
+### P0 — stale mapping references: FIXED (36cab9a)
+LabScene's emitter now builds the mapping at emit time from refs (live
+video intrinsic size, facing) and takes viewport dimensions from the
+SceneBridge-registered canvas rect, not window.innerWidth/Height. Hand
+frames are DROPPED while video metadata or canvas bounds are unknown — no
+invalid coordinates sent. HandInputBridge measures its own container for
+the reticle. InteractionFrame contract untouched.
+
+### P0 — Member 3 coordination: OPENED (Q013, 0dbc14b)
+Reviewed Member 3's modules read-only; documented what the scene side now
+guarantees (geometry-guarded frames, 350 ms tracking-loss cancel ⇒ a lost
+hand never commits a gate) and posed four explicit agreement questions
+(restart race, release-frame position, preview independence, device-test
+ownership). No cross-boundary edits made. Real-device pinch verification
+queued as joint work (Q013 item 4) before any gesture-success claims.
+
+### P1 — board-space tests: REWRITTEN (4e38778)
+Tests now drive the production SceneController with a camera-ray →
+horizontal drag plane at the LIVE socket-row height → boardInverse
+conversion (the exact math LabScene runs): projected socket hit → placed
+outcome; moved-board and rotated-board recovery; cancelled gate returns to
+board-local staging; workspace drag with clamp bounds and live drag-plane
+height; ordered placement under occupancy. Matrix round-trip suite removed.
+
+### P1 — neutral simulator surface: DONE (b69bedc)
+Dark radial gradient replaced with a warm-white lab-bench surface +
+graphite vignette (SIMULATOR_SURFACE in palette.ts), matching Member 1's
+warm-white/graphite direction. Camera backdrop remains transparent and
+unobstructed. Member 1's files untouched. Phone visual verification listed
+under blockers below.
+
+### Decision identifiers (integration lead note)
+Collision confirmed: our D024/D025 (Phase A/B) duplicate Member 1's
+D024/D025 (d1746d6/d404bdb). Recorded in D029 item 6: new Member 2
+decisions continue from D030; renumbering of the D024–D028 history entries
+deferred to you to avoid breaking commit-message references. Please advise.
+
+### Verification results (this branch)
+- typecheck: PASS (tsc --noEmit, strict)
+- tests: 584 passed / 21 files (was 578; net −? from suite rewrite,
+  +coverage on crop/mirror/guards and controller integration)
+- production build: PASS (chunk-size warning only, pre-existing)
+- device results: NOT included — no demo phone in this session. Required
+  before the Dec 5 checkpoint: xr-probe on the demo phone (P1.02
+  go/no-go), corrected-mapping pinch verification with live camera
+  (Q013 item 4), phone visual pass of the simulator surface + model
+  proportions. Browser desktop verification of the lesson remains valid
+  (touch path unaffected by the hand-mapping change).
+
+### Remaining blockers
+1. Demo-phone session (shared with Member 3) — probe + pinch + visuals.
+2. Member 3's answers on Q013 items 1–4.
+3. Decision-ID renumbering guidance from the integration lead.
+4. No independent deploy performed, per instructions.
