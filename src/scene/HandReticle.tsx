@@ -8,13 +8,14 @@
 
 import { memo } from "react";
 import type { InteractionFrame } from "../types/interaction";
+import { handFrameToViewport, type ViewportMapping } from "./handViewport";
 
 export interface HandReticleProps {
   frame: InteractionFrame;
-  /** Front camera: the video preview is mirrored for presentation, so the
-   *  reticle must mirror to stay under the physical hand. Rear camera
-   *  (default) is unmirrored. */
-  mirrored?: boolean;
+  /** Complete video→viewport mapping (mirror + cover crop). The reticle
+   *  and the interaction ray use the same helper, so the cursor always
+   *  sits on the raycast's screen position (D027). */
+  mapping: ViewportMapping;
 }
 
 const RETICLE_STYLE_IDLE = {
@@ -31,17 +32,18 @@ const RETICLE_STYLE_PINCH = {
 
 export const HandReticle = memo(function HandReticle({
   frame,
-  mirrored = false,
+  mapping,
 }: HandReticleProps) {
   // Low-confidence frames render a faint "searching" reticle.
   const confident = frame.confidence >= 0.5;
   const pinching = frame.grabActive;
   const style = pinching ? RETICLE_STYLE_PINCH : RETICLE_STYLE_IDLE;
 
-  // normalizedPointer is [0,1] origin top-left of the viewport. Mirroring
-  // flips x only — the same presentation transform applied to the preview.
-  const x = mirrored ? 1 - frame.normalizedPointer.x : frame.normalizedPointer.x;
-  const y = frame.normalizedPointer.y;
+  // Video-frame [0,1] → viewport [0,1]: cover crop + front-camera mirror,
+  // the exact transform the interaction path applies (handViewport.ts).
+  const pos = handFrameToViewport(frame.normalizedPointer, mapping);
+  const x = pos.x;
+  const y = pos.y;
 
   return (
     <div

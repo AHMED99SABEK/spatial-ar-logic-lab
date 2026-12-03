@@ -34,6 +34,11 @@ import { CircuitBoard } from "./CircuitBoard";
 import { GateModule, type GateVisualState } from "./GateModule";
 import { WorkspaceHandle, type HandleVisualState } from "./WorkspaceHandle";
 import { bindContextLossRecovery } from "./sceneResources";
+import {
+  handFrameToViewport,
+  viewportToNdc,
+  type ViewportMapping,
+} from "./handViewport";
 
 interface SceneVisualComponent {
   id: string;
@@ -97,6 +102,18 @@ export interface LabSceneProps {
 }
 
 export function LabScene({ onPlacementOutcome, handFrameEmitterRef, videoElement }: LabSceneProps) {
+  // D027: live video→viewport mapping for hand input. Built per frame from
+  // the CURRENT video intrinsic size (0 defaults fall back to a 1:1 mapping
+  // before metadata arrives) and the camera facing from the store. HandReticle
+  // uses the same handViewport.ts helpers, so cursor and ray stay glued.
+  const cameraFacing = useAppStore((s) => s.settings.cameraFacing);
+  const handViewportMapping = (): ViewportMapping => ({
+    mirrored: cameraFacing === "user",
+    videoWidth: videoElement?.videoWidth ?? 0,
+    videoHeight: videoElement?.videoHeight ?? 0,
+    viewportWidth: window.innerWidth,
+    viewportHeight: window.innerHeight,
+  });
   const sockets = useAppStore((s) => s.sockets);
   const inputA = useAppStore((s) => s.inputA);
   const inputB = useAppStore((s) => s.inputB);
@@ -266,24 +283,27 @@ export function LabScene({ onPlacementOutcome, handFrameEmitterRef, videoElement
     if (handFrameEmitterRef) {
       handFrameEmitterRef.current = (frame: InteractionFrame) => {
         // G-2 fix (GUI_UX_REPORT): the InteractionFrame contract documents
-        // normalizedPointer as [0,1] origin top-left — which is what the
-        // recognizer emits (MediaPipe landmark convention). The controller
-        // consumes NDC [-1,1] y-up (matching SceneBridge's pointer-event
-        // conversion, which happens at the source). Hand frames were being
-        // fed to the controller raw, so a hand at screen (0.25, 0.25) was
-        // raycast as NDC (0.25, 0.25) — a completely different screen
-        // region. This is why pinch-grab missed gates. Convert hand frames
-        // at the scene boundary; pointer frames already arrive as NDC.
-        const ndcFrame: InteractionFrame =
-          frame.source === "hand"
-            ? {
-                ...frame,
-                normalizedPointer: {
-                  x: frame.normalizedPointer.x * 2 - 1,
-                  y: -(frame.normalizedPointer.y * 2 - 1),
-                },
-              }
-            : frame;
+        // normalizedPointer as [0,1] origin top-left OF THE VIDEO FRAME —
+        // which is what the recognizer emits (MediaPipe landmark
+        // convention). The controller consumes NDC [-1,1] y-up in VIEWPORT
+        // space (matching SceneBridge's pointer-event conversion at the
+        // source). Raw hand frames were being fed to the controller, so a
+        // hand at screen (0.25, 0.25) raycast as NDC (0.25, 0.25) — a
+        // completely different screen region. D027: the video frame and the
+        // viewport also differ by the object-cover crop (and by mirroring
+        // with a front camera); handViewport.ts owns that mapping, the
+        // SAME helper the reticle uses, so the visible cursor always sits
+        // on the raycast's screen position. Pointer frames already arrive
+        // as viewport NDC and pass through.
+        let ndcPoint = frame.normalizedPointer;
+        if (frame.source === "hand") {
+          const viewportPoint = handFrameToViewport(
+            frame.normalizedPointer,
+            handViewportMapping()
+          );
+          ndcPoint = viewportToNdc(viewportPoint);
+        }
+        const ndcFrame: InteractionFrame = { ...frame, normalizedPointer: ndcPoint };
         controller.handleFrame(ndcFrame, useAppStore.getState().sockets);
       };
     }
@@ -298,7 +318,7 @@ export function LabScene({ onPlacementOutcome, handFrameEmitterRef, videoElement
           feed sits UNDER a fully transparent canvas. When no camera is
           available, the dark fallback background shows through instead. */}
       {videoElement ? (
-        <VideoBackdrop videoElement={videoElement} />
+        <VideoBackdrop videoElement={videoElement} mirrored={cameraFacing === "user"} />
       ) : (
         <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_50%_120%,#1b2a44_0%,#0B1220_70%)]" />
       )}
@@ -373,20 +393,24 @@ export function LabScene({ onPlacementOutcome, handFrameEmitterRef, videoElement
 
 /**
  * Renders Member 3's live camera video element as the scene backdrop.
- * The element is owned by CameraFeed; we only mount it here, mirrored
- * only for front cameras (presentation choice handled by the owner).
+ * The element is owned by the bridge; we only mount it here. Front
+ * (user-facing) cameras are mirrored for natural selfie presentation —
+ * the same mirror the hand mapping applies (handViewport.ts), so the
+ * reticle and the interaction ray stay aligned with the preview (D027).
  */
-function VideoBackdrop({ videoElement }: { videoElement: HTMLVideoElement }) {
+function VideoBackdrop({ videoElement, mirrored }: { videoElement: HTMLVideoElement; mirrored: boolean }) {
   const hostRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const host = hostRef.current;
     if (!host) return;
     videoElement.className = "absolute inset-0 h-full w-full object-cover";
+    if (mirrored) videoElement.style.transform = "scaleX(-1)";
+    else videoElement.style.transform = "";
     host.appendChild(videoElement);
     return () => {
       if (videoElement.parentElement === host) host.removeChild(videoElement);
     };
-  }, [videoElement]);
+  }, [videoElement, mirrored]);
   return <div ref={hostRef} className="absolute inset-0" />;
 }
 
