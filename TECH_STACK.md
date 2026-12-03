@@ -31,3 +31,14 @@ Compatibility decisions:
   stable release with complete ecosystem support, not the newest major.
 - Cloudflare plugin must load AFTER the React plugin in `vite.config.ts`
   (SDD 12.3) — plugin order there is `react(), tailwindcss(), cloudflare()`.
+
+## Committed runtime assets (2026-12-03)
+
+| Asset | Version / source | Notes |
+|---|---|---|
+| hand_landmarker.task | MediaPipe Hand Landmarker v1, float16, ~7.8 MB | Google official model storage; validated TFL3 bundle |
+| vision_wasm_*.js/.wasm (4 files) | matched to `@mediapipe/tasks-vision@1.2.3` | copied from node_modules; one pinned tested set (SDD §12.2) |
+
+Committed to `public/vision/` by owner decision (DECISIONS.md D023) so
+fresh clones/deploys serve hand tracking instead of 404ing. Refresh the
+WASM set together with the package version if it ever bumps.

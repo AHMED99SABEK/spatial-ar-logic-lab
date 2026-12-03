@@ -538,3 +538,20 @@ additions: socket labels + objective glow + DROP HERE beacon +
 snapHintSocket feedback + lighting/contrast pass. Full-journey verified in
 the real product UI at desktop 390×720; on-phone testing still owed by a
 human (Q008 item 9).
+
+## D023 — 2026-12-03 — MediaPipe runtime assets committed to the repo
+
+**Decision:** `public/vision/hand_landmarker.task` (float16, ~7.8 MB) and
+the 4 WASM runtime files matched to `@mediapipe/tasks-vision@1.2.3` are
+committed (~16 MB total). Owner decision after diagnosing that the
+binaries existed only on the dev machine: fresh clones and Cloudflare
+deploys would 404 and hand tracking would silently degrade to touch-only.
+
+**Reason:** SDD §13.4 requires self-hosted pinned assets; committing them
+is the simplest way to guarantee every clone and deploy serves them. The
+25 MiB per-file static-asset ceiling (SDD §12.3) is respected. Package +
+WASM + model stay one pinned tested set (§12.2); refresh together if the
+package version bumps, recorded in TECH_STACK.md.
+
+**Impact:** No code changes; Member 3's service paths now resolve
+everywhere (Q009 notice filed). Member 3 informed via the mailbox.
