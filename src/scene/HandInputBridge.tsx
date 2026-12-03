@@ -20,6 +20,7 @@ import { HandTrackerService } from "../vision/HandTrackerService";
 import { useAppStore } from "../store/useAppStore";
 import type { InteractionFrame } from "../types/interaction";
 import { HandReticle } from "./HandReticle";
+import type { ViewportMapping } from "./handViewport";
 
 export interface HandInputBridgeProps {
   /** Ref that receives the live camera <video> element (for LabScene's
@@ -52,6 +53,18 @@ export function HandInputBridge({
   onFrameRef.current = onFrame;
   const latestFrameRef = useRef<InteractionFrame | null>(null);
   const [reticleTick, setReticleTick] = useState(0);
+
+  // D027: one shared video→viewport mapping (mirror + cover crop) for BOTH
+  // the reticle position and the interaction ray (LabScene consumes it
+  // through viewportMappingRef). Rebuilt each reticle sample tick from the
+  // LIVE video intrinsic size + viewport, so orientation changes and camera
+  // switches are picked up.
+  const viewportMappingRef = useRef<ViewportMapping | null>(null);
+  const [mappingTick, setMappingTick] = useState(0);
+  const setMapping = useCallback((next: ViewportMapping) => {
+    viewportMappingRef.current = next;
+    setMappingTick((n) => n + 1);
+  }, []);
 
   const setCameraStatus = useAppStore((s) => s.setCameraStatus);
   const setTrackingStatus = useAppStore((s) => s.setTrackingStatus);
@@ -145,21 +158,49 @@ export function HandInputBridge({
 
   // Reticle sampling: pull the latest frame at a UI-friendly rate instead
   // of per-frame React state (SDD §3.5 high-frequency rule). The store
-  // drives re-renders; the ref drives content.
+  // drives re-renders; the ref drives content. The same tick refreshes the
+  // viewport mapping from the LIVE video intrinsic size, so orientation
+  // changes and camera switches stay reflected (D027).
   useEffect(() => {
     if (phase !== "tracking") return;
     const id = window.setInterval(() => setReticleTick((n) => n + 1), 100);
     return () => window.clearInterval(id);
   }, [phase]);
   void reticleTick;
+  void mappingTick;
+
+  useEffect(() => {
+    if (phase !== "tracking") return;
+    const video = videoElRef.current;
+    if (!video) return;
+    const update = () => {
+      if (!video.videoWidth || !video.videoHeight) return;
+      setMapping({
+        mirrored: cameraFacing === "user",
+        videoWidth: video.videoWidth,
+        videoHeight: video.videoHeight,
+        viewportWidth: window.innerWidth,
+        viewportHeight: window.innerHeight,
+      });
+    };
+    update();
+    window.addEventListener("resize", update);
+    video.addEventListener("loadedmetadata", update);
+    return () => {
+      window.removeEventListener("resize", update);
+      video.removeEventListener("loadedmetadata", update);
+    };
+  }, [phase, cameraFacing, reticleTick, setMapping]);
+
+  const mapping = viewportMappingRef.current;
 
   return (
     <div className="relative h-full w-full">
       {children}
-      {phase === "tracking" && latestFrameRef.current && (
+      {phase === "tracking" && latestFrameRef.current && mapping && (
         <HandReticle
           frame={latestFrameRef.current as InteractionFrame}
-          mirrored={cameraFacing === "user"}
+          mapping={mapping}
         />
       )}
     </div>
