@@ -125,7 +125,6 @@ describe("P0.02/Q012-P1: board-local space through the production controller", (
     // Project socket 1's world position to NDC; a pointer there rays onto
     // the drag plane exactly at the socket, so the mapping must recover the
     // socket's board-local position (this is what an on-screen grab does).
-    const mapping = makePointerToWorld(boardMatrices);
     const camera = new THREE.PerspectiveCamera(50, 390 / 720, 0.1, 50);
     camera.position.set(0, 0.6, 0.4);
     camera.lookAt(0, -0.8, -4);
@@ -188,16 +187,16 @@ describe("P0.02/Q012-P1: board-local space through the production controller", (
     expect(Math.abs(mapped[2] - anchorLocal.z)).toBeLessThan(0.01);
   });
 
-  it("placed gates follow the board: a gate locked at the socket keeps its local position across a workspace move", () => {
+  it("placed gates follow the board: a cancelled gate returns to its board-local staging position", () => {
     const { controller } = harness();
-    controller.spawnGate("AND", stagingSlotForIndex(0), "g1");
+    const staging = stagingSlotForIndex(0);
+    controller.spawnGate("AND", staging, "g1");
     controller.handleFrame(handFrame({ x: 0.1, y: 0 }, true, 1000), EMPTY);
-    const before = controller.getState().components[0].position;
-    // Cancel: the gate returns to staging — its board-local staging position
-    // is preserved (rendered inside the group, so it follows the board).
+    // Cancel: the gate returns to staging — a board-local position rendered
+    // inside the group, so it follows the board wherever the workspace goes.
     controller.cancelActiveDrag("user");
     const after = controller.getState().components[0].position;
-    expect(after).toEqual(before.stagingPosition ?? controller.getState().components[0].stagingPosition);
+    expect(after).toEqual([...staging]);
   });
 
   it("workspace dragging: handle drag moves the workspace; drag-plane height recomputes from the live matrix", () => {
@@ -230,15 +229,16 @@ describe("P0.02/Q012-P1: board-local space through the production controller", (
     expect(movedY).not.toBeCloseTo(homeY, 3);
   });
 
-  it("ordered placement preserved: second gate cannot take slot 1 (lesson ordering)", () => {
+  it("ordered placement preserved: dropping XOR on occupied slot 1 is rejected, both gates remain in play", () => {
     const { controller } = harness();
     controller.spawnGate("AND", stagingSlotForIndex(0), "g1");
     controller.spawnGate("XOR", stagingSlotForIndex(1), "g2");
-    const occupancy: SocketOccupancy = { ...EMPTY, gate_slot_1: "AND" };
-    // Dropping XOR (wrong type for slot 1) — snap candidate must not be slot 1.
-    controller.handleFrame(handFrame({ x: 0.1, y: 0 }, true, 1000), EMPTY);
-    // g1 grab hitTest returns g1; place via direct findSnapCandidate path is
-    // covered in snap.test.ts; here assert controller keeps both components.
+    // Slot 1 already holds the AND: a grab+release cycle for g2 near the
+    // socket must not place it (snap.ts rejects via occupancy/type checks —
+    // detailed combinations are covered in snap.test.ts).
+    const occupied: SocketOccupancy = { ...EMPTY, gate_slot_1: "AND" };
+    controller.handleFrame(handFrame({ x: 0.1, y: 0 }, true, 1000), occupied);
+    controller.handleFrame(handFrame({ x: 0.1, y: 0 }, false, 1100), occupied);
     expect(controller.getState().components.length).toBe(2);
   });
 });

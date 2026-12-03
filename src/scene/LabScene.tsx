@@ -11,6 +11,7 @@ import * as THREE from "three";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
 import { Canvas, useThree } from "@react-three/fiber";
 import { useAppStore } from "../store/useAppStore";
+import { SIMULATOR_SURFACE } from "./palette";
 import { evaluateCircuit, type SocketId } from "../types/circuit";
 import type {
   InteractionFrame,
@@ -343,11 +344,18 @@ export function LabScene({ onPlacementOutcome, handFrameEmitterRef, videoElement
     <div className="absolute inset-0 overflow-hidden">
       {/* Camera-overlay composition boundary (SDD 6.1): Member 3's video
           feed sits UNDER a fully transparent canvas. When no camera is
-          available, the dark fallback background shows through instead. */}
+          available, the neutral lab-bench surface shows through instead —
+          Q012 P1: warm-white bench tones (no dark error-state look), fully
+          unobstructed behind the transparent canvas. */}
       {videoElement ? (
         <VideoBackdrop videoElement={videoElement} mirrored={cameraFacing === "user"} />
       ) : (
-        <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_50%_120%,#1b2a44_0%,#0B1220_70%)]" />
+        <div
+          className="absolute inset-0"
+          style={{
+            background: `radial-gradient(ellipse at 50% 115%, ${SIMULATOR_SURFACE.bottom} 0%, ${SIMULATOR_SURFACE.top} 62%)`,
+          }}
+        />
       )}
       <Canvas
         className="absolute inset-0"
