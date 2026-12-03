@@ -1,4 +1,4 @@
-import { Bot, Send, Sparkles, X } from "lucide-react";
+import { Bot, Send, Sparkles, X, Zap } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useT } from "../../i18n";
 import { useAppStore } from "../../store/useAppStore";
@@ -6,27 +6,42 @@ import { evaluateCircuit } from "../../types/circuit";
 import type { TutorIntent, TutorRequest, TutorResponse } from "../../types/tutor";
 import { createTutorClient, isLocalFallback, type TutorClientInstance } from "../../services/TutorClient";
 import { Popover, PopoverClose, PopoverContent, PopoverTrigger } from "../ui";
+import { BrandMark } from "./brand";
 
 /**
- * Floating AI Tutor (Page 07, SDD §4.7 / §9, D027; D021 Task C).
+ * AI Lab Tutor (Page 07, SDD §4.7 / §9, D027; D021 Task C; Batch 3C
+ * redesign).
  *
  * Presentation ONLY (the frozen contract: the tutor explains, never
  * computes, validates, or advances anything — all circuit values sent are
  * ALREADY computed by the deterministic evaluateCircuit; the AI's reply is
- * displayed as text and cannot touch store state).
+ * displayed as plain text and cannot touch store state).
  *
  * All networking goes through the tested TutorClient (timeout, cooldown,
  * in-flight dedup, cancellation/supersession, validation, local fallback
  * via LocalTutor) — this component owns no fetch/timeout/fallback logic.
- * The session-scoped instance is created per mount and cancelled on
- * unmount; the workspace remounts it on session reset (fresh chat, no
- * stale responses).
  *
- * Response handling per the client's handoff contract:
- *  - tutor-cancelled / tutor-superseded → silently ignored.
- *  - tutor-error → generic unavailable note, no empty tutor message.
- *  - local fallback (tutor-fallback-*) → reply + AI-unavailable indicator.
- *  - live → reply rendered as plain text only.
+ * Batch 3C presentation layer:
+ *  - Branded header: mark + "AI Lab Tutor" + role line + honest
+ *    LIVE-AI / LOCAL-GUIDANCE mode chip (driven by the last response's
+ *    isLocalFallback) + close control.
+ *  - Conversation: learner bubbles (teal, right) vs tutor messages
+ *    (neutral surface, left) with a small "You"/tutor label row; loading
+ *    (thinking dots), error (retry affordance) and local-fallback
+ *    states all styled distinctly.
+ *  - Quick actions: the four frozen intents, contextualized per lesson
+ *    phase — placement hints while placing, test explanations while
+ *    testing, a state recap once complete.
+ *  - Auto-scroll: only follows the tail when the user is already near the
+ *    bottom; reading older messages pins the view (scroll listener
+ *    threshold), so history is never yanked away.
+ *  - Virtual keyboard: the panel caps at 60svh (small-viewport units
+ *    shrink with the on-screen keyboard) and the input row is a sticky
+ *    footer inside the scroll container, so focus + keyboard never hide
+ *    the composer.
+ *  - Remains anchored in the workspace's bottom-left dock (never overlaps
+ *    the tray); the popover opens above the FAB, capped to fit short
+ *    screens via the shared Popover viewport cap.
  */
 
 type ChatTurn =
@@ -54,8 +69,12 @@ export function TutorPanel({ reviewPending, onReviewConsumed }: TutorPanelProps)
   const [hintAvailable, setHintAvailable] = useState(false);
   const [hintShown, setHintShown] = useState(false);
   const [open, setOpen] = useState(false);
-  const lastMistake = useAppStore((s) => s.lessonPhase); // re-render hook
-  void lastMistake;
+  // Honest mode indicator: unknown until a response classifies itself.
+  const [liveMode, setLiveMode] = useState<boolean | null>(null);
+  const lessonPhase = useAppStore((s) => s.lessonPhase); // re-render hook
+  const labMode = useAppStore((s) => s.labMode);
+  void lessonPhase;
+  void labMode;
   const mistakeRef = useRef<string | null>(null);
 
   // Session-scoped client: cancelled on unmount (and thus on the
@@ -84,6 +103,25 @@ export function TutorPanel({ reviewPending, onReviewConsumed }: TutorPanelProps)
     window.addEventListener("tutor-mistake", onMistake);
     return () => window.removeEventListener("tutor-mistake", onMistake);
   }, []);
+
+  // Auto-scroll: follow the tail only while the learner is at (or near) the
+  // bottom — reading history pins the view.
+  const scrollRef = useRef<HTMLDivElement | null>(null);
+  const atBottomRef = useRef(true);
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (!el) return;
+    const onScroll = () => {
+      atBottomRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 48;
+    };
+    el.addEventListener("scroll", onScroll, { passive: true });
+    return () => el.removeEventListener("scroll", onScroll);
+  }, [open]);
+  useEffect(() => {
+    if (!open || !atBottomRef.current) return;
+    const el = scrollRef.current;
+    if (el) el.scrollTop = el.scrollHeight;
+  }, [messages, busy, open]);
 
   const buildRequest = useCallback(
     (intent: TutorIntent, userMessage?: string): TutorRequest => {
@@ -130,6 +168,7 @@ export function TutorPanel({ reviewPending, onReviewConsumed }: TutorPanelProps)
         }
         return;
       }
+      setLiveMode(!isLocalFallback(response));
       setMessages((m) => [
         ...m,
         { kind: "tutor", text: response.reply, local: isLocalFallback(response) },
@@ -190,12 +229,31 @@ export function TutorPanel({ reviewPending, onReviewConsumed }: TutorPanelProps)
     void askRef.current("explain-state");
   }, [reviewPending, busy, onReviewConsumed]);
 
-  const suggestions: { intent: TutorIntent; label: string }[] = [
-    { intent: "explain-state", label: t("tutor.suggest.state") },
-    { intent: "step-help", label: t("tutor.suggest.step") },
-    { intent: "placement-hint", label: t("tutor.suggest.placement") },
-    { intent: "user-question", label: t("tutor.suggest.andGate") },
-  ];
+  // Quick actions (the four frozen intents), contextualized by lesson
+  // stage: placement guidance while gates are missing, testing help once
+  // the circuit runs, and a state recap after completion. The intents and
+  // the TutorClient API are unchanged.
+  const suggestions: { intent: TutorIntent; label: string }[] = useMemo(() => {
+    const phase = useAppStore.getState().lessonPhase;
+    if (phase === "complete") {
+      return [
+        { intent: "explain-state", label: t("tutor.suggest.state") },
+        { intent: "user-question", label: t("tutor.suggest.andGate") },
+      ];
+    }
+    if (phase === "run-tests") {
+      return [
+        { intent: "explain-state", label: t("tutor.suggest.state") },
+        { intent: "step-help", label: t("tutor.suggest.step") },
+      ];
+    }
+    // Build phase: placement first, then the gate question.
+    return [
+      { intent: "placement-hint", label: t("tutor.suggest.placement") },
+      { intent: "step-help", label: t("tutor.suggest.step") },
+      { intent: "user-question", label: t("tutor.suggest.andGate") },
+    ];
+  }, [t, lessonPhase, labMode]);
 
   const send = () => {
     const text = draft.trim();
@@ -213,156 +271,200 @@ export function TutorPanel({ reviewPending, onReviewConsumed }: TutorPanelProps)
     }
   };
 
+  const modeChip = liveMode === null ? null : (
+    <span
+      className={`flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-bold uppercase
+        tracking-wider ${liveMode ? "bg-primary-soft text-primary" : "border border-warning/40 bg-warning-soft text-warning"}`}
+    >
+      {liveMode ? <Zap className="size-3" aria-hidden /> : null}
+      {liveMode ? t("tutor.liveAi") : t("tutor.localMode")}
+    </span>
+  );
+
   return (
-    <div className="pointer-events-auto absolute bottom-3 right-3 z-30 -translate-y-[4.75rem]">
-      <Popover open={open} onOpenChange={setOpen}>
-        <PopoverTrigger asChild>
-          <button
-            aria-label={t("tutor.open")}
-            aria-expanded={open}
-            className="relative flex size-[52px] items-center justify-center rounded-full bg-action text-on-action
-              shadow-elevation-2 transition-transform focus-visible:outline-2 focus-visible:outline-primary
-              focus-visible:outline-offset-2 active:scale-95"
-          >
-            <Bot className="size-7" aria-hidden />
-            {hintAvailable && !hintShown && (
-              <span
-                className="absolute right-1 top-1 size-3 rounded-full border-2 border-surface bg-accent"
-                aria-hidden
-              />
-            )}
-          </button>
-        </PopoverTrigger>
-        <PopoverContent
-          className="flex max-h-[55vh] w-[min(20rem,calc(100vw-1.5rem))] flex-col gap-2 p-3"
-          onOpenAutoFocus={(e) => {
-            // Mark the hint as seen when the panel opens (badge clears).
-            setHintShown(true);
-            e.preventDefault();
-          }}
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger asChild>
+        <button
+          aria-label={t("tutor.open")}
+          aria-expanded={open}
+          className="relative flex size-[52px] items-center justify-center rounded-full bg-primary text-on-primary
+            shadow-elevation-3 transition-transform focus-visible:outline-2 focus-visible:outline-primary
+            focus-visible:outline-offset-2 active:scale-95"
         >
-          {/* Header: identity + close */}
-          <div className="flex items-center justify-between gap-2">
-            <p className="flex items-center gap-1.5 text-body-lg font-semibold text-text-primary">
-              <Bot className="size-4 text-primary" aria-hidden />
-              {t("tutor.title")}
-            </p>
-            <span className="flex items-center gap-1 rounded-full border border-border bg-primary-soft px-2 py-0.5 text-caption font-semibold text-primary">
-              <Sparkles className="size-3" aria-hidden />
-              {t("tutor.badge")}
-            </span>
-          </div>
-
-          {/* Explanation area */}
-          <div className="flex min-h-20 flex-col gap-2 overflow-y-auto">
-            {messages.length === 0 && (
-              <p className="rounded-md bg-surface-raised p-2 text-caption text-text-secondary">
-                {t("tutor.intro")}
-              </p>
-            )}
-            {messages.map((m, i) =>
-              m.kind === "user" ? (
-                <p
-                  key={i}
-                  className="max-w-[85%] self-end rounded-md bg-primary-soft p-2 text-caption text-text-primary"
-                >
-                  {m.text}
-                </p>
-              ) : m.kind === "tutor" ? (
-                <div key={i} className="flex max-w-[90%] flex-col gap-1">
-                  <p className="rounded-md bg-surface-raised p-2 text-caption text-text-primary">
-                    {m.text}
-                  </p>
-                  {m.local && (
-                    <p role="status" className="text-[11px] text-warning">
-                      {t("tutor.localFallbackNote")}
-                    </p>
-                  )}
-                </div>
-              ) : (
-                <div key={i} className="flex items-center gap-2">
-                  <p role="alert" className="flex-1 rounded-md bg-warning-soft p-2 text-caption text-warning">
-                    {t("tutor.unavailable")}
-                  </p>
-                  {/* B2-02: retries the ORIGINAL intent/message, fresh context. */}
-                  <button
-                    onClick={() => void retryAsk(m.intent, m.userMessage)}
-                    disabled={busy}
-                    className="shrink-0 rounded-full px-3 py-1.5 text-caption font-semibold text-primary
-                      underline underline-offset-2 focus-visible:outline-2 focus-visible:outline-primary
-                      disabled:opacity-50"
-                  >
-                    {t("tutor.retry")}
-                  </button>
-                </div>
-              )
-            )}
-            {busy && (
-              <p className="text-caption text-text-secondary" role="status">
-                {t("tutor.thinking")}
-              </p>
-            )}
-          </div>
-
-          {/* Suggested questions (all four frozen intents) */}
-          <div className="flex flex-wrap gap-1.5">
-            {suggestions.map((s) => (
-              <button
-                key={s.intent}
-                onClick={() => askSuggestion(s.intent, s.label)}
-                disabled={busy}
-                className="rounded-full border border-border bg-surface px-2.5 py-1 text-caption text-text-secondary
-                  transition-colors hover:border-border-strong hover:text-text-primary disabled:opacity-50
-                  focus-visible:outline-2 focus-visible:outline-primary"
-              >
-                {s.label}
-              </button>
-            ))}
-          </div>
-
-          {/* Text input + send */}
-          <form
-            className="flex items-center gap-1.5"
-            onSubmit={(e) => {
-              e.preventDefault();
-              send();
-            }}
-          >
-            <input
-              value={draft}
-              onChange={(e) => setDraft(e.target.value)}
-              placeholder={t("tutor.placeholder")}
-              aria-label={t("tutor.placeholder")}
-              maxLength={300}
-              className="min-h-11 min-w-0 flex-1 rounded-md border border-border bg-surface px-3 text-body text-text-primary
-                placeholder:text-text-secondary focus-visible:outline-2 focus-visible:outline-primary"
+          <Bot className="size-7" aria-hidden />
+          {hintAvailable && !hintShown && (
+            <span
+              className="absolute right-1 top-1 size-3 rounded-full border-2 border-surface bg-accent-vivid"
+              aria-hidden
             />
-            <button
-              type="submit"
-              aria-label={t("tutor.send")}
-              disabled={busy || !draft.trim()}
-              className="flex size-11 shrink-0 items-center justify-center rounded-md bg-action text-on-action
-                transition-colors hover:bg-action-strong disabled:opacity-50 focus-visible:outline-2
-                focus-visible:outline-primary focus-visible:outline-offset-2"
-            >
-              <Send className="size-5" aria-hidden />
-            </button>
-          </form>
-
-          {/* Close button: PopoverClose provides real close semantics. */}
+          )}
+        </button>
+      </PopoverTrigger>
+      <PopoverContent
+        side="top"
+        align="start"
+        className="flex h-[min(60svh,24rem)] max-h-[min(60svh,24rem)] w-[min(20rem,calc(100vw-1.5rem))]
+          flex-col gap-0 overflow-hidden p-0 lg:w-[22rem]"
+        onOpenAutoFocus={(e) => {
+          // Mark the hint as seen when the panel opens (badge clears).
+          setHintShown(true);
+          e.preventDefault();
+        }}
+      >
+        {/* Header: branding + honest mode + close */}
+        <div className="flex shrink-0 items-start gap-2.5 border-b border-border p-3">
+          <span className="mt-0.5 shrink-0" aria-hidden>
+            <BrandMark size={26} />
+          </span>
+          <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+            <p className="flex items-center gap-2 text-body font-semibold text-text-primary">
+              {t("tutor.title")}
+              {modeChip}
+            </p>
+            <p className="truncate text-caption text-text-secondary">{t("tutor.role")}</p>
+          </div>
           <PopoverClose asChild>
             <button
               aria-label={t("tutor.close")}
-              className="flex items-center justify-center gap-1.5 rounded-md border border-border py-2 text-caption
-                font-medium text-text-secondary transition-colors hover:bg-surface-raised focus-visible:outline-2
-                focus-visible:outline-primary"
+              className="flex size-9 shrink-0 items-center justify-center rounded-md text-text-secondary
+                transition-colors hover:bg-surface-raised hover:text-text-primary
+                focus-visible:outline-2 focus-visible:outline-primary"
             >
-              <X className="size-3.5" aria-hidden />
-              {t("tutor.close")}
+              <X className="size-5" aria-hidden />
             </button>
           </PopoverClose>
-        </PopoverContent>
-      </Popover>
-    </div>
+        </div>
+
+        {/* Conversation — the only scrollable region */}
+        <div
+          ref={scrollRef}
+          className="flex min-h-0 flex-1 flex-col gap-2.5 overflow-y-auto p-3"
+          aria-live="polite"
+        >
+          {messages.length === 0 && (
+            <div className="flex items-start gap-2">
+              <span className="mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-md
+                bg-primary-soft text-primary">
+                <Sparkles className="size-4" aria-hidden />
+              </span>
+              <p className="rounded-md bg-surface-raised p-2.5 text-caption leading-relaxed
+                text-text-primary">
+                {t("tutor.intro")}
+              </p>
+            </div>
+          )}
+          {messages.map((m, i) =>
+            m.kind === "user" ? (
+              <div key={i} className="flex flex-col items-end gap-0.5">
+                <span className="pr-1 text-[10px] font-semibold uppercase tracking-wider
+                  text-text-muted">{t("tutor.you")}</span>
+                <p className="max-w-[85%] rounded-md rounded-br-sm bg-primary-soft p-2.5
+                  text-caption font-medium leading-relaxed text-text-primary">
+                  {m.text}
+                </p>
+              </div>
+            ) : m.kind === "tutor" ? (
+              <div key={i} className="flex flex-col items-start gap-0.5">
+                <span className="pl-1 text-[10px] font-semibold uppercase tracking-wider
+                  text-text-muted">{t("tutor.title")}</span>
+                <p className="max-w-[90%] whitespace-pre-wrap rounded-md rounded-bl-sm bg-surface-raised
+                  p-2.5 font-mono text-caption leading-relaxed text-text-primary">
+                  {m.text}
+                </p>
+                {m.local && (
+                  <p role="status" className="pl-1 text-[10px] font-medium text-warning">
+                    {t("tutor.localFallbackNote")}
+                  </p>
+                )}
+              </div>
+            ) : (
+              <div key={i} className="flex items-center gap-2">
+                <p role="alert" className="flex-1 rounded-md border border-warning/40 bg-warning-soft
+                  p-2.5 text-caption leading-relaxed text-warning">
+                  {t("tutor.unavailable")}
+                </p>
+                {/* B2-02: retries the ORIGINAL intent/message, fresh context. */}
+                <button
+                  onClick={() => void retryAsk(m.intent, m.userMessage)}
+                  disabled={busy}
+                  className="flex min-h-11 shrink-0 items-center rounded-md px-3 text-caption font-semibold
+                    text-primary transition-colors hover:bg-primary-soft
+                    focus-visible:outline-2 focus-visible:outline-primary disabled:opacity-50"
+                >
+                  {t("tutor.retry")}
+                </button>
+              </div>
+            )
+          )}
+          {busy && (
+            <div className="flex items-center gap-2 pl-1" role="status">
+              <span className="tutor-thinking flex items-center gap-1">
+                <span className="size-1.5 rounded-full bg-primary" />
+                <span className="size-1.5 rounded-full bg-primary" />
+                <span className="size-1.5 rounded-full bg-primary" />
+              </span>
+              <span className="text-caption text-text-secondary">{t("tutor.thinking")}</span>
+              <style>{`
+                @keyframes tutor-think { 0%, 100% { opacity: 0.25 } 50% { opacity: 1 } }
+                .tutor-thinking span { animation: tutor-think 1.1s ease-in-out infinite }
+                .tutor-thinking span:nth-child(2) { animation-delay: 0.18s }
+                .tutor-thinking span:nth-child(3) { animation-delay: 0.36s }
+                @media (prefers-reduced-motion: reduce) {
+                  .tutor-thinking span { animation: none; opacity: 0.7 }
+                }
+              `}</style>
+            </div>
+          )}
+        </div>
+
+        {/* Quick actions — the frozen intents, stage-contextualized */}
+        <div className="flex shrink-0 flex-wrap gap-1.5 border-t border-border px-3 pt-2.5">
+          {suggestions.map((s) => (
+            <button
+              key={s.intent}
+              onClick={() => askSuggestion(s.intent, s.label)}
+              disabled={busy}
+              className="min-h-9 rounded-full border border-border bg-surface px-2.5 text-caption
+                text-text-secondary transition-colors hover:border-primary/40 hover:bg-primary-soft
+                hover:text-primary disabled:opacity-50
+                focus-visible:outline-2 focus-visible:outline-primary"
+            >
+              {s.label}
+            </button>
+          ))}
+        </div>
+
+        {/* Composer — sticky at the panel foot; svh caps keep it visible
+            above the mobile virtual keyboard */}
+        <form
+          className="flex shrink-0 items-center gap-1.5 p-3 pt-2"
+          onSubmit={(e) => {
+            e.preventDefault();
+            send();
+          }}
+        >
+          <input
+            value={draft}
+            onChange={(e) => setDraft(e.target.value)}
+            placeholder={t("tutor.placeholder")}
+            aria-label={t("tutor.placeholder")}
+            maxLength={300}
+            className="min-h-11 min-w-0 flex-1 rounded-md border border-border-strong/60 bg-surface px-3 text-body
+              text-text-primary shadow-elevation-1 placeholder:text-text-muted
+              focus-visible:outline-2 focus-visible:outline-primary"
+          />
+          <button
+            type="submit"
+            aria-label={t("tutor.send")}
+            disabled={busy || !draft.trim()}
+            className="flex size-11 shrink-0 items-center justify-center rounded-md bg-primary text-on-primary
+              transition-colors hover:bg-primary-strong disabled:opacity-50 focus-visible:outline-2
+              focus-visible:outline-primary focus-visible:outline-offset-2"
+          >
+            <Send className="size-5" aria-hidden />
+          </button>
+        </form>
+      </PopoverContent>
+    </Popover>
   );
 }

@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   ArrowLeft,
   Camera,
@@ -14,6 +14,7 @@ import { useT } from "../../i18n";
 import { useAppStore } from "../../store/useAppStore";
 import { Button, IconButton } from "../ui";
 import { HandInputBridge } from "../../scene/HandInputBridge";
+import { canContinueFromSetup, isStuckWaitingForSetup, type SetupPhase } from "./setupEscape";
 import type { InteractionFrame } from "../../types/interaction";
 
 /**
@@ -30,9 +31,19 @@ import type { InteractionFrame } from "../../types/interaction";
  * touch-only path is always offered (SDD hard rule 3: camera failure
  * never blocks the lesson). Permission is requested ONLY on explicit
  * user action, and retry is user-initiated.
+ *
+ * Escape hatch (Q010): if the camera/tracking stack gets stuck (slow
+ * device, covered camera, MediaPipe initialized but no hand detected),
+ * a 15-second recovery timeout reveals a visible "Continue with touch
+ * controls" option so nobody is trapped on this screen. It is a recovery
+ * mechanism only — it never gates or delays the normal paths, and it
+ * disarms as soon as Continue unlocks for real.
  */
 
-type SetupPhase = "idle" | "starting" | "tracking" | "touch-only";
+type SetupPhaseAlias = SetupPhase;
+
+/** Recovery delay before the touch-escape option appears (Q010: ~15 s). */
+const TOUCH_ESCAPE_DELAY_MS = 15_000;
 
 export function CameraSetupView({
   onBack,
@@ -48,11 +59,12 @@ export function CameraSetupView({
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const handFrameEmitterRef = useRef<((frame: InteractionFrame) => void) | null>(null);
   const [active, setActive] = useState(false);
-  const [phase, setPhase] = useState<SetupPhase>("idle");
+  const [phase, setPhase] = useState<SetupPhaseAlias>("idle");
   // Video element mounted into the preview container once created by the
   // bridge (bridge sets videoRef.current asynchronously).
   const [videoEl, setVideoEl] = useState<HTMLVideoElement | null>(null);
   const pollRef = useRef<number | null>(null);
+  const [touchEscapeReady, setTouchEscapeReady] = useState(false);
 
   const enableCamera = useCallback(() => {
     // Single user-initiated request (SDD §2.3): activate the bridge, then
@@ -72,6 +84,7 @@ export function CameraSetupView({
     // Full stop/start of the bridge lifecycle (idempotent per its contract).
     setActive(false);
     setVideoEl(null);
+    setTouchEscapeReady(false);
     if (pollRef.current) {
       window.clearInterval(pollRef.current);
       pollRef.current = null;
@@ -79,22 +92,42 @@ export function CameraSetupView({
     window.setTimeout(() => enableCamera(), 250);
   }, [enableCamera]);
 
-  // Readiness — derived ONLY from real store status (never optimistic).
+  // Readiness — derived ONLY from the shared derivation (setupEscape.ts,
+  // unit-tested; never optimistic).
   const cameraGranted = cameraStatus === "active";
+  const cameraReady = cameraGranted && (phase === "tracking" || phase === "touch-only");
   const cameraUnavailable = ["denied", "unavailable", "busy", "interrupted"].includes(
     cameraStatus
   );
-  const cameraReady = cameraGranted && (phase === "tracking" || phase === "touch-only");
   const trackingReady = trackingStatus === "tracking";
   const trackingUnavailable = trackingStatus === "unavailable";
-  const canContinue =
-    (cameraReady && (trackingReady || trackingUnavailable)) || cameraUnavailable;
+  const canContinue = canContinueFromSetup(cameraStatus, trackingStatus, phase);
+
+  // Q010 recovery: while the user is stuck on a locked Continue (bridge
+  // starting or tracking never succeeded), run one timeout that reveals
+  // the touch-escape option. It never delays or gates anything — it only
+  // ADDS an exit — and disarms the moment Continue unlocks for real or
+  // the camera stack reports an honest failure.
+  const stuckWaiting = isStuckWaitingForSetup(active, canContinue, phase);
+  useEffect(() => {
+    if (!stuckWaiting) return;
+    const id = window.setTimeout(() => setTouchEscapeReady(true), TOUCH_ESCAPE_DELAY_MS);
+    return () => window.clearTimeout(id);
+  }, [stuckWaiting]);
+
+  // Cleanup on unmount (the retry path clears its own timers above).
+  useEffect(
+    () => () => {
+      if (pollRef.current) window.clearInterval(pollRef.current);
+    },
+    []
+  );
 
   return (
     <div className="relative flex h-full flex-col overflow-y-auto overflow-x-hidden">
-      {/* Blueprint grid backdrop (Pages 01/02 consistency) */}
+      {/* Blueprint grid backdrop (subtle, consistent across pages) */}
       <div
-        className="pointer-events-none absolute inset-0 opacity-[0.05]"
+        className="pointer-events-none absolute inset-0 opacity-[0.5]"
         style={{
           backgroundImage:
             "linear-gradient(var(--color-grid) 1px, transparent 1px), linear-gradient(90deg, var(--color-grid) 1px, transparent 1px)",
@@ -119,7 +152,7 @@ export function CameraSetupView({
       </header>
 
       <div className="relative z-10 flex flex-col gap-4 px-4 pb-6 pt-4">
-        {/* B. Camera preview area */}
+        {/* B. Camera preview area — large, framed like an AR viewfinder */}
         <div className="overflow-hidden rounded-lg border border-border bg-surface">
           <div className="relative aspect-[4/3] w-full">
             {videoEl ? (
@@ -136,16 +169,24 @@ export function CameraSetupView({
                 aria-label={t("cameraSetup.previewLabel")}
               />
             ) : (
-              /* Pre-permission illustration — camera glyph + scanning frame */
+              /* Pre-permission viewfinder: scanning frame with AR corner
+                  brackets — the "point at your workspace" invitation */
               <div
-                className="flex h-full w-full flex-col items-center justify-center gap-3 bg-[radial-gradient(ellipse_at_50%_35%,#151F30_0%,#0B1220_75%)]"
+                className="flex h-full w-full flex-col items-center justify-center gap-3 bg-surface-raised"
                 aria-hidden
               >
-                <div className="relative flex size-20 items-center justify-center rounded-xl border border-dashed border-primary/50">
+                <div className="relative flex size-24 items-center justify-center">
+                  {/* corner brackets (AR viewfinder grammar) */}
+                  {["top-0 left-0 border-t-2 border-l-2 rounded-tl-md",
+                    "top-0 right-0 border-t-2 border-r-2 rounded-tr-md",
+                    "bottom-0 left-0 border-b-2 border-l-2 rounded-bl-md",
+                    "bottom-0 right-0 border-b-2 border-r-2 rounded-br-md"].map((c) => (
+                    <span key={c} className={`absolute size-6 border-primary/70 ${c}`} />
+                  ))}
                   <Camera className="size-8 text-primary" />
-                  <Scan className="absolute -bottom-2 -right-2 size-5 text-accent" />
+                  <Scan className="absolute -bottom-1 -right-1 size-5 text-accent" />
                 </div>
-                <p className="text-caption text-text-secondary">
+                <p className="px-8 text-center text-caption text-text-secondary">
                   {cameraUnavailable
                     ? t("cameraSetup.previewUnavailable")
                     : t("cameraSetup.previewHint")}
@@ -155,7 +196,7 @@ export function CameraSetupView({
             {/* Tracking status overlay */}
             {videoEl && (
               <div
-                className="pointer-events-none absolute left-2.5 top-2.5 flex items-center gap-1.5 rounded-full border border-border bg-surface-overlay/90 px-2.5 py-1 text-caption font-medium text-text-primary shadow-elevation-1"
+                className="pointer-events-none absolute left-2.5 top-2.5 flex items-center gap-1.5 rounded-full border border-overlay-border bg-overlay-surface px-2.5 py-1 text-caption font-medium text-overlay-text shadow-elevation-1 backdrop-blur-md"
                 role="status"
               >
                 {trackingReady ? (
@@ -171,10 +212,10 @@ export function CameraSetupView({
           </div>
         </div>
 
-        {/* C. Permission explanation + action */}
-        <div className="rounded-lg border border-border bg-surface p-4">
+        {/* C. Permission explanation + action — compact, one row + button */}
+        <div className="rounded-lg border border-border bg-surface p-4 shadow-elevation-1">
           <div className="flex items-start gap-3">
-            <span className="flex size-9 shrink-0 items-center justify-center rounded-md bg-primary-soft text-primary">
+            <span className="flex size-9 shrink-0 items-center justify-center rounded-sm bg-primary-soft text-primary">
               <Eye className="size-5" aria-hidden />
             </span>
             <p className="text-body leading-relaxed text-text-secondary">
@@ -184,6 +225,7 @@ export function CameraSetupView({
           {!active && !cameraUnavailable ? (
             <Button
               block
+              size="lg"
               className="mt-3"
               icon={<Camera className="size-4" aria-hidden />}
               onClick={enableCamera}
@@ -214,12 +256,12 @@ export function CameraSetupView({
           )}
         </div>
 
-        {/* D. Tracking readiness */}
-        <div className="rounded-lg border border-border bg-surface p-4">
-          <h2 className="text-body font-semibold text-text-primary">
+        {/* D. Tracking readiness — compact honest checklist, no card chrome */}
+        <div className="rounded-lg border border-border bg-surface p-4 shadow-elevation-1">
+          <h2 className="text-technical font-semibold uppercase tracking-[0.14em] text-text-secondary">
             {t("cameraSetup.readiness.heading")}
           </h2>
-          <ul className="mt-3 flex flex-col gap-2.5">
+          <ul className="mt-2.5 flex flex-col gap-2">
             <ReadinessRow
               icon={<Camera className="size-4" aria-hidden />}
               label={t("cameraSetup.readiness.permission")}
@@ -265,7 +307,8 @@ export function CameraSetupView({
           </ul>
         </div>
 
-        {/* E. Continue action — enabled only when checks pass */}
+        {/* E. Continue action — enabled only when checks pass; the Q010
+            touch-escape below is the recovery path when they never do. */}
         <Button
           block
           size="lg"
@@ -274,6 +317,17 @@ export function CameraSetupView({
         >
           {cameraUnavailable ? t("cameraSetup.continueTouch") : t("cameraSetup.continue")}
         </Button>
+        {touchEscapeReady && !canContinue && (
+          <Button
+            variant="secondary"
+            block
+            size="lg"
+            icon={<Hand className="size-4" aria-hidden />}
+            onClick={() => onContinue(false)}
+          >
+            {t("cameraSetup.continueTouch")}
+          </Button>
+        )}
       </div>
 
       {/* Hidden bridge host: owns camera + tracker lifecycle (Member 2/3) */}
@@ -319,11 +373,12 @@ function ReadinessRow({
           ? unavailableText
           : waitingText;
   return (
-    <li className="flex items-center gap-3">
-      <span className="flex size-8 shrink-0 items-center justify-center rounded-md bg-surface-raised text-text-secondary">
+    <li className="flex items-center gap-2.5">
+      <span className="flex size-7 shrink-0 items-center justify-center rounded-sm
+        border border-border bg-surface-raised text-text-secondary">
         {icon}
       </span>
-      <span className="min-w-0 flex-1 text-body text-text-primary">{label}</span>
+      <span className="min-w-0 flex-1 text-caption font-medium text-text-primary">{label}</span>
       <span
         className={`flex items-center gap-1.5 text-caption font-semibold ${tone}`}
         aria-live="polite"

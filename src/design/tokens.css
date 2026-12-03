@@ -1,110 +1,166 @@
 /*
- * Design tokens — Member 1 design system.
- * Approved direction: human-centered, professional, educational.
+ * Design tokens — Member 1 design system (Batch 2: premium visual identity).
+ *
+ * Direction: a premium, modern educational laboratory. Light mode is the
+ * default; the palette is warm white / graphite / technical teal / circuit
+ * green / amber with a restrained professional red for danger. Dark mode is
+ * a sophisticated graphite counterpart — no neon, no purple.
  *
  * Layer 1: raw semantic CSS custom properties, resolved per theme via
  * `data-theme` on <html>. Components use only these semantic vars.
- * Layer 2 (@theme at the bottom): Tailwind v4 mapping so tokens are usable
- * as utilities (bg-surface, text-primary, …). Keep the two layers in sync.
+ * Layer 2 (@theme inline, at the bottom): Tailwind v4 mapping so tokens are
+ * usable as utilities (bg-surface, text-primary, …). Keep layers in sync.
+ *
+ * `--color-primary` is the PRIMARY ACTION color (teal). The action
+ * indigo/cyan split from the previous identity is retired: one action
+ * color, one accent family per meaning.
  */
 
 :root,
 :root[data-theme="light"] {
   color-scheme: light;
 
+  /* Page + shell */
+  --color-page-background: #f5f5f0; /* warm white */
+  --color-app-background: #ffffff;
+
   /* Surfaces */
   --color-surface: #ffffff;
-  --color-surface-raised: #f8fafc;
+  --color-surface-raised: #f7f7f3;
   --color-surface-overlay: #ffffff;
+  --color-surface-hover: #efefea;
 
   /* Text */
-  --color-text-primary: #1e293b;
-  --color-text-secondary: #64748b;
+  --color-text-primary: #202c32; /* graphite */
+  --color-text-secondary: #5c6b73;
+  --color-text-muted: #8a959b;
   --color-text-inverse: #ffffff;
 
-  /* Brand */
-  --color-primary: #4f46e5;
-  --color-primary-strong: #4338ca;
-  --color-primary-soft: #eef2ff;
+  /* Primary action — technical teal */
+  --color-primary: #087f8c;
+  --color-primary-strong: #066b76;
+  --color-primary-soft: #e3f1f2;
   --color-on-primary: #ffffff;
 
-  /* Objective accent (warm amber) */
-  --color-accent: #b45309;
-  --color-accent-soft: #fef3c7;
+  /* Secondary accent — circuit green */
+  --color-secondary-accent: #246b45;
+  --color-secondary-accent-soft: #e4f0e8;
+
+  /* Objective/attention accent — amber */
+  --color-accent: #a56f16;
+  --color-accent-vivid: #d99c35;
+  --color-accent-soft: #faf0dc;
 
   /* Semantic */
-  --color-success: #15803d;
-  --color-success-soft: #dcfce7;
-  --color-danger: #b91c1c;
-  --color-danger-soft: #fee2e2;
-  --color-warning: #a16207;
-  --color-warning-soft: #fef9c3;
+  --color-success: #246b45;
+  --color-success-soft: #e4f0e8;
+  --color-danger: #b3261e;
+  --color-danger-soft: #f9e8e6;
+  --color-warning: #a56f16;
+  --color-warning-soft: #faf0dc;
 
   /* Borders */
-  --color-border: #e2e8f0;
-  --color-border-strong: #cbd5e1;
+  --color-border: #e3e3dd;
+  --color-border-strong: #c9cdc9;
 
-  /* Elevation (subtle; shadows serve hierarchy, not decoration) */
-  --shadow-1: 0 1px 2px rgb(15 23 42 / 0.06);
-  --shadow-2: 0 4px 12px rgb(15 23 42 / 0.08);
+  /* Elevation — quiet, layered shadows that read as paper */
+  --shadow-1: 0 1px 2px rgb(32 44 50 / 0.05), 0 1px 3px rgb(32 44 50 / 0.04);
+  --shadow-2: 0 4px 10px rgb(32 44 50 / 0.07), 0 2px 4px rgb(32 44 50 / 0.04);
+  --shadow-3: 0 12px 28px rgb(32 44 50 / 0.14), 0 4px 8px rgb(32 44 50 / 0.06);
 
-  /* Scrim behind dialogs / sheets over the camera feed */
-  --color-scrim: rgb(15 23 42 / 0.45);
+  /* Scrim behind dialogs / sheets */
+  --color-scrim: rgb(32 44 50 / 0.42);
+
+  /* Blueprint grid (very subtle on light) */
+  --color-grid: rgb(8 127 140 / 0.05);
+  --color-grid-strong: rgb(8 127 140 / 0.08);
+
+  /* Camera-overlay surfaces (AR workspace HUD). Translucent white with a
+     graphite tint so text stays readable over a live video feed while the
+     scene remains visible. */
+  --color-overlay-surface: rgb(255 255 255 / 0.88);
+  --color-overlay-surface-strong: rgb(255 255 255 / 0.94);
+  --color-overlay-border: rgb(32 44 50 / 0.14);
+  --color-overlay-text: #202c32;
+  --color-overlay-text-secondary: #43525a;
+  --color-overlay-scrim-gradient: linear-gradient(
+    to bottom,
+    rgb(32 44 50 / 0.28),
+    rgb(32 44 50 / 0.08) 45%,
+    rgb(32 44 50 / 0.22)
+  );
 }
 
 :root[data-theme="dark"] {
   color-scheme: dark;
 
-  /* Surfaces (reference-spec palette) */
-  --color-surface: #151f30;
-  --color-surface-raised: #202d3d;
-  --color-surface-overlay: #202d3d;
-  --color-surface-hover: #26364a;
+  /* Page + shell — deep graphite, not navy-black */
+  --color-page-background: #12181c;
+  --color-app-background: #1a2126;
+
+  /* Surfaces */
+  --color-surface: #20282d;
+  --color-surface-raised: #273036;
+  --color-surface-overlay: #222b30;
+  --color-surface-hover: #2d373d;
 
   /* Text */
-  --color-text-primary: #f1f5f9;
-  --color-text-secondary: #cbd5e1;
-  --color-text-muted: #91a1b5;
-  --color-text-inverse: #0b1220;
+  --color-text-primary: #eef1ee;
+  --color-text-secondary: #b0b9bd;
+  --color-text-muted: #7f8b91;
+  --color-text-inverse: #12181c;
 
-  /* Brand: cyan = technical/3D identity, action indigo = primary buttons */
-  --color-primary: #27c5d9;
-  --color-primary-strong: #38bdf8;
-  --color-primary-soft: #0f2e36;
-  --color-on-primary: #062024;
-  --color-action: #818cf8;
-  --color-action-strong: #7379e8;
-  --color-action-soft: #23284d;
-  --color-on-action: #ffffff;
+  /* Primary action — brighter teal for dark contrast, white text holds AA */
+  --color-primary: #4aa8b3;
+  --color-primary-strong: #63bbbf;
+  --color-primary-soft: #14333a;
+  --color-on-primary: #082a2f;
 
-  /* Objective accent (amber) */
-  --color-accent: #fbbf24;
+  /* Secondary accent — circuit green */
+  --color-secondary-accent: #5fae7f;
+  --color-secondary-accent-soft: #183124;
+
+  /* Objective/attention accent — amber */
+  --color-accent: #d9a94f;
+  --color-accent-vivid: #d99c35;
   --color-accent-soft: #33290f;
 
   /* Semantic */
-  --color-success: #4ade80;
-  --color-success-soft: #143020;
-  --color-danger: #f87171;
-  --color-danger-soft: #3a1a1a;
-  --color-warning: #fbbf24;
+  --color-success: #5fae7f;
+  --color-success-soft: #183124;
+  --color-danger: #e07a72;
+  --color-danger-soft: #3a1d1a;
+  --color-warning: #d9a94f;
   --color-warning-soft: #33290f;
 
-  /* Borders + engineering grid */
-  --color-border: #29384b;
-  --color-border-strong: #3a4d63;
-  --color-grid: rgb(39 197 217 / 0.055);
-  --color-grid-strong: rgb(39 197 217 / 0.09);
+  /* Borders */
+  --color-border: #333d43;
+  --color-border-strong: #475359;
 
-  /* App shell backgrounds */
-  --color-app-background: #0b1424;
-  --color-page-background: #0b1220;
-
-  /* Elevation (soft, restrained) */
-  --shadow-1: 0 8px 24px rgb(0 0 0 / 0.24);
-  --shadow-2: 0 10px 28px rgb(0 0 0 / 0.35);
+  /* Elevation — deeper, still soft */
+  --shadow-1: 0 1px 2px rgb(0 0 0 / 0.25);
+  --shadow-2: 0 4px 12px rgb(0 0 0 / 0.32);
+  --shadow-3: 0 12px 28px rgb(0 0 0 / 0.45), 0 4px 10px rgb(0 0 0 / 0.3);
 
   /* Scrim */
   --color-scrim: rgb(0 0 0 / 0.55);
+
+  /* Blueprint grid */
+  --color-grid: rgb(74 168 179 / 0.05);
+  --color-grid-strong: rgb(74 168 179 / 0.09);
+
+  /* Camera-overlay surfaces: translucent graphite over the video feed. */
+  --color-overlay-surface: rgb(26 33 38 / 0.82);
+  --color-overlay-surface-strong: rgb(26 33 38 / 0.92);
+  --color-overlay-border: rgb(238 241 238 / 0.16);
+  --color-overlay-text: #eef1ee;
+  --color-overlay-text-secondary: #c4ccc9;
+  --color-overlay-scrim-gradient: linear-gradient(
+    to bottom,
+    rgb(0 0 0 / 0.4),
+    rgb(0 0 0 / 0.12) 45%,
+    rgb(0 0 0 / 0.34)
+  );
 }
 
 /* ---------- Tailwind v4 theme mapping (CSS-first, no config file) ---------- */
@@ -113,23 +169,22 @@
   --color-surface-raised: var(--color-surface-raised);
   --color-surface-overlay: var(--color-surface-overlay);
   --color-surface-hover: var(--color-surface-hover);
-  --color-text-muted: var(--color-text-muted);
-  --color-action: var(--color-action);
-  --color-action-strong: var(--color-action-strong);
-  --color-action-soft: var(--color-action-soft);
-  --color-on-action: var(--color-on-action);
   --color-app: var(--color-app-background);
   --color-page: var(--color-page-background);
   --color-grid: var(--color-grid);
   --color-grid-strong: var(--color-grid-strong);
   --color-text-primary: var(--color-text-primary);
   --color-text-secondary: var(--color-text-secondary);
+  --color-text-muted: var(--color-text-muted);
   --color-text-inverse: var(--color-text-inverse);
   --color-primary: var(--color-primary);
   --color-primary-strong: var(--color-primary-strong);
   --color-primary-soft: var(--color-primary-soft);
   --color-on-primary: var(--color-on-primary);
+  --color-secondary-accent: var(--color-secondary-accent);
+  --color-secondary-accent-soft: var(--color-secondary-accent-soft);
   --color-accent: var(--color-accent);
+  --color-accent-vivid: var(--color-accent-vivid);
   --color-accent-soft: var(--color-accent-soft);
   --color-success: var(--color-success);
   --color-success-soft: var(--color-success-soft);
@@ -140,25 +195,36 @@
   --color-border: var(--color-border);
   --color-border-strong: var(--color-border-strong);
   --color-scrim: var(--color-scrim);
+  --color-overlay-surface: var(--color-overlay-surface);
+  --color-overlay-surface-strong: var(--color-overlay-surface-strong);
+  --color-overlay-border: var(--color-overlay-border);
+  --color-overlay-text: var(--color-overlay-text);
+  --color-overlay-text-secondary: var(--color-overlay-text-secondary);
 
-  /* Typography scale */
-  --text-display: 1.75rem; /* 28px */
-  --text-title: 1.375rem; /* 22px */
-  --text-body-lg: 1.0625rem; /* 17px */
-  --text-body: 0.9375rem; /* 15px */
-  --text-caption: 0.8125rem; /* 13px */
+  /* Typography scale — restrained hierarchy, no oversized display type */
+  --text-display: 1.625rem; /* 26px — screen titles */
+  --text-title: 1.25rem; /* 20px — page headers */
+  --text-subtitle: 1.0625rem; /* 17px — card/section headings */
+  --text-body-lg: 1rem; /* 16px — lead paragraphs */
+  --text-body: 0.9375rem; /* 15px — default body */
+  --text-caption: 0.8125rem; /* 13px — secondary/labels */
+  --text-technical: 0.75rem; /* 12px — mono technical labels */
+  --font-sans: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue",
+    Arial, sans-serif;
   --font-mono: ui-monospace, "SF Mono", "Cascadia Code", Menlo, Consolas, monospace;
 
-  /* Spacing: Tailwind v4's default scale is already 4px-based; no override needed. */
+  /* Spacing: Tailwind v4's default 4px scale is kept. */
 
-  /* Radius */
-  --radius-sm: 0.5rem; /* 8px */
-  --radius-md: 0.75rem; /* 12px */
-  --radius-lg: 1rem; /* 16px */
+  /* Radius — restrained, consistent */
+  --radius-sm: 0.5rem; /* 8px — chips, small controls */
+  --radius-md: 0.625rem; /* 10px — buttons, inputs */
+  --radius-lg: 0.875rem; /* 14px — cards, sheets */
+  --radius-xl: 1.25rem; /* 20px — dialogs, floating panels */
 
   /* Elevation */
   --shadow-elevation-1: var(--shadow-1);
   --shadow-elevation-2: var(--shadow-2);
+  --shadow-elevation-3: var(--shadow-3);
 }
 
 /* ---------- Base application of tokens ---------- */
@@ -174,18 +240,21 @@
 body {
   background: var(--color-page-background);
   color: var(--color-text-primary);
-  font-family:
-    Inter,
-    system-ui,
-    -apple-system,
-    "Segoe UI",
-    Roboto,
-    sans-serif;
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
 }
 
 :focus-visible {
   outline: 2px solid var(--color-primary);
   outline-offset: 2px;
+}
+
+/* Technical labels: uppercase tracking, mono — for logic values and
+   measurements used sparingly. */
+.text-technical {
+  font-family: var(--font-mono);
+  font-size: var(--text-technical);
+  letter-spacing: 0.02em;
 }
 
 @media (prefers-reduced-motion: reduce) {

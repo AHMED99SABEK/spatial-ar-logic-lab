@@ -9,11 +9,11 @@ export interface BadgeProps extends HTMLAttributes<HTMLSpanElement> {
 
 const toneClasses: Record<BadgeTone, string> = {
   neutral: "bg-surface-raised text-text-secondary border-border",
-  success: "bg-success-soft text-success border-transparent",
-  warning: "bg-warning-soft text-warning border-transparent",
-  danger: "bg-danger-soft text-danger border-transparent",
-  accent: "bg-accent-soft text-accent border-transparent",
-  primary: "bg-primary-soft text-primary border-transparent",
+  success: "bg-success-soft text-success border-success/25",
+  warning: "bg-warning-soft text-warning border-warning/25",
+  danger: "bg-danger-soft text-danger border-danger/25",
+  accent: "bg-accent-soft text-accent border-accent/25",
+  primary: "bg-primary-soft text-primary border-primary/25",
 };
 
 /** Small status label. Content comes from the caller — pass localized text. */

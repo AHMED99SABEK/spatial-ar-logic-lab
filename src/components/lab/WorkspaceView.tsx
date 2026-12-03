@@ -1,16 +1,15 @@
-import { Check, Home, RotateCcw, FlaskConical, Wrench, Hand } from "lucide-react";
+import { Check, Hand } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { LabScene } from "../../scene/LabScene";
 import { HandInputBridge } from "../../scene/HandInputBridge";
 import { useAppStore } from "../../store/useAppStore";
 import { useT } from "../../i18n";
-import { Dialog, DialogClose, DialogContent, DialogTrigger, IconButton, Tooltip, Button } from "../ui";
-import { ObjectiveCard } from "./ObjectiveCard";
-import { TrackingChip } from "./TrackingChip";
 import { TutorPanel } from "./TutorPanel";
 import { CompletionOverlay } from "./CompletionOverlay";
-import { GateSelector } from "./GateSelector";
-import { BottomSheet } from "./BottomSheet";
+import { WorkspaceToolbar } from "./WorkspaceToolbar";
+import { ObjectivePanel } from "./ObjectivePanel";
+import { StatusPills } from "./StatusPills";
+import { ComponentTray } from "./ComponentTray";
 import { createLessonFlow, describeTestResult } from "./lessonFlow";
 import { evaluateCircuit } from "../../types/circuit";
 import type { InteractionFrame, PlacementOutcome } from "../../types/interaction";
@@ -24,14 +23,14 @@ type Feedback = "invalid" | "cancelled" | "trackingLost" | "cameraInterrupted" |
  * the scene), emits SceneCommands over the frozen channel, and advances
  * the lesson through the shared store.
  *
- * Layers (spec §2): A top HUD (back, lab title, real camera/tracking
- * status, reset + hand-tracking controls); B collapsible objective card;
- * C the 3D viewport (camera-first, desk-style — camera-RELATIVE, not
- * world-anchored AR); D the floating AI assistant (TutorPanel, bottom-
- * right, clear of the circuit midsection); E the shared expandable
- * BottomSheet (collapsed/half/expanded) hosting Build and Test modes —
+ * Batch 3A layout — the scene is the primary content, the HUD is a thin
+ * floating layer: a compact toolbar (back + title + status pills + hand
+ * toggle + reset), a compact objective panel under it, one-line recovery
+ * notices, and the collapsible component tray with the mode switch and
+ * gate tiles; the AI tutor sits to the LEFT of the tray's control column
+ * (bottom-left), never overlapping it in either tray state. Build/Test
  * mode switches never reset circuit state or lesson progress (all state
- * lives in the store; the sheet is pure layout).
+ * lives in the store; the tray is pure layout).
  *
  * Correction B (evaluator contract): evaluateCircuit is context-free, so
  * before both gates are placed its result is presented as a clearly-labeled
@@ -170,7 +169,7 @@ export function WorkspaceView({ onExit }: { onExit: () => void }) {
     [inputA, inputB, setInputA, setInputB, lessonFlow]
   );
 
-  const inBuild = labMode === "build" && lessonPhase !== "complete";
+  const inTest = labMode === "test" && lessonPhase !== "complete";
   const showFeedback = feedback ?? recovery;
 
   // HIGH/LOW state labels (spec §4) — text, not color alone.
@@ -184,23 +183,54 @@ export function WorkspaceView({ onExit }: { onExit: () => void }) {
         aria-pressed={value === 1}
         aria-label={`${t("workspace.input")} ${which.toUpperCase()}`}
         onClick={toggle}
-        className={`min-h-11 min-w-14 rounded-md border px-3 font-mono text-body font-semibold transition-colors
+        className={`flex min-h-11 min-w-16 items-center gap-1.5 rounded-md border px-2.5
+          font-mono text-body font-semibold transition-all duration-150 active:scale-95
           focus-visible:outline-2 focus-visible:outline-primary focus-visible:outline-offset-2
           ${
             value === 1
-              ? "border-action bg-action text-on-action"
-              : "border-border bg-surface-raised text-text-primary hover:border-border-strong"
+              ? "border-primary bg-primary text-on-primary hover:bg-primary-strong"
+              : "border-overlay-border bg-overlay-surface text-overlay-text hover:border-border-strong hover:bg-overlay-surface-strong"
           }`}
       >
-        {which.toUpperCase()} = {value}
+        <span aria-hidden className="opacity-80">{which.toUpperCase()}</span>
+        <span>=</span>
+        <span>{value}</span>
       </button>
     );
   };
 
+  // Objective-panel expanded preview: the Y readout relevant to the mode —
+  // a clearly-labeled TARGET preview while building (correction B), the
+  // real circuit's levels once assembled.
+  const objectivePreview = (
+    <div className="flex items-center gap-2 rounded-md border border-overlay-border bg-overlay-surface/60
+      px-2 py-1.5">
+      {inTest || circuitComplete ? (
+        <>
+          {inputSwitch("a")}
+          {inputSwitch("b")}
+          <span className="ml-auto flex items-center gap-1.5 font-mono text-caption text-overlay-text-secondary">
+            G1 {level(andOutput)}
+          </span>
+          <span className="flex items-center gap-1.5 font-mono text-body font-semibold text-accent">
+            Y {level(finalOutput)}
+          </span>
+        </>
+      ) : (
+        <>
+          <span className="font-mono text-body font-semibold text-accent">Y = {finalOutput}</span>
+          <span className="text-[11px] leading-tight text-overlay-text-secondary">
+            {t("workspace.explorePreview")}
+          </span>
+        </>
+      )}
+    </div>
+  );
+
   return (
-    <div className="relative h-full w-full overflow-hidden bg-page">
-      {/* C. 3D viewport — LabScene renders the camera feed (videoElement)
-          under a transparent canvas with the board, gates, sockets, traces,
+    <div className="relative h-full w-full overflow-x-clip bg-page">
+      {/* Scene layer — LabScene renders the camera feed (videoElement) under
+          a transparent canvas with the board, gates, sockets, traces,
           switches, LED, staging area and perimeter handle. Camera-RELATIVE
           desk view (not world-anchored AR). The bridge owns the camera/
           tracker lifecycle and the hand reticle; failures degrade to
@@ -222,104 +252,37 @@ export function WorkspaceView({ onExit }: { onExit: () => void }) {
         </div>
       </HandInputBridge>
 
-      {/* A. Top HUD */}
-      <div className="pointer-events-none absolute inset-x-3 top-3 z-10 flex flex-col gap-2">
-        {/* Lab title row (spec 2A) */}
-        <div className="flex items-center gap-2">
-          <div className="pointer-events-auto">
-            <Dialog>
-              <DialogTrigger asChild>
-                <IconButton
-                  aria-label={t("workspace.backToHome")}
-                  className="bg-surface-overlay/90 shadow-elevation-2"
-                >
-                  <Home className="size-5" aria-hidden />
-                </IconButton>
-              </DialogTrigger>
-              <DialogContent title={t("workspace.exitConfirmTitle")} closeLabel={t("workspace.cancel")}>
-                <p>{t("workspace.exitConfirmBody")}</p>
-                <div className="mt-4 flex gap-2">
-                  <DialogClose asChild>
-                    <Button variant="secondary" block>
-                      {t("workspace.exitStay")}
-                    </Button>
-                  </DialogClose>
-                  <DialogClose asChild>
-                      <Button variant="danger" block onClick={exitLesson}>
-                        {t("workspace.exitLeave")}
-                      </Button>
-                  </DialogClose>
-                </div>
-              </DialogContent>
-            </Dialog>
-          </div>
-          <span
-            className="truncate rounded-full border border-border bg-surface-overlay/90 px-3 py-1.5
-              text-caption font-semibold text-text-primary shadow-elevation-1"
-          >
-            {t("labSelect.circuitLab.title")}
-          </span>
-        </div>
+      {/* Compact floating toolbar: back + title + status pills + hand + reset */}
+      <WorkspaceToolbar
+        onExit={exitLesson}
+        onReset={restartSession}
+        handActive={handActive}
+        onToggleHand={() => setHandActive((on) => !on)}
+        statusPills={<StatusPills />}
+      />
 
-        {/* B. Objective card (collapsible) */}
-        <ObjectiveCard />
-
-        {/* Status + controls */}
-        <div className="flex items-center justify-between gap-2">
-          <div className="pointer-events-auto flex flex-wrap items-center gap-1.5">
-            <TrackingChip />
-            <Tooltip content={handActive ? t("workspace.handTrackingOff") : t("workspace.handTrackingOn")}>
-              <IconButton
-                aria-label={handActive ? t("workspace.handTrackingOff") : t("workspace.handTrackingOn")}
-                aria-pressed={handActive}
-                onClick={() => setHandActive((on) => !on)}
-                className="bg-surface-overlay/90 shadow-elevation-2"
-              >
-                <Hand
-                  className={`size-5 ${handActive ? "text-primary" : "text-text-secondary"}`}
-                  aria-hidden
-                />
-              </IconButton>
-            </Tooltip>
-          </div>
-          <div className="pointer-events-auto flex items-center gap-1.5">
-            <Tooltip content={t("workspace.reset")}>
-              <Dialog>
-                <DialogTrigger asChild>
-                  <IconButton
-                    aria-label={t("workspace.reset")}
-                    className="bg-surface-overlay/90 shadow-elevation-2"
-                  >
-                    <RotateCcw className="size-5" aria-hidden />
-                  </IconButton>
-                </DialogTrigger>
-                <DialogContent
-                  title={t("workspace.resetConfirmTitle")}
-                  closeLabel={t("workspace.cancel")}
-                >
-                  <p>{t("workspace.resetConfirmBody")}</p>
-                  <div className="mt-4 flex gap-2">
-                    <Button variant="secondary" block onClick={() => undefined /* Radix close handles it */}>
-                      {t("workspace.cancel")}
-                    </Button>
-                    <Button variant="danger" block onClick={restartSession}>
-                      {t("workspace.resetConfirm")}
-                    </Button>
-                  </div>
-                </DialogContent>
-              </Dialog>
-            </Tooltip>
-          </div>
-        </div>
+      {/* Compact objective panel under the toolbar — the one instruction
+          surface (STEP N OF 3 + task + hairline progress). Below the pills
+          row on phones (status pills wrap to a second row at <sm), with the
+          same gap-2 rhythm the toolbar uses between its clusters. */}
+      <div className="pointer-events-none absolute inset-x-2
+        top-[calc(5.25rem+env(safe-area-inset-top))] z-10 flex flex-col gap-2
+        sm:top-[calc(3.25rem+env(safe-area-inset-top))]">
+        <ObjectivePanel preview={objectivePreview} />
       </div>
 
-      {/* Objective-completion success banner — engine-confirmed only. */}
+      {/* Objective-completion success notice — engine-confirmed only.
+          Sits below the objective panel; one surface at a time. */}
       {successBanner && !showFeedback && (
-        <div className="pointer-events-none absolute inset-x-3 top-[10.5rem] z-10">
+        <div
+          className="pointer-events-none absolute inset-x-2
+            top-[calc(9.75rem+env(safe-area-inset-top))] z-10
+            sm:top-[calc(7.75rem+env(safe-area-inset-top))]"
+        >
           <p
             role="status"
-            className="flex items-start gap-2 rounded-md border border-success/40 bg-success-soft px-3 py-2
-              text-caption font-medium text-success shadow-elevation-1"
+            className="inline-flex items-start gap-2 rounded-md border border-success/40 bg-success-soft/95
+              px-3 py-1.5 text-caption font-medium text-success shadow-elevation-1 backdrop-blur-sm"
           >
             <Check className="mt-0.5 size-4 shrink-0" aria-hidden />
             {successBanner}
@@ -327,13 +290,20 @@ export function WorkspaceView({ onExit }: { onExit: () => void }) {
         </div>
       )}
 
-      {/* Non-blocking feedback banner (Phase C) — one surface at a time. */}
+      {/* Compact recovery / placement feedback — one surface at a time; a
+          single action line, not a full-width banner. */}
       {showFeedback && (
-        <div className="pointer-events-none absolute inset-x-3 top-[10.5rem] z-10">
+        <div
+          className="pointer-events-none absolute inset-x-2
+            top-[calc(9.75rem+env(safe-area-inset-top))] z-10
+            sm:top-[calc(7.75rem+env(safe-area-inset-top))]"
+        >
           <p
             role="status"
-            className="rounded-md border border-warning/40 bg-warning-soft px-3 py-2 text-caption text-warning shadow-elevation-1"
+            className="inline-flex items-start gap-2 rounded-md border border-warning/40 bg-warning-soft/95
+              px-3 py-1.5 text-caption text-warning shadow-elevation-1 backdrop-blur-sm"
           >
+            <Hand className="mt-0.5 size-4 shrink-0" aria-hidden />
             {showFeedback === "invalid"
               ? t("workspace.invalidPlacement")
               : showFeedback === "cancelled"
@@ -345,102 +315,50 @@ export function WorkspaceView({ onExit }: { onExit: () => void }) {
         </div>
       )}
 
-      {/* E. Shared expandable bottom sheet — Build/Test modes live here;
-          sheet position and mode switches never touch circuit state. */}
-      <BottomSheet
-        modeLabel={inBuild ? t("workspace.buildMode") : t("workspace.testMode")}
-        modeIcon={
-          inBuild ? <Wrench className="size-4 text-primary" aria-hidden /> : (
-            <FlaskConical className="size-4 text-accent" aria-hidden />
-          )
-        }
-        half={
-          inBuild ? (
-            <div className="flex flex-col gap-3">
-              {/* Input exploration (correction B): preview is clearly labeled;
-                  it shows the target circuit's response, not learner output. */}
-              <div className="rounded-md border border-border bg-surface-raised p-2.5">
-                <div className="flex items-center gap-2">
-                  <span className="text-caption font-semibold text-text-primary">
-                    {t("workspace.exploreTitle")}
-                  </span>
-                  <span className="ml-auto font-mono text-caption text-accent">Y = {finalOutput}</span>
-                </div>
-                <div className="mt-2 flex items-center gap-2">
-                  {inputSwitch("a")}
-                  {inputSwitch("b")}
-                  <span className="ml-auto text-[11px] leading-tight text-text-secondary">
-                    {circuitComplete ? t("workspace.circuitReady") : t("workspace.explorePreview")}
-                  </span>
-                </div>
-              </div>
-              <GateSelector canvasHostRef={cameraHostRef} />
-            </div>
-          ) : (
-            <div className="flex flex-col gap-2">
-              <div className="flex flex-wrap items-center gap-2">
-                {inputSwitch("a")}
-                {inputSwitch("b")}
-                {/* Intermediate AND output (G1) + final output, with HIGH/LOW labels */}
-                <span className="ml-auto flex items-center gap-1.5 font-mono text-caption text-text-secondary">
-                  G1 {level(andOutput)}
-                </span>
-                <span className="flex items-center gap-1.5 font-mono text-body font-semibold text-accent">
-                  Y {level(finalOutput)}
-                </span>
-              </div>
-              <p className="text-caption text-text-secondary">
-                {t("workspace.testProgress", { done: lessonFlow.guidedTestStep() })}
-              </p>
-              {testFeedback && lessonPhase === "run-tests" && (
-                <p
-                  role="status"
-                  className={`rounded-md px-3 py-2 text-caption ${
-                    testFeedback === "other"
-                      ? "bg-warning-soft text-warning"
-                      : "bg-success-soft text-success"
-                  }`}
-                >
-                  {testFeedback === "case1"
-                    ? t("workspace.testPassed")
-                    : testFeedback === "case2"
-                      ? t("workspace.testPassed2")
-                      : t("workspace.testWrong")}
-                </p>
-              )}
-            </div>
-          )
-        }
-        expanded={
-          inBuild ? (
-            <p className="text-caption leading-relaxed text-text-secondary">
-              {t("workspace.explorePreview")}
-            </p>
-          ) : (
+      {/* D. AI Tutor + E. component tray — one shared bottom dock (Batch 3A
+          §9): the tutor button lives in a column directly ABOVE the tray
+          (left-aligned, beside the tray's expand control), so it can never
+          overlap the tray or the scene center in either tray state; when the
+          tray expands, the whole dock moves down together and the tutor
+          stays visible above it. On ≥lg the tray moves to a right-hand rail
+          and the tutor keeps the bottom-left corner of the scene.
+          sessionKey: remounts with a fresh chat + cancelled in-flight
+          request on every session reset (D021 Tasks B/C).
+          reviewPending: "Ask AI to Review" from the completion overlay
+          (D021 Task D); TutorPanel consumes it once (B2-03). */}
+      <div className="pointer-events-none absolute inset-x-2
+        bottom-[calc(0.5rem+env(safe-area-inset-bottom))] z-10 flex w-auto flex-col-reverse items-start
+        gap-2 lg:inset-x-auto lg:left-3 lg:bottom-3 lg:max-w-[22rem]">
+        <ComponentTray
+          canvasHostRef={cameraHostRef}
+          expandedContent={
+          inTest ? (
             <div className="flex flex-col gap-2">
               {/* Truth-table exploration: all four combos via the evaluator;
-                  guided cases stay the checkpoints. */}
-              <table className="w-full rounded-md border border-border bg-surface-raised text-caption">
+                  guided cases stay the checkpoints. Secondary content —
+                  the primary A/B + G1/Y row stays visible while collapsed. */}
+              <table className="w-full overflow-hidden rounded-md border border-overlay-border bg-overlay-surface/70
+                font-mono text-caption text-overlay-text">
                 <caption className="sr-only">{t("workspace.guidedNote")}</caption>
                 <thead>
-                  <tr className="text-text-secondary">
+                  <tr className="border-b border-overlay-border text-overlay-text-secondary">
                     <th scope="col" className="px-2 py-1.5 text-left font-medium">{t("workspace.truthTableHeaderA")}</th>
                     <th scope="col" className="px-2 py-1.5 text-left font-medium">{t("workspace.truthTableHeaderB")}</th>
                     <th scope="col" className="px-2 py-1.5 text-left font-medium">G1</th>
                     <th scope="col" className="px-2 py-1.5 text-left font-medium">{t("workspace.truthTableHeaderY")}</th>
                   </tr>
                 </thead>
-                <tbody className="font-mono text-text-primary">
+                <tbody>
                   {([0, 1] as const).flatMap((a) =>
                     ([0, 1] as const).map((b) => {
                       const r = evaluateCircuit({ a, b });
                       const guided = (a === 1 && b === 1) || (a === 0 && b === 1);
                       return (
-                        <tr key={`${a}${b}`} className={guided ? "bg-success-soft/60" : ""}>
+                        <tr key={`${a}${b}`} className={guided ? "bg-success-soft/50" : ""}>
                           <td className="px-2 py-1.5">{a}</td>
                           <td className="px-2 py-1.5">{b}</td>
                           <td className="px-2 py-1.5">{r.andOutput}</td>
-                          <td className="px-2 py-1.5">{r.finalOutput}</td>
+                          <td className="px-2 py-1.5 font-semibold text-accent">{r.finalOutput}</td>
                         </tr>
                       );
                     })
@@ -448,19 +366,67 @@ export function WorkspaceView({ onExit }: { onExit: () => void }) {
                 </tbody>
               </table>
               {lessonPhase === "run-tests" && (
-                <p className="text-[11px] leading-tight text-text-secondary">{t("workspace.guidedNote")}</p>
+                <p className="text-[11px] leading-tight text-overlay-text-secondary">{t("workspace.guidedNote")}</p>
               )}
+            </div>
+          ) : (
+            <div className="flex flex-col gap-2">
+              {/* Gate explanations (tray expanded state, Batch 3A §7) */}
+              <p className="text-[11px] leading-snug text-overlay-text-secondary">
+                {t("workspace.hud.gateHint.and")} · {t("workspace.hud.gateHint.xor")}
+              </p>
             </div>
           )
         }
-      />
+      >
+        {/* Always-visible mode controls. Test: the A/B toggles + G1/Y levels
+            row so learners can drive inputs while watching the circuit, tray
+            collapsed or not. Build: the target-preview line. */}
+        {inTest ? (
+          <div className="flex flex-col gap-1.5">
+            <div className="flex flex-wrap items-center gap-2">
+              {inputSwitch("a")}
+              {inputSwitch("b")}
+              <span className="ml-auto flex items-center gap-1.5 font-mono text-caption text-overlay-text-secondary">
+                G1 {level(andOutput)}
+              </span>
+              <span className="flex items-center gap-1.5 font-mono text-body font-semibold text-accent">
+                Y {level(finalOutput)}
+              </span>
+            </div>
+            <p className="text-technical text-overlay-text-secondary">
+              {t("workspace.testProgress", { done: lessonFlow.guidedTestStep() })}
+            </p>
+            {testFeedback && lessonPhase === "run-tests" && (
+              <p
+                role="status"
+                className={`rounded-md border px-3 py-1.5 text-caption ${
+                  testFeedback === "other"
+                    ? "border-warning/40 bg-warning-soft text-warning"
+                    : "border-success/40 bg-success-soft text-success"
+                }`}
+              >
+                {testFeedback === "case1"
+                  ? t("workspace.testPassed")
+                  : testFeedback === "case2"
+                    ? t("workspace.testPassed2")
+                    : t("workspace.testWrong")}
+              </p>
+            )}
+          </div>
+        ) : (
+          <p className="text-[11px] leading-tight text-overlay-text-secondary">
+            {circuitComplete ? t("workspace.circuitReady") : t("workspace.explorePreview")}
+          </p>
+        )}
+      </ComponentTray>
 
-      {/* D. Floating AI assistant (bottom-right, clear of the circuit).
-          sessionKey: remounts with a fresh chat + cancelled in-flight
-          request on every session reset (D021 Tasks B/C).
-          reviewPending: "Ask AI to Review" from the completion overlay
-          (D021 Task D); TutorPanel consumes it once (B2-03). */}
-      <TutorPanel key={sessionKey} reviewPending={tutorReviewPending} onReviewConsumed={clearTutorReviewPending} />
+        {/* Tutor FAB rides the dock's flex-col-reverse: visually ABOVE the
+            tray, left-aligned; pointer-events re-enabled per element. */}
+        <div className="pointer-events-auto flex items-center gap-2">
+          <TutorPanel key={sessionKey} reviewPending={tutorReviewPending} onReviewConsumed={clearTutorReviewPending} />
+        </div>
+      </div>
 
       {lessonPhase === "complete" && !completionDismissed && (
         <CompletionOverlay

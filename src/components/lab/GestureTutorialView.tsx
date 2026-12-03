@@ -69,7 +69,7 @@ export function GestureTutorialView({
       dot.style.top = `${frame.normalizedPointer.y * 100}%`;
       dot.style.opacity = "1";
     }
-    if (pinch) pinch.textContent = frame.grabActive ? "🤏" : "🖐";
+    if (pinch) pinch.textContent = "";
   }, []);
 
   // Record real gesture events against the current step (truthful feedback):
@@ -155,9 +155,9 @@ export function GestureTutorialView({
 
   return (
     <div className="relative flex h-full flex-col overflow-y-auto overflow-x-hidden">
-      {/* Blueprint grid backdrop (Pages 01–03 consistency) */}
+      {/* Blueprint grid backdrop (subtle, consistent across pages) */}
       <div
-        className="pointer-events-none absolute inset-0 opacity-[0.05]"
+        className="pointer-events-none absolute inset-0 opacity-[0.5]"
         style={{
           backgroundImage:
             "linear-gradient(var(--color-grid) 1px, transparent 1px), linear-gradient(90deg, var(--color-grid) 1px, transparent 1px)",
@@ -185,10 +185,10 @@ export function GestureTutorialView({
         {!showCompletion ? (
           <>
             {/* C. Gesture demonstration */}
-            <article className="overflow-hidden rounded-lg border border-border bg-surface">
+            <article className="overflow-hidden rounded-lg border border-border bg-surface shadow-elevation-1">
               {/* Illustration stage (also the live tracking surface) */}
               <div
-                className="relative aspect-[4/3] w-full overflow-hidden border-b border-border bg-[radial-gradient(ellipse_at_50%_40%,#151F30_0%,#0B1220_75%)]"
+                className="relative aspect-[4/3] w-full overflow-hidden border-b border-border bg-surface-raised"
                 role="img"
                 aria-label={t(`tutorial.steps.${steps[step].key}.illustrationLabel`)}
               >
@@ -204,10 +204,10 @@ export function GestureTutorialView({
                       aria-hidden
                     />
                     <span
-                      className="pointer-events-none absolute right-2.5 top-2.5 flex items-center gap-1.5 rounded-full border border-border bg-surface-overlay/90 px-2.5 py-1 text-caption text-text-primary"
+                      className="pointer-events-none absolute right-2.5 top-2.5 flex items-center gap-1.5 rounded-full border border-overlay-border bg-overlay-surface px-2.5 py-1 text-caption text-overlay-text backdrop-blur-md"
                       role="status"
                     >
-                      <span id="gesture-tutorial-pinch" aria-hidden>🖐</span>
+                      <span id="gesture-tutorial-pinch" className="text-caption" aria-hidden />
                       {t("tutorial.liveTracking")}
                     </span>
                   </>
@@ -215,10 +215,10 @@ export function GestureTutorialView({
               </div>
 
               <div className="p-4">
-                <p className="text-caption font-semibold uppercase tracking-wide text-primary">
+                <p className="text-technical font-semibold uppercase tracking-wider text-primary">
                   {t("tutorial.stepLabel", { current: step + 1, total: STEP_COUNT })}
                 </p>
-                <h2 className="mt-1 text-body-lg font-semibold text-text-primary">
+                <h2 className="mt-1 text-subtitle font-semibold text-text-primary">
                   {t(`tutorial.steps.${steps[step].key}.title`)}
                 </h2>
                 <p className="mt-1.5 text-body leading-relaxed text-text-secondary">
@@ -256,7 +256,7 @@ export function GestureTutorialView({
             </article>
 
             {/* D. Tutorial progress + navigation */}
-            <div className="rounded-lg border border-border bg-surface p-4">
+            <div className="rounded-lg border border-border bg-surface p-4 shadow-elevation-1">
               <ProgressIndicator
                 value={(step + 1) / STEP_COUNT}
                 label={t("tutorial.stepLabel", { current: step + 1, total: STEP_COUNT })}
@@ -286,12 +286,12 @@ export function GestureTutorialView({
           </>
         ) : (
           /* E. Completion */
-          <article className="flex flex-1 flex-col items-center justify-center gap-4 rounded-lg border border-success/40 bg-surface p-8 text-center">
+          <article className="flex flex-1 flex-col items-center justify-center gap-4 rounded-lg border border-success/30 bg-surface p-8 text-center shadow-elevation-1">
             <span className="flex size-16 items-center justify-center rounded-full bg-success-soft text-success">
               <Check className="size-8" aria-hidden />
             </span>
             <div>
-              <h2 className="text-body-lg font-semibold text-text-primary">
+              <h2 className="text-subtitle font-semibold text-text-primary">
                 {t("tutorial.completeTitle")}
               </h2>
               <p className="mt-1.5 text-body leading-relaxed text-text-secondary">
@@ -322,33 +322,54 @@ export function GestureTutorialView({
   );
 }
 
-/* ---------- Gesture illustrations (SVG, consistent line style) ---------- */
+/* ---------- Gesture illustrations (SVG, token-colored, animated) ---------- */
 
-function HandBase({ pinchGap }: { pinchGap: number }) {
-  // Simple stylized hand: palm + five digits; thumb-index gap animates.
+const HAND_STROKE = "var(--color-primary)";
+const HAND_NODE = "var(--color-accent-vivid)";
+const MOTION = "var(--color-secondary-accent)";
+
+function HandBase({ pinchGap, animate }: { pinchGap: number; animate?: boolean }) {
+  // Stylized hand: palm + fingers; the thumb-index gap is the pinch state.
+  // Animated between open/pinched on the pinch step (halts under
+  // prefers-reduced-motion via the CSS rule below).
   return (
-    <svg viewBox="0 0 120 120" className="h-36 w-36" fill="none" aria-hidden>
-      <g stroke="#27C5D9" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round">
-        {/* palm */}
-        <path d="M38 66 Q38 44 52 44 Q66 44 66 66 L66 84 Q66 96 52 96 Q38 96 38 84 Z" />
-        {/* fingers */}
-        <path d="M44 44 L44 26" />
-        <path d="M52 42 L52 22" />
-        <path d="M60 44 L60 26" />
-        {/* thumb — position driven by pinchGap */}
-        <path d={`M40 60 Q28 ${52 + pinchGap} 34 ${38 + pinchGap}`} />
-        {/* index finger tip marker */}
-        <circle cx="44" cy="26" r="3" fill="#668CFF" stroke="none" />
-        <circle cx={34} cy={38 + pinchGap} r="3" fill="#668CFF" stroke="none" />
-      </g>
-    </svg>
+    <div className={animate ? "gesture-pinch-demo" : ""}>
+      <style>{`
+        @keyframes pinch-demo {
+          0%, 55% { --pinch-gap: 16 }
+          70%, 100% { --pinch-gap: 2 }
+        }
+        @media (prefers-reduced-motion: reduce) {
+          .gesture-pinch-demo { animation: none !important }
+        }
+      `}</style>
+      <svg viewBox="0 0 120 120" className="h-40 w-40" fill="none" aria-hidden>
+        <g stroke={HAND_STROKE} strokeWidth="3" strokeLinecap="round" strokeLinejoin="round">
+          {/* palm */}
+          <path d="M38 66 Q38 44 52 44 Q66 44 66 66 L66 84 Q66 96 52 96 Q38 96 38 84 Z" />
+          {/* fingers */}
+          <path d="M44 44 L44 26" />
+          <path d="M52 42 L52 22" />
+          <path d="M60 44 L60 26" />
+          {/* thumb — position driven by pinchGap */}
+          <path d={`M40 60 Q28 ${52 + pinchGap} 34 ${38 + pinchGap}`} />
+          {/* contact nodes: thumb + index tips */}
+          <circle cx="44" cy="26" r="3.5" fill={HAND_NODE} stroke="none" />
+          <circle cx={34} cy={38 + pinchGap} r="3.5" fill={HAND_NODE} stroke="none" />
+          {/* pinch "spark" when nearly closed */}
+          {pinchGap < 6 && (
+            <circle cx="39" cy="32" r="5" fill="none" stroke={HAND_NODE} strokeWidth="1.5" opacity="0.7" />
+          )}
+        </g>
+      </svg>
+    </div>
   );
 }
 
 function PinchIllustration({ active }: { active: boolean }) {
   return (
     <div className="flex h-full w-full items-center justify-center">
-      <HandBase pinchGap={active ? 0 : 14} />
+      <HandBase pinchGap={active ? 2 : 16} />
     </div>
   );
 }
@@ -356,10 +377,14 @@ function PinchIllustration({ active }: { active: boolean }) {
 function DragIllustration() {
   return (
     <div className="relative flex h-full w-full items-center justify-center">
-      <HandBase pinchGap={0} />
-      {/* motion arrows */}
-      <svg viewBox="0 0 60 60" className="absolute bottom-4 right-6 h-10 w-10" fill="none" aria-hidden>
-        <path d="M8 30 H48 M40 22 L48 30 L40 38" stroke="#668CFF" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" />
+      <HandBase pinchGap={2} />
+      {/* motion trail + arrow: three fading ghosts of the pinch node */}
+      <svg viewBox="0 0 60 60" className="absolute bottom-4 right-6 h-12 w-12" fill="none" aria-hidden>
+        <g stroke={MOTION} strokeWidth="3" strokeLinecap="round" strokeLinejoin="round">
+          <path d="M8 30 H48" opacity="0.35" />
+          <path d="M8 30 H24" opacity="0.6" />
+          <path d="M40 22 L48 30 L40 38" />
+        </g>
       </svg>
     </div>
   );
@@ -369,10 +394,17 @@ function ReleaseIllustration() {
   return (
     <div className="relative flex h-full w-full items-center justify-center">
       <HandBase pinchGap={26} />
-      {/* drop-into-socket motif */}
-      <svg viewBox="0 0 60 60" className="absolute bottom-4 right-6 h-10 w-10" fill="none" aria-hidden>
-        <path d="M14 40 H46 M20 48 H40" stroke="#4ADE80" strokeWidth="3" strokeLinecap="round" />
-        <path d="M30 12 V30 M24 24 L30 30 L36 24" stroke="#4ADE80" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" />
+      {/* drop-into-socket motif: a gate chip settling onto its socket */}
+      <svg viewBox="0 0 60 60" className="absolute bottom-4 right-6 h-12 w-12" fill="none" aria-hidden>
+        <g stroke={MOTION} strokeWidth="3" strokeLinecap="round">
+          <path d="M14 44 H46 M20 52 H40" />
+        </g>
+        <g stroke="var(--color-primary)" strokeWidth="2" strokeLinejoin="round">
+          <rect x="24" y="20" width="12" height="10" rx="2" fill="var(--color-surface-raised)" />
+        </g>
+        <g stroke={MOTION} strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+          <path d="M30 8 V14 M25 11 L30 6 L35 11" />
+        </g>
       </svg>
     </div>
   );

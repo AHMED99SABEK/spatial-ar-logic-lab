@@ -31,10 +31,10 @@ export function ProgressIndicator({
         aria-valuemin={indeterminate ? undefined : 0}
         aria-valuemax={indeterminate ? undefined : 100}
         aria-valuenow={indeterminate ? undefined : pct}
-        className="h-2 w-full overflow-hidden rounded-full bg-surface-raised"
+        className="h-1.5 w-full overflow-hidden rounded-full border border-border bg-surface-raised"
       >
         <div
-          className={`h-full rounded-full bg-primary transition-[width] ${indeterminate ? "w-1/3 animate-pulse" : ""}`}
+          className={`h-full rounded-full bg-primary transition-[width] duration-300 ${indeterminate ? "w-1/3 animate-pulse" : ""}`}
           style={pct !== undefined ? { width: `${pct}%` } : undefined}
         />
       </div>

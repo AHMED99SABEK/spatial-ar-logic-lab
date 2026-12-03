@@ -1,18 +1,21 @@
-import { GraduationCap, Languages, Play, Settings } from "lucide-react";
+import { Bot, GraduationCap, Hand, Languages, Play, Settings, Sparkles } from "lucide-react";
 import { useT } from "../../i18n";
 import { useAppStore } from "../../store/useAppStore";
 import { Button, IconButton } from "../ui";
-import { HomeCenterpiece } from "./HomeCenterpiece";
+import { CircuitHero } from "./CircuitHero";
+import { BrandLockup } from "./brand";
 
 /**
- * Home screen (SDD §4.2, D020 redesign).
+ * Home screen (SDD §4.2; Batch 3B §3 redesign) — a product landing page,
+ * not a settings of cards.
  *
- * Four areas per the task spec: brand identity (cube logo mark + wordmark +
- * compact language shortcut), 3D centerpiece (HomeCenterpiece — glass cube
- * cluster with cyan edges and orbit lines), concise product introduction
- * (name + tagline + one supporting line), and exactly three primary
- * actions (Start Lab primary/cyan, Tutorial + Settings secondary).
- * No profile, notifications, or anything outside the MVP scope.
+ * Composition: brand lockup + quick controls (language, settings) on top;
+ * then a bold statement. On mobile the flow is vertical and compact —
+ * headline, hero, primary action visible without scrolling. On ≥md the
+ * layout splits into two columns: narrative + actions on the left, the
+ * circuit hero on the right. The blueprint grid backdrop stays (it is the
+ * product's spatial-technical signature), with a radial glow that lifts
+ * the hero off the page.
  */
 export function HomeView({
   onStart,
@@ -27,12 +30,17 @@ export function HomeView({
   const language = useAppStore((s) => s.settings.language);
   const setSettings = useAppStore((s) => s.setSettings);
 
+  const features = [
+    { icon: Sparkles, label: t("home.features.interactive3d"), note: t("home.features.interactive3dNote") },
+    { icon: Hand, label: t("home.features.gestures"), note: t("home.features.gesturesNote") },
+    { icon: Bot, label: t("home.features.ai"), note: t("home.features.aiNote") },
+  ] as const;
+
   return (
-    <div className="relative flex h-full flex-col overflow-hidden px-5 pb-6 pt-10">
-      {/* Subtle blueprint grid backdrop (SDD §4.1 "technical grid details
-          only where they add context") */}
+    <div className="relative flex h-full flex-col overflow-y-auto overflow-x-hidden">
+      {/* Blueprint grid backdrop + radial hero glow */}
       <div
-        className="pointer-events-none absolute inset-0 opacity-[0.05]"
+        className="pointer-events-none absolute inset-0 opacity-[0.6]"
         style={{
           backgroundImage:
             "linear-gradient(var(--color-grid) 1px, transparent 1px), linear-gradient(90deg, var(--color-grid) 1px, transparent 1px)",
@@ -40,20 +48,16 @@ export function HomeView({
         }}
         aria-hidden
       />
+      <div
+        className="pointer-events-none absolute right-[-10%] top-[10%] hidden size-[34rem] rounded-full md:block"
+        style={{ background: "radial-gradient(circle, var(--color-primary-soft) 0%, transparent 65%)" }}
+        aria-hidden
+      />
 
-      {/* A. Brand identity */}
-      <header className="relative z-10 flex items-start justify-between gap-2">
-        <div className="flex items-center gap-2.5">
-          <LogoMark />
-          <div className="flex flex-col">
-            <p className="text-caption font-semibold leading-none tracking-wide text-primary">
-              {t("home.brand")}
-            </p>
-            <p className="mt-1 text-caption leading-none text-text-secondary">
-              {t("home.tagline")}
-            </p>
-          </div>
-        </div>
+      {/* A. Brand bar */}
+      <header className="relative z-10 flex items-center justify-between gap-2 px-4 pt-4
+        md:px-8 md:pt-6">
+        <BrandLockup compact />
         <div className="flex items-center gap-1.5">
           <IconButton
             aria-label={t("home.languageAria")}
@@ -68,75 +72,65 @@ export function HomeView({
         </div>
       </header>
 
-      {/* B. Main visual centerpiece */}
-      <div className="relative z-10 min-h-0 flex-1 py-4">
-        <div className="h-full w-full">
-          <HomeCenterpiece />
+      {/* B. Main composition: narrative + actions | hero illustration.
+          Mobile: single column, hero between headline and actions so the
+          primary action stays reachable without scrolling. */}
+      <main className="relative z-10 flex flex-1 flex-col md:grid md:grid-cols-2 md:items-center
+        md:gap-8 md:px-8">
+        {/* Left: narrative + actions */}
+        <div className="flex flex-col px-5 pt-8 md:px-0 md:py-10 lg:max-w-[30rem]">
+          <h1 className="text-[1.75rem] font-bold leading-[1.15] tracking-tight text-text-primary
+            md:text-display">
+            {t("home.heading")}
+          </h1>
+          <p className="mt-3 max-w-[42ch] text-body leading-relaxed text-text-secondary">
+            {t("home.intro")}
+          </p>
+
+          {/* Primary actions — Start Lab dominant, Tutorial quiet */}
+          <div className="mt-6 flex flex-col gap-2.5 sm:flex-row md:mt-8 md:flex-col">
+            <Button
+              size="lg"
+              block
+              icon={<Play className="size-5" aria-hidden />}
+              onClick={onStart}
+              className="sm:w-auto md:w-full"
+            >
+              {t("home.startLab")}
+            </Button>
+            <Button
+              variant="secondary"
+              block
+              size="lg"
+              icon={<GraduationCap className="size-5" aria-hidden />}
+              onClick={onOpenTutorial}
+              className="sm:w-auto md:w-full"
+            >
+              {t("home.tutorial")}
+            </Button>
+          </div>
+
+          {/* Feature indicators — one quiet row, icon + label + note */}
+          <ul className="mt-8 flex flex-col gap-2.5 md:mt-10" aria-label={t("home.features.heading")}>
+            {features.map(({ icon: Icon, label, note }) => (
+              <li key={label} className="flex items-center gap-3">
+                <span className="flex size-8 shrink-0 items-center justify-center rounded-sm
+                  border border-primary/25 bg-primary-soft text-primary">
+                  <Icon className="size-4" aria-hidden />
+                </span>
+                <span className="text-body font-medium text-text-primary">{label}</span>
+                <span className="hidden text-caption text-text-secondary sm:inline">— {note}</span>
+              </li>
+            ))}
+          </ul>
         </div>
-      </div>
 
-      {/* C. Product introduction */}
-      <div className="relative z-10">
-        <h1 className="text-display font-bold leading-tight text-text-primary">
-          {t("home.productName")}
-        </h1>
-        <p className="mt-1 text-body-lg font-medium text-primary">{t("home.tagline")}</p>
-        <p className="mt-2 max-w-[38ch] text-body leading-relaxed text-text-secondary">
-          {t("home.taglineDescription")}
-        </p>
-      </div>
-
-      {/* D. Primary navigation — exactly three actions */}
-      <div className="relative z-10 mt-6 flex flex-col gap-2.5">
-        <Button
-          size="lg"
-          block
-          icon={<Play className="size-5" aria-hidden />}
-          onClick={onStart}
-        >
-          {t("home.startLab")}
-        </Button>
-        <Button
-          variant="secondary"
-          size="lg"
-          block
-          icon={<GraduationCap className="size-5" aria-hidden />}
-          onClick={onOpenTutorial}
-        >
-          {t("home.tutorial")}
-        </Button>
-        <Button
-          variant="ghost"
-          size="lg"
-          block
-          icon={<Settings className="size-5" aria-hidden />}
-          onClick={onOpenSettings}
-        >
-          {t("home.settingsAction")}
-        </Button>
-      </div>
+        {/* Right: the circuit hero (also shown on mobile, above the fold) */}
+        <div className="relative mt-2 h-[13rem] px-4 pb-4 sm:h-[15rem] md:mt-0 md:h-[26rem]
+          md:min-h-[22rem] md:px-0 md:pb-0 lg:h-[30rem]" role="img" aria-label={t("home.heroAria")}>
+          <CircuitHero />
+        </div>
+      </main>
     </div>
-  );
-}
-
-/** Geometric cube logo mark — indigo-cyan outlined cube (SDD identity). */
-function LogoMark() {
-  return (
-    <svg width="34" height="34" viewBox="0 0 34 34" fill="none" aria-hidden className="shrink-0">
-      <path
-        d="M17 3 L30 10.5 V23.5 L17 31 L4 23.5 V10.5 Z"
-        stroke="#27C5D9"
-        strokeWidth="2"
-        strokeLinejoin="round"
-        fill="none"
-      />
-      <path
-        d="M4 10.5 L17 18 L30 10.5 M17 18 V31"
-        stroke="#668CFF"
-        strokeWidth="2"
-        strokeLinejoin="round"
-        fill="none"
-      />
-    </svg>
   );
 }

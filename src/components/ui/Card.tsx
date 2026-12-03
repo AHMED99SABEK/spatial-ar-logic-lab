@@ -33,7 +33,7 @@ export function CardHeader({ className = "", children, ...rest }: HTMLAttributes
 
 export function CardTitle({ className = "", children, ...rest }: HTMLAttributes<HTMLHeadingElement>) {
   return (
-    <h2 className={`text-title font-semibold text-text-primary ${className}`} {...rest}>
+    <h2 className={`text-subtitle font-semibold text-text-primary ${className}`} {...rest}>
       {children}
     </h2>
   );

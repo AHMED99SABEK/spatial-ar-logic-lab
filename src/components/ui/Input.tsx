@@ -30,9 +30,10 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(function Input(
         aria-invalid={invalid || undefined}
         aria-describedby={hint ? hintId : undefined}
         className={`min-h-11 rounded-md border bg-surface px-3 text-body text-text-primary
-          placeholder:text-text-secondary focus-visible:outline-2 focus-visible:outline-primary
+          shadow-elevation-1 transition-colors
+          placeholder:text-text-muted focus-visible:outline-2 focus-visible:outline-primary
           disabled:opacity-50
-          ${invalid ? "border-danger" : "border-border"} ${className}`}
+          ${invalid ? "border-danger" : "border-border-strong/60"} ${className}`}
         {...rest}
       />
       {hint ? (

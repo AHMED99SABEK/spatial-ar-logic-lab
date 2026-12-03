@@ -22,5 +22,69 @@ body,
   border: 1px solid var(--color-border-strong);
 }
 .btn:hover {
-  background: var(--color-border);
+  background: var(--color-surface-hover);
 }
+
+/* ---------- AR workspace overlay utilities (Batch 2 §5) ----------
+ * Reusable surfaces for UI floating over the live camera feed. These stay
+ * translucent so the scene reads through, but keep AA contrast for text.
+ * Members 2/3 own the scene/camera themselves; these classes only style
+ * Member 1's HUD surfaces. */
+
+/* Translucent panel: objective card, sheet, tutor panel over the feed. */
+.hud-panel {
+  background: var(--color-overlay-surface);
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
+  border: 1px solid var(--color-overlay-border);
+  border-radius: var(--radius-lg);
+  color: var(--color-overlay-text);
+}
+
+/* Stronger variant for dense control rows (input switches, mode header). */
+.hud-panel-strong {
+  background: var(--color-overlay-surface-strong);
+  -webkit-backdrop-filter: blur(12px);
+  backdrop-filter: blur(12px);
+  border: 1px solid var(--color-overlay-border);
+  border-radius: var(--radius-lg);
+  color: var(--color-overlay-text);
+}
+
+/* Compact floating control (HUD icon buttons over the camera). */
+.hud-control {
+  background: var(--color-overlay-surface-strong);
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
+  border: 1px solid var(--color-overlay-border);
+  border-radius: var(--radius-md);
+  color: var(--color-overlay-text);
+}
+
+/* Status chip: camera / hand-tracking state over the feed. */
+.hud-chip {
+  background: var(--color-overlay-surface);
+  -webkit-backdrop-filter: blur(8px);
+  backdrop-filter: blur(8px);
+  border: 1px solid var(--color-overlay-border);
+  border-radius: 999px;
+  color: var(--color-overlay-text);
+}
+
+/* Collapsible component tray (gate inventory) over the feed. */
+.hud-tray {
+  background: var(--color-overlay-surface-strong);
+  -webkit-backdrop-filter: blur(12px);
+  backdrop-filter: blur(12px);
+  border: 1px solid var(--color-overlay-border);
+  border-radius: var(--radius-lg);
+  color: var(--color-overlay-text);
+}
+
+/* Top/bottom readability scrims for text over full-bleed video. */
+.hud-scrim-top,
+.hud-scrim-bottom {
+  background: var(--color-overlay-scrim-gradient);
+}
+.hud-scrim-top { -webkit-mask-image: linear-gradient(to bottom, black 55%, transparent); mask-image: linear-gradient(to bottom, black 55%, transparent); }
+.hud-scrim-bottom { -webkit-mask-image: linear-gradient(to top, black 55%, transparent); mask-image: linear-gradient(to top, black 55%, transparent); }

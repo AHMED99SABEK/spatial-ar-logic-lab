@@ -18,15 +18,25 @@ export interface DialogContentProps {
 
 /**
  * Modal dialog on Radix Dialog: focus is trapped, Escape closes, background is
- * inert. Mobile-first sizing (max-width fits the 390px viewport).
+ * inert. Mobile-first sizing (max-width fits the 390px viewport). Subtle
+ * fade/rise entrance that respects prefers-reduced-motion via the global
+ * token rule.
  */
 export function DialogContent({ title, closeLabel, children, className = "" }: DialogContentProps) {
   return (
     <DialogPrimitive.Portal>
-      <DialogPrimitive.Overlay className="fixed inset-0 z-40 bg-scrim" />
+      <style>{`
+        @keyframes dialog-fade-in { from { opacity: 0 } to { opacity: 1 } }
+        @keyframes dialog-rise-in { from { opacity: 0; margin-top: 8px } to { opacity: 1; margin-top: 0 } }
+      `}</style>
+      <DialogPrimitive.Overlay
+        className="fixed inset-0 z-40 bg-scrim"
+        style={{ animation: "dialog-fade-in 160ms ease-out" }}
+      />
       <DialogPrimitive.Content
-        className={`fixed inset-x-4 top-1/2 z-50 mx-auto max-w-sm -translate-y-1/2 rounded-lg
-          border border-border bg-surface-overlay p-4 shadow-elevation-2 focus-visible:outline-none ${className}`}
+        className={`fixed inset-x-4 top-1/2 z-50 mx-auto max-w-sm -translate-y-1/2 rounded-xl
+          border border-border bg-surface-overlay p-5 shadow-elevation-3 focus-visible:outline-none ${className}`}
+        style={{ animation: "dialog-rise-in 200ms cubic-bezier(0.2, 0.8, 0.3, 1)" }}
       >
         <div className="mb-3 flex items-start justify-between gap-2">
           <DialogPrimitive.Title className="text-title font-semibold text-text-primary">
