@@ -49,6 +49,9 @@ export function HandInputBridge({
   const cameraRef = useRef<CameraService | null>(null);
   const trackerRef = useRef<HandTrackerService | null>(null);
   const videoElRef = useRef<HTMLVideoElement | null>(null);
+  // Q012 P0: the reticle mapping measures THIS container — the region the
+  // video element and canvas actually fill (the bridge's own bounds).
+  const containerRef = useRef<HTMLDivElement | null>(null);
   const onFrameRef = useRef(onFrame);
   onFrameRef.current = onFrame;
   const latestFrameRef = useRef<InteractionFrame | null>(null);
@@ -172,15 +175,23 @@ export function HandInputBridge({
   useEffect(() => {
     if (phase !== "tracking") return;
     const video = videoElRef.current;
-    if (!video) return;
+    const container = containerRef.current;
+    if (!video || !container) return;
     const update = () => {
+      // Q012 P0: viewport dimensions come from the bridge container's
+      // bounding rect (the area the video and canvas actually fill), not
+      // window.innerWidth/Height. Skip until BOTH geometries are known —
+      // an invalid mapping would place the reticle and ray at a guessed
+      // position.
+      const rect = container.getBoundingClientRect();
       if (!video.videoWidth || !video.videoHeight) return;
+      if (rect.width <= 0 || rect.height <= 0) return;
       setMapping({
         mirrored: cameraFacing === "user",
         videoWidth: video.videoWidth,
         videoHeight: video.videoHeight,
-        viewportWidth: window.innerWidth,
-        viewportHeight: window.innerHeight,
+        viewportWidth: rect.width,
+        viewportHeight: rect.height,
       });
     };
     update();
@@ -195,7 +206,7 @@ export function HandInputBridge({
   const mapping = viewportMappingRef.current;
 
   return (
-    <div className="relative h-full w-full">
+    <div ref={containerRef} className="relative h-full w-full">
       {children}
       {phase === "tracking" && latestFrameRef.current && mapping && (
         <HandReticle
