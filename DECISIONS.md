@@ -706,3 +706,25 @@ contract unchanged. 13 mapping regressions in handFrameNdc.test.ts
 (was 6); suite 578 passing. Browser-verified camera overlay + phone
 framing; real-hand pinch accuracy still needs Member 3's device tests
 (Q003/Q011 follow-up).
+
+## D028 — 2026-12-03 — P1.02: WebXR capability probe page (Phase E prep)
+
+**Decision:** Added `public/xr-probe.html` — a static, dependency-free
+capability page (secure context, navigator.xr presence,
+isSessionSupported for immersive-ar/immersive-vr). It starts NO session
+and touches no app code. Desktop result (ILMUcode in-app webview,
+2026-12-03): secure context true, navigator.xr present, immersive-ar
+FALSE, immersive-vr FALSE — no AR service on desktop, as expected.
+This is NOT the go/no-go evidence: the probe must run on the actual
+demo phone (Android Chrome, ideally with Member 3) before the Dec 5
+checkpoint. If the phone also reports false, P1.02 is a documented
+no-go and we ship camera overlay + simulator (already verified).
+
+**Reason:** Plan P1.02 requires device capability evidence before any
+placement proof; the P0.01 feasibility session was interrupted. The
+probe isolates the check without touching the app or adding
+dependencies.
+
+**Impact:** One static public/ file, no runtime changes, no contract
+changes. Suggested use: open http://<host>/xr-probe.html on the demo
+phone, screenshot the result, attach to the Dec 5 decision.
