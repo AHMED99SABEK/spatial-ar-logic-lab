@@ -590,3 +590,141 @@ everywhere (Q009 notice filed). Member 3 informed via the mailbox.
 - Persistent counters verified across runtime restarts.
 - Pre-merge verification: 551 passing tests across 18 files.
 - No production credentials activated during implementation.
+
+## D024 — 2026-12-03 — G-1/G-2 gesture fixes (audit findings, Phase A)
+
+**Decision:** Two changes on `member2/realistic-spatial-workspace`:
+
+1. **G-1 (status honesty):** `HandTrackerService` emits `searching` after
+   600 ms without a detected hand (previously it only ever emitted
+   `tracking` — the chip stayed green with the camera covered). Pure
+   decision extracted as `nextTrackingStatus()`; 7 unit tests.
+2. **G-2 (hand raycasting):** hand frames are converted from the
+   contract's [0,1] top-left to NDC [-1,1] y-up at LabScene's
+   `handFrameEmitterRef` boundary before entering the SceneController.
+   Pointer frames already arrive as NDC (converted in SceneBridge).
+   Root cause: two conventions crossing without conversion — hand at
+   screen (0.25,0.25) raycast as NDC (0.25,0.25), i.e. the opposite
+   screen region. 6 regression tests including pointer/hand round-trip
+   equivalence at a known gate position.
+
+**Reason:** GUI/UX report findings G-1/G-2 were the demo-blocking bugs;
+the audit's sequencing rule (gesture trust before realism) put them ahead
+of the visual plan. G-1 edit crosses into Member 3's file with owner
+approval; Q011 documents it.
+
+**Impact:** The InteractionFrame contract stands as documented (hand
+sources emit [0,1]; pointer sources convert at emission). G-3 (fast-drag
+cancels) may share the G-2 root cause; retest after this fix lands.
+Suite: 564 tests passing (was 551).
+
+## D025 — 2026-12-03 — P0.02: board-local interaction space (live transform)
+
+**Decision:** BOARD-LOCAL coordinates are the single authoritative
+interaction space. The SceneController consumes board-local socket anchors
+(unchanged `SOCKET_ANCHORS` from boardLayout); the drag mapping raycasts a
+horizontal world plane at the LIVE socket height, then converts the world
+intersection into board-local via the inverse of a live board matrix
+(recomputed whenever the workspace moves or rotates). The old world-space
+anchor set (`WORLD_SOCKET_ANCHORS`) and the default-pose-baked drag plane
+are removed.
+
+**Reason:** The Member 2 plan v2.1 (P0.02) flagged the mixed-space risk:
+controller positions were world while the renderer parents gates inside the
+workspace group (board-local) — dragged/placed gates rendered
+double-transformed, and any workspace move would desync rendered sockets
+from interaction targets entirely. Verified in code before touching
+visuals, per the geometry-first sequencing.
+
+**Impact:** No contract changes (SocketId, InteractionFrame, placement
+outcomes, command channel unchanged). Gates render at their true
+controller positions; placed gates follow the board on move/rotate (group
+children); drag plane tracks the live socket height. Regression suite: 7
+new boardSpace tests (identity snap, world↔local round-trip, moved/rotated
+compensation, gate-attachment, live plane height) — 571 total passing.
+Browser-verified: full lesson (AND→XOR→tests→complete) places both gates
+on FIRST drag attempt (pre-fix, drags failed to place at all).
+
+## D026 — 2026-12-03 — P0.03/04: realistic electronics + TRELLIS.2 skins (Phase C)
+
+**Decision:** The board renders as lab equipment, not a glowing game
+object: ivory breadboard (canvas hole-grid texture) on a green PCB
+carrier, graphite DIP ICs with silver leads, physical toggle switches,
+realistic LED, copper idle / teal active traces. Readable text labels
+(AND — Slot 1 / XOR — Slot 2 / A / B / Y) are canvas-texture sprites
+(`TextLabel.tsx`), so gate type and socket identity no longer depend on
+color alone. The TRELLIS.2 pilot is **go**: four generated GLBs
+(AND/XOR IC, switch, LED — ≈300 KB total) are committed under
+`public/models/` and load as visual skins via a cached loader
+(`useModelSkin.ts`) that disables raycasting on skin meshes — the
+procedural hit proxies alone own picking, so drag/snap behavior is
+byte-identical to the pre-skin implementation. Missing or failed GLBs
+fall back to a procedural graphite DIP with the same silhouette.
+
+**Reason:** P0.03/04 of the Member 2 plan v2.1 (realistic core
+presentation; readable self-explanatory circuit), following the
+plan's palette and the "generated mesh is a visual skin, never the
+interaction geometry" rule for the approved TRELLIS.2 pilot.
+
+**Impact:** New files `palette.ts`, `TextLabel.tsx`, `useModelSkin.ts`
+(all Member 2 scene ownership); CircuitBoard/GateModule/LabScene/
+sceneResources restyled within existing contracts — no interaction,
+store, lesson or camera changes. Arcade neon/emissive styling removed
+in favor of matte materials with outline+wording state feedback.
+typecheck + 571 tests pass (no new failures — skins are render-only).
+Browser-verified 2026-12-03: all four GLBs serve (HTTP 200), skins
+render, both gates drag from staging into their sockets on the first
+correct release, full lesson completes with both truth-table cases
+(A=1,B=1→Y=0; A=0,B=1→Y=1). Not yet phone-verified (P2.02 matrix
+pending; desktop viewport 1280×720 only). Asset budgets and provenance
+recorded in `public/models/README.md`.
+
+## D027 — 2026-12-03 — P0.05/P1.01: viewport verification + unified hand mapping
+
+**Decision:** Phase D verification of the existing implementation plus one
+contract fix. Verified in-browser: phone-portrait (390×720) framing keeps
+the full board + staging visible; touch drags place both gates; landscape
+resize preserves state and projection; camera-overlay composes real
+footage under the transparent canvas with honest status. Fix: the
+hand-frame path now runs through ONE shared video→viewport mapping
+(`handViewport.ts`): object-cover crop + front-camera mirror. Previously
+the reticle mirrored x for user-facing cameras but the interaction ray
+and the preview did not, and NOBODY accounted for the cover crop (a
+landscape 16:9 camera in a portrait viewport crops ~21% of sensor x —
+video-frame coordinates landed up to ~15% of the screen from the hand's
+true viewport position). The reticle and the raycast now use the same
+helpers; `VideoBackdrop` mirrors the preview for front cameras to match.
+
+**Reason:** P1.01 acceptance requires the visible hand cursor to align
+with actual picking; the plan's crop/mirror coordination item with
+Member 3. Crop math is scene-side (my ownership); recognizer output
+unchanged ([0,1] video frame, per contract).
+
+**Impact:** `HandReticle` props changed (`mirrored` → `mapping`) —
+HandInputBridge is the only consumer (updated). InteractionFrame
+contract unchanged. 13 mapping regressions in handFrameNdc.test.ts
+(was 6); suite 578 passing. Browser-verified camera overlay + phone
+framing; real-hand pinch accuracy still needs Member 3's device tests
+(Q003/Q011 follow-up).
+
+## D028 — 2026-12-03 — P1.02: WebXR capability probe page (Phase E prep)
+
+**Decision:** Added `public/xr-probe.html` — a static, dependency-free
+capability page (secure context, navigator.xr presence,
+isSessionSupported for immersive-ar/immersive-vr). It starts NO session
+and touches no app code. Desktop result (ILMUcode in-app webview,
+2026-12-03): secure context true, navigator.xr present, immersive-ar
+FALSE, immersive-vr FALSE — no AR service on desktop, as expected.
+This is NOT the go/no-go evidence: the probe must run on the actual
+demo phone (Android Chrome, ideally with Member 3) before the Dec 5
+checkpoint. If the phone also reports false, P1.02 is a documented
+no-go and we ship camera overlay + simulator (already verified).
+
+**Reason:** Plan P1.02 requires device capability evidence before any
+placement proof; the P0.01 feasibility session was interrupted. The
+probe isolates the check without touching the app or adding
+dependencies.
+
+**Impact:** One static public/ file, no runtime changes, no contract
+changes. Suggested use: open http://<host>/xr-probe.html on the demo
+phone, screenshot the result, attach to the Dec 5 decision.

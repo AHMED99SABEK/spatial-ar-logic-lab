@@ -8,14 +8,14 @@
 
 import * as THREE from "three";
 
-const registry = new Set<THREE.BufferGeometry | THREE.Material>();
+const registry = new Set<THREE.BufferGeometry | THREE.Material | THREE.Texture>();
 
-export function registerResource<T extends THREE.BufferGeometry | THREE.Material>(resource: T): T {
+export function registerResource<T extends THREE.BufferGeometry | THREE.Material | THREE.Texture>(resource: T): T {
   registry.add(resource);
   return resource;
 }
 
-export function disposeResource(resource: THREE.BufferGeometry | THREE.Material): void {
+export function disposeResource(resource: THREE.BufferGeometry | THREE.Material | THREE.Texture): void {
   if (!registry.has(resource)) return; // never double-dispose shared resources
   registry.delete(resource);
   resource.dispose();
@@ -25,7 +25,6 @@ export function disposeAllResources(): void {
   for (const resource of registry) resource.dispose();
   registry.clear();
 }
-
 /** Attach context-loss recovery to an R3F WebGL renderer (SDD 7.5). */
 export function bindContextLossRecovery(
   canvas: HTMLCanvasElement,

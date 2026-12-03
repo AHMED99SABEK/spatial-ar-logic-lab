@@ -8,6 +8,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
+import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
 import { Canvas, useThree } from "@react-three/fiber";
 import { useAppStore } from "../store/useAppStore";
 import { evaluateCircuit, type SocketId } from "../types/circuit";
@@ -22,7 +23,6 @@ import {
   type HitTestResult,
   type SceneEvent,
 } from "../interaction/SceneController";
-import type { SocketAnchor } from "../interaction/snap";
 import {
   SNAP_RADIUS,
   SOCKET_ANCHORS,
@@ -34,6 +34,11 @@ import { CircuitBoard } from "./CircuitBoard";
 import { GateModule, type GateVisualState } from "./GateModule";
 import { WorkspaceHandle, type HandleVisualState } from "./WorkspaceHandle";
 import { bindContextLossRecovery } from "./sceneResources";
+import {
+  handFrameToViewport,
+  viewportToNdc,
+  type ViewportMapping,
+} from "./handViewport";
 
 interface SceneVisualComponent {
   id: string;
@@ -57,25 +62,33 @@ const DEFAULT_LOOK_AT: [number, number, number] = [...WORKSPACE_HOME];
 const DESK_ROTATION: [number, number, number] = [WORKSPACE_TILT_RAD, 0, 0];
 
 /**
- * Socket anchors transformed into WORLD space through the workspace root's
- * default pose. The controller compares drag positions (world) against
- * these anchors, so both must share one coordinate space.
+ * P0.02: BOARD-LOCAL is the single authoritative interaction space.
+ * The controller consumes board-local socket anchors (the same space the
+ * renderer uses for gates inside the workspace group), and drag mapping
+ * converts pointer rays into board-local via the LIVE board matrix. The old
+ * world-space anchors + fixed drag plane made dragged/placed gates render
+ * double-transformed (world position parented inside the group) and would
+ * desync entirely when the workspace moves.
  */
-const WORLD_SOCKET_ANCHORS: readonly SocketAnchor[] = (() => {
-  const rootMatrix = new THREE.Matrix4().compose(
-    new THREE.Vector3(...WORKSPACE_HOME),
-    new THREE.Quaternion().setFromEuler(new THREE.Euler(DESK_ROTATION[0], 0, 0)),
+
+/** Live board matrix (recomputed on workspace move/rotate) and its inverse. */
+function makeBoardMatrices(
+  position: readonly [number, number, number],
+  yaw: number
+): { board: THREE.Matrix4; boardInverse: THREE.Matrix4 } {
+  const euler = new THREE.Euler(DESK_ROTATION[0], yaw, 0, "YXZ");
+  const board = new THREE.Matrix4().compose(
+    new THREE.Vector3(...position),
+    new THREE.Quaternion().setFromEuler(euler),
     new THREE.Vector3(1, 1, 1)
   );
-  return SOCKET_ANCHORS.map((a) => {
-    const p = new THREE.Vector3(...a.position).applyMatrix4(rootMatrix);
-    return {
-      socketId: a.socketId,
-      position: [p.x, p.y, p.z] as [number, number, number],
-      allowedYaw: a.allowedYaw,
-    };
-  });
-})();
+  return { board, boardInverse: board.clone().invert() };
+}
+
+/** World-space height of the board socket row, from the live matrix. */
+function boardSocketWorldY(board: THREE.Matrix4): number {
+  return new THREE.Vector3(...SOCKET_ANCHORS[0].position).applyMatrix4(board).y;
+}
 
 export interface LabSceneProps {
   onPlacementOutcome?: (outcome: PlacementOutcome) => void;
@@ -89,6 +102,18 @@ export interface LabSceneProps {
 }
 
 export function LabScene({ onPlacementOutcome, handFrameEmitterRef, videoElement }: LabSceneProps) {
+  // D027: live video→viewport mapping for hand input. Built per frame from
+  // the CURRENT video intrinsic size (0 defaults fall back to a 1:1 mapping
+  // before metadata arrives) and the camera facing from the store. HandReticle
+  // uses the same handViewport.ts helpers, so cursor and ray stay glued.
+  const cameraFacing = useAppStore((s) => s.settings.cameraFacing);
+  const handViewportMapping = (): ViewportMapping => ({
+    mirrored: cameraFacing === "user",
+    videoWidth: videoElement?.videoWidth ?? 0,
+    videoHeight: videoElement?.videoHeight ?? 0,
+    viewportWidth: window.innerWidth,
+    viewportHeight: window.innerHeight,
+  });
   const sockets = useAppStore((s) => s.sockets);
   const inputA = useAppStore((s) => s.inputA);
   const inputB = useAppStore((s) => s.inputB);
@@ -107,6 +132,14 @@ export function LabScene({ onPlacementOutcome, handFrameEmitterRef, videoElement
   const [workspace, setWorkspace] = useState({ position: [...WORKSPACE_HOME] as [number, number, number], yaw: 0 });
   const [contextLost, setContextLost] = useState(false);
 
+  // P0.02: live board matrices — recompute whenever the workspace moves or
+  // rotates. The controller and drag mapping convert through boardInverse
+  // so interaction targets follow the rendered board.
+  const boardMatrices = useMemo(
+    () => makeBoardMatrices(workspace.position, workspace.yaw),
+    [workspace.position, workspace.yaw]
+  );
+
   const controllerRef = useRef<SceneController | null>(null);
   const spawnCounter = useRef(0);
   // Transient invalid-flash timeout per component; kept in a ref so event
@@ -115,10 +148,11 @@ export function LabScene({ onPlacementOutcome, handFrameEmitterRef, videoElement
 
   // --- SceneController wiring ---------------------------------------------
   // Stub deps; the in-canvas SceneBridge injects raycast-backed
-  // implementations once mounted (SceneController.setDeps).
+  // implementations once mounted (SceneController.setDeps). P0.02: the
+  // controller speaks BOARD-LOCAL (matching the renderer's group space).
   const controller =
     controllerRef.current ?? (controllerRef.current = new SceneController({
-      socketAnchors: WORLD_SOCKET_ANCHORS,
+      socketAnchors: SOCKET_ANCHORS,
       snapRadius: SNAP_RADIUS,
       hitTest: () => null,
       pointerToWorld: () => [0, 0, 0] as [number, number, number],
@@ -248,7 +282,29 @@ export function LabScene({ onPlacementOutcome, handFrameEmitterRef, videoElement
   useEffect(() => {
     if (handFrameEmitterRef) {
       handFrameEmitterRef.current = (frame: InteractionFrame) => {
-        controller.handleFrame(frame, useAppStore.getState().sockets);
+        // G-2 fix (GUI_UX_REPORT): the InteractionFrame contract documents
+        // normalizedPointer as [0,1] origin top-left OF THE VIDEO FRAME —
+        // which is what the recognizer emits (MediaPipe landmark
+        // convention). The controller consumes NDC [-1,1] y-up in VIEWPORT
+        // space (matching SceneBridge's pointer-event conversion at the
+        // source). Raw hand frames were being fed to the controller, so a
+        // hand at screen (0.25, 0.25) raycast as NDC (0.25, 0.25) — a
+        // completely different screen region. D027: the video frame and the
+        // viewport also differ by the object-cover crop (and by mirroring
+        // with a front camera); handViewport.ts owns that mapping, the
+        // SAME helper the reticle uses, so the visible cursor always sits
+        // on the raycast's screen position. Pointer frames already arrive
+        // as viewport NDC and pass through.
+        let ndcPoint = frame.normalizedPointer;
+        if (frame.source === "hand") {
+          const viewportPoint = handFrameToViewport(
+            frame.normalizedPointer,
+            handViewportMapping()
+          );
+          ndcPoint = viewportToNdc(viewportPoint);
+        }
+        const ndcFrame: InteractionFrame = { ...frame, normalizedPointer: ndcPoint };
+        controller.handleFrame(ndcFrame, useAppStore.getState().sockets);
       };
     }
   }, [controller, handFrameEmitterRef]);
@@ -262,7 +318,7 @@ export function LabScene({ onPlacementOutcome, handFrameEmitterRef, videoElement
           feed sits UNDER a fully transparent canvas. When no camera is
           available, the dark fallback background shows through instead. */}
       {videoElement ? (
-        <VideoBackdrop videoElement={videoElement} />
+        <VideoBackdrop videoElement={videoElement} mirrored={cameraFacing === "user"} />
       ) : (
         <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_50%_120%,#1b2a44_0%,#0B1220_70%)]" />
       )}
@@ -318,6 +374,7 @@ export function LabScene({ onPlacementOutcome, handFrameEmitterRef, videoElement
         </group>
         <SceneBridge
           controller={controller}
+          boardMatrices={boardMatrices}
           setHandleState={setHandleState}
           onCommand={handleCommand}
         />
@@ -336,35 +393,66 @@ export function LabScene({ onPlacementOutcome, handFrameEmitterRef, videoElement
 
 /**
  * Renders Member 3's live camera video element as the scene backdrop.
- * The element is owned by CameraFeed; we only mount it here, mirrored
- * only for front cameras (presentation choice handled by the owner).
+ * The element is owned by the bridge; we only mount it here. Front
+ * (user-facing) cameras are mirrored for natural selfie presentation —
+ * the same mirror the hand mapping applies (handViewport.ts), so the
+ * reticle and the interaction ray stay aligned with the preview (D027).
  */
-function VideoBackdrop({ videoElement }: { videoElement: HTMLVideoElement }) {
+function VideoBackdrop({ videoElement, mirrored }: { videoElement: HTMLVideoElement; mirrored: boolean }) {
   const hostRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const host = hostRef.current;
     if (!host) return;
     videoElement.className = "absolute inset-0 h-full w-full object-cover";
+    if (mirrored) videoElement.style.transform = "scaleX(-1)";
+    else videoElement.style.transform = "";
     host.appendChild(videoElement);
     return () => {
       if (videoElement.parentElement === host) host.removeChild(videoElement);
     };
-  }, [videoElement]);
+  }, [videoElement, mirrored]);
   return <div ref={hostRef} className="absolute inset-0" />;
 }
 
 function SceneLights() {
   return (
     <>
-      {/* Q008 item 7 — visibility: brighter ambient floor so gates read on
-          the dark board; key light from the camera side so gate faces
-          facing the user are lit; cool rim from behind for edge
-          separation. No shadows (SDD 7.5 perf budget). */}
-      <hemisphereLight args={["#d7e6f2", "#1a2432", 1.4]} />
-      <directionalLight position={[0, 6, 4]} intensity={1.6} />
-      <directionalLight position={[-4, 3, -2]} intensity={0.5} color="#668CFF" />
+      {/* Phase C (P0.03): neutral studio lighting for the realistic
+          electronics palette — metallic pins/copper traces need an
+          environment map to render as metal. The env map is PMREM-filtered
+          from three's built-in RoomEnvironment, generated locally at
+          runtime (no network, no HDR fetch). Key light from the camera
+          side; soft ambient floor keeps the ivory breadboard readable.
+          No shadows (SDD 7.5 perf budget). */}
+      <RoomEnvironmentSetup />
+      <hemisphereLight args={["#f2f4f5", "#3a3f42", 1.1]} />
+      <directionalLight position={[0, 6, 4]} intensity={1.3} />
+      <directionalLight position={[-4, 3, -2]} intensity={0.35} color="#e8dcc8" />
     </>
   );
+}
+
+/**
+ * Applies a PMREM-processed RoomEnvironment as scene.environment (reflections
+ * only — background stays transparent for the camera feed). drei's
+ * <Environment> with no props fetches default cubemap files over the
+ * network and crashes the app when they 404, so this is done manually
+ * against the renderer instead.
+ */
+function RoomEnvironmentSetup() {
+  const { gl, scene } = useThree();
+  useEffect(() => {
+    const pmrem = new THREE.PMREMGenerator(gl);
+    const roomEnv = pmrem.fromScene(new RoomEnvironment(), 0.04);
+    const previous = scene.environment;
+    scene.environment = roomEnv.texture;
+    return () => {
+      scene.environment = previous;
+      roomEnv.dispose();
+      pmrem.dispose();
+    };
+  }, [gl, scene]);
+  return null;
 }
 
 /**
@@ -373,10 +461,13 @@ function SceneLights() {
  */
 function SceneBridge({
   controller,
+  boardMatrices,
   setHandleState,
   onCommand,
 }: {
   controller: SceneController;
+  /** P0.02: live board matrices from LabScene (recomputed on move/rotate). */
+  boardMatrices: { board: THREE.Matrix4; boardInverse: THREE.Matrix4 };
   setHandleState: (s: HandleVisualState) => void;
   onCommand: (command: SceneCommand) => void;
 }) {
@@ -388,8 +479,6 @@ function SceneBridge({
 // Shared temp objects: no per-frame allocations in input handlers (SDD 7.5).
 const PLANE_UP_TMP = new THREE.Vector3();
 const BOARD_PLANE_TMP = new THREE.Plane();
-/** Board-plane anchor in world space (derived from the layout constant). */
-const WORKSPACE_HOME_WORLD = new THREE.Vector3(...WORKSPACE_HOME);
 
   // Refresh the interactive-object cache when the scene graph changes.
   const refreshCache = useCallback(() => {
@@ -432,35 +521,40 @@ const WORKSPACE_HOME_WORLD = new THREE.Vector3(...WORKSPACE_HOME);
     [camera, raycaster]
   );
 
-  // Drag mapping: the pointer ray intersects a HORIZONTAL plane at the
-  // socket-row world height. Well-conditioned geometry (the camera looks
-  // down at ~40°, so the ray always crosses a horizontal plane cleanly),
-  // and the gate position on that plane is what the snap check compares
-  // against socket anchors — release lands within snap range of the socket
-  // under the pointer. SDD 7.1 permits "another stable depth mapping
-  // selected during implementation".
+  // Drag mapping (P0.02): the pointer ray intersects a HORIZONTAL world
+  // plane at the live socket-row height (well-conditioned: the camera looks
+  // down at ~35–40°, so the ray always crosses a horizontal plane cleanly),
+  // then the world intersection is converted into BOARD-LOCAL coordinates
+  // via the inverse board matrix. The controller compares board-local gate
+  // positions against board-local socket anchors — one space, and when the
+  // workspace moves, the matrices recompute so the gate follows the pointer
+  // on screen and still snaps to the rendered socket.
   const pointerToWorld = useCallback(
     (pointer: { x: number; y: number }): [number, number, number] => {
       raycaster.setFromCamera(new THREE.Vector2(pointer.x, pointer.y), camera);
       const plane = BOARD_PLANE_TMP.set(
         PLANE_UP_TMP.set(0, 1, 0),
-        -WORLD_SOCKET_ANCHORS[0].position[1]
+        -boardSocketWorldY(boardMatrices.board)
       );
       const out = new THREE.Vector3();
       if (raycaster.ray.intersectPlane(plane, out)) {
+        out.applyMatrix4(boardMatrices.boardInverse);
         return [out.x, out.y, out.z];
       }
-      return [WORKSPACE_HOME_WORLD.x, WORKSPACE_HOME_WORLD.y, WORKSPACE_HOME_WORLD.z];
+      // Ray parallel to the plane: fall back to the board-local home of
+      // socket 1 (a real anchor, never a fabricated origin).
+      const anchor = SOCKET_ANCHORS[0].position;
+      return [anchor[0], anchor[1], anchor[2]];
     },
-    [camera, raycaster]
+    [camera, raycaster, boardMatrices]
   );
 
   // Patch the controller deps (contract: hitTest/pointerToWorld are the
   // canvas-owning implementations; the pure controller stays testable).
-  // socketAnchors stays the world-space set the controller was built with.
+  // P0.02: socketAnchors are board-local, matching the render group.
   useEffect(() => {
     controller.setDeps({
-      socketAnchors: WORLD_SOCKET_ANCHORS,
+      socketAnchors: SOCKET_ANCHORS,
       snapRadius: SNAP_RADIUS,
       hitTest,
       pointerToWorld,

@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>WebXR capability probe — P1.02 feasibility (Member 2)</title>
+  <style>
+    body { font: 14px/1.5 monospace; background: #0B1220; color: #E7E6DD; padding: 16px; }
+    .ok { color: #34d399; }
+    .no { color: #f87171; }
+    h1 { font-size: 16px; }
+  </style>
+</head>
+<body>
+  <h1>WebXR capability probe (P1.02)</h1>
+  <ul id="results"></ul>
+  <script>
+    // Static feasibility page (P0.01/P1.02 device-evidence step of the
+    // Member 2 plan). Run on any browser/device; record the output in the
+    // decision log. No session is started — support checks only.
+    const ul = document.getElementById("results");
+    const add = (text, ok) => {
+      const li = document.createElement("li");
+      li.textContent = text;
+      li.className = ok ? "ok" : "no";
+      ul.appendChild(li);
+    };
+    add("isSecureContext: " + window.isSecureContext, window.isSecureContext);
+    if (!navigator.xr) {
+      add("navigator.xr: ABSENT — WebXR unavailable on this browser", false);
+    } else {
+      add("navigator.xr: present", true);
+      navigator.xr.isSessionSupported("immersive-ar").then(
+        (ok) => add("isSessionSupported('immersive-ar'): " + ok, ok),
+        (err) => add("isSessionSupported('immersive-ar') rejected: " + err, false)
+      );
+      navigator.xr.isSessionSupported("immersive-vr").then(
+        (ok) => add("isSessionSupported('immersive-vr'): " + ok, ok),
+        (err) => add("isSessionSupported('immersive-vr') rejected: " + err, false)
+      );
+    }
+  </script>
+</body>
+</html>
