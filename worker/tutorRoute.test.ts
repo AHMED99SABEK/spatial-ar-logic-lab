@@ -1,6 +1,13 @@
 import { describe, expect, it, vi } from "vitest";
-import { handleTutorRoute, TUTOR_MAX_BODY_BYTES, TUTOR_BODY_READ_TIMEOUT_MS } from "./tutorRoute";
-import { createRateLimitState } from "./rateLimit";
+import {
+  handleTutorRoute,
+  TUTOR_MAX_BODY_BYTES,
+  TUTOR_BODY_READ_TIMEOUT_MS,
+  TUTOR_WORKER_DEADLINE_MS,
+  TUTOR_MIN_UPSTREAM_BUDGET_MS,
+  computeUpstreamBudgetMs,
+} from "./tutorRoute";
+import { type LimiterDecision } from "./tutorRateLimiter";
 import {
   APPROVED_LLM_HOSTS,
   buildTutorMessages,
@@ -10,6 +17,9 @@ import {
   LLM_UPSTREAM_TIMEOUT_MS,
   LLM_MAX_RESPONSE_BYTES,
 } from "./llmProvider";
+import type { DurableObjectNamespace } from "./cloudflare-runtime";
+import { hashConnectionIp, LIMITER_TIMEOUT_MS } from "./distributedLimiter";
+import { parseLifetimeLimit, parseLimiterDecision } from "./tutorRateLimiter";
 import type { Env } from "./index";
 import type { TutorRequest } from "../src/types/tutor";
 
@@ -34,6 +44,8 @@ function configuredEnv(overrides: Partial<Env> = {}): Env {
     // completions path — providerEndpoint appends /chat/completions once.
     LLM_BASE_URL: "https://api.ilmu.ai/v1",
     LLM_MODEL: "ilmu-glm-5.3-flash",
+    // RL-01: valid test HMAC key for client-IP hashing (not a real secret).
+    TUTOR_IP_HASH_SECRET: "unit-test-ip-hash-secret",
     ...overrides,
   };
 }
@@ -100,6 +112,43 @@ function postRequest(
 /** Hostnames the tests treat as operator-approved (mirrors production). */
 const TEST_APPROVED_HOSTS = new Set(["api.ilmu.ai"]);
 
+/**
+ * Mock Durable Object binding: a plain in-memory implementation of the
+ * TutorRateLimiter decision logic, exposed through the structural
+ * DurableObjectNamespace interface. The REAL Durable Object (SQLite
+ * persistence, restart survival, concurrency) is covered by
+ * worker/tutorRateLimiter.integration.test.ts under Miniflare.
+ */
+function createMockLimiter(overrides?: Partial<LimiterBehavior>): DurableObjectNamespace {
+  const behavior: LimiterBehavior = {
+    decision: { allowed: true, remaining: { minute: 19, daily: 199, lifetime: 9999 } },
+    status: 200,
+    delayMs: 0,
+    ...overrides,
+  };
+  const handler = async (): Promise<Response> => {
+    if (behavior.delayMs) await new Promise((r) => setTimeout(r, behavior.delayMs));
+    if (behavior.status !== 200) return new Response("err", { status: behavior.status });
+    return new Response(JSON.stringify(behavior.decision), {
+      status: 200,
+      headers: { "Content-Type": "application/json" },
+    });
+  };
+  return {
+    idFromName: () => ({ toString: () => "mock" }),
+    get: () => ({ fetch: handler }),
+  };
+}
+
+interface LimiterBehavior {
+  decision: LimiterDecision;
+  status: number;
+  delayMs: number;
+}
+
+/** Always-allows limiter for route tests that don't exercise limits. */
+const PASS_THROUGH_LIMITER: DurableObjectNamespace = createMockLimiter();
+
 async function call(
   request: Request,
   env: Env = configuredEnv(),
@@ -109,7 +158,7 @@ async function call(
   const response = await handleTutorRoute(request, {
     env,
     upstreamFetch: upstream,
-    rateLimitState: createRateLimitState(),
+    limiterBinding: PASS_THROUGH_LIMITER,
     now,
     approvedHosts: TEST_APPROVED_HOSTS,
   });
@@ -199,7 +248,7 @@ describe("tutor route — method and content type", () => {
     const request = new Request("https://app.example/");
     const result = await handleTutorRoute(request, {
       env: configuredEnv(),
-      rateLimitState: createRateLimitState(),
+      limiterBinding: PASS_THROUGH_LIMITER,
     });
     expect(result).toBeNull();
   });
@@ -365,7 +414,9 @@ describe("tutor route — body size enforcement", () => {
 describe("tutor route — body read time and stream failures (W-04)", () => {
   it("the body-read timeout budget stays well under the client's 8s deadline", () => {
     expect(TUTOR_BODY_READ_TIMEOUT_MS).toBeLessThan(8000);
-    expect(TUTOR_BODY_READ_TIMEOUT_MS + LLM_UPSTREAM_TIMEOUT_MS).toBeLessThan(8000);
+    // W-01: every phase ceiling fits the Worker deadline together (the
+    // upstream phase is additionally bounded by the remaining budget).
+    expect(TUTOR_BODY_READ_TIMEOUT_MS + LIMITER_TIMEOUT_MS).toBeLessThan(TUTOR_WORKER_DEADLINE_MS);
   });
 
   it("stalled incoming body stream settles with a controlled 400, not a hang", async () => {
@@ -379,7 +430,7 @@ describe("tutor route — body read time and stream failures (W-04)", () => {
     const started = Date.now();
     const response = await handleTutorRoute(postRequest(never), {
       env: configuredEnv(),
-      rateLimitState: createRateLimitState(),
+      limiterBinding: PASS_THROUGH_LIMITER,
       approvedHosts: TEST_APPROVED_HOSTS,
       bodyReadTimeoutMs: 30,
     });
@@ -397,7 +448,7 @@ describe("tutor route — body read time and stream failures (W-04)", () => {
     });
     const response = await handleTutorRoute(postRequest(broken), {
       env: configuredEnv(),
-      rateLimitState: createRateLimitState(),
+      limiterBinding: PASS_THROUGH_LIMITER,
       approvedHosts: TEST_APPROVED_HOSTS,
       bodyReadTimeoutMs: 500,
     });
@@ -420,7 +471,7 @@ describe("tutor route — body read time and stream failures (W-04)", () => {
     const started = Date.now();
     const response = await handleTutorRoute(postRequest(stubborn), {
       env: configuredEnv(),
-      rateLimitState: createRateLimitState(),
+      limiterBinding: PASS_THROUGH_LIMITER,
       approvedHosts: TEST_APPROVED_HOSTS,
       bodyReadTimeoutMs: 30,
     });
@@ -454,7 +505,7 @@ describe("tutor route — body read time and stream failures (W-04)", () => {
     } as RequestInit);
     const pending = handleTutorRoute(request, {
       env: configuredEnv(),
-      rateLimitState: createRateLimitState(),
+      limiterBinding: PASS_THROUGH_LIMITER,
       approvedHosts: TEST_APPROVED_HOSTS,
       bodyReadTimeoutMs: 10_000,
     });
@@ -496,7 +547,7 @@ describe("tutor route — body read time and stream failures (W-04)", () => {
     } as RequestInit);
     const pending = handleTutorRoute(request, {
       env: configuredEnv(),
-      rateLimitState: createRateLimitState(),
+      limiterBinding: PASS_THROUGH_LIMITER,
       approvedHosts: TEST_APPROVED_HOSTS,
       bodyReadTimeoutMs: 10_000,
       upstreamFetch: okUpstream(),
@@ -530,7 +581,7 @@ describe("tutor route — body read time and stream failures (W-04)", () => {
     await request.text();
     const response = await handleTutorRoute(request, {
       env: configuredEnv(),
-      rateLimitState: createRateLimitState(),
+      limiterBinding: PASS_THROUGH_LIMITER,
       approvedHosts: TEST_APPROVED_HOSTS,
     });
     expect(response!.status).toBe(400);
@@ -559,7 +610,7 @@ describe("tutor route — body read time and stream failures (W-04)", () => {
     const pending = handleTutorRoute(request, {
       env: configuredEnv(),
       upstreamFetch: upstream,
-      rateLimitState: createRateLimitState(),
+      limiterBinding: PASS_THROUGH_LIMITER,
       approvedHosts: TEST_APPROVED_HOSTS,
       bodyReadTimeoutMs: 10_000,
     });
@@ -583,7 +634,7 @@ describe("tutor route — body read time and stream failures (W-04)", () => {
     });
     const response = await handleTutorRoute(postRequest(stream), {
       env: configuredEnv(),
-      rateLimitState: createRateLimitState(),
+      limiterBinding: PASS_THROUGH_LIMITER,
       approvedHosts: TEST_APPROVED_HOSTS,
       bodyReadTimeoutMs: 2000,
       upstreamFetch: okUpstream(),
@@ -628,15 +679,34 @@ describe("tutor route — body read time and stream failures (W-04)", () => {
     expect(upstream).not.toHaveBeenCalled();
   });
 
-  it("a rejected request (429 rate limit) never triggers an upstream call (W-09)", async () => {
-    const state = createRateLimitState();
+  it("a rejected request (429 rate limit) never triggers an upstream call (W-09/D024)", async () => {
+    // Stateful mock: allows the first 20 requests, denies from 21 on —
+    // the real DO's decision logic is covered by the Miniflare
+    // integration tests; this verifies the route's no-upstream-on-429.
+    let allowed = 0;
+    const limiter: DurableObjectNamespace = {
+      idFromName: () => ({ toString: () => "mock" }),
+      get: () => ({
+        fetch: async () => {
+          const allowedNow = allowed < 20;
+          if (allowedNow) allowed += 1;
+          return new Response(
+            JSON.stringify(
+              allowedNow
+                ? { allowed: true, remaining: { minute: 20 - allowed, daily: 200, lifetime: 10000 } }
+                : { allowed: false, reason: "global-minute" }
+            ),
+            { status: 200, headers: { "Content-Type": "application/json" } }
+          );
+        },
+      }),
+    };
     const requestOf = () => postRequest(JSON.stringify(VALID_BODY));
-    // Fill the window with 20 successful calls (approved mocked provider).
     for (let i = 0; i < 20; i++) {
       const response = await handleTutorRoute(requestOf(), {
         env: configuredEnv(),
         upstreamFetch: okUpstream(),
-        rateLimitState: state,
+        limiterBinding: limiter,
         approvedHosts: TEST_APPROVED_HOSTS,
         now: () => 1_000_000,
       });
@@ -647,7 +717,7 @@ describe("tutor route — body read time and stream failures (W-04)", () => {
     const rejected = await handleTutorRoute(requestOf(), {
       env: configuredEnv(),
       upstreamFetch: freshUpstream,
-      rateLimitState: state,
+      limiterBinding: limiter,
       approvedHosts: TEST_APPROVED_HOSTS,
       now: () => 1_000_000,
     });
@@ -660,6 +730,111 @@ describe("tutor route — body read time and stream failures (W-04)", () => {
     const upstream = okUpstream();
     await call(postRequest("{not-json"), configuredEnv(), upstream);
     expect(upstream).not.toHaveBeenCalled();
+  });
+});
+
+describe("tutor route — remaining-budget upstream bounding (W-01, D024 final)", () => {
+  it("computeUpstreamBudgetMs caps the upstream phase by the remaining Worker deadline", () => {
+    // Fresh request: the full configured upstream ceiling is available
+    // (6000 < 7000, so the ceiling binds, not the deadline).
+    expect(computeUpstreamBudgetMs(0)).toBe(LLM_UPSTREAM_TIMEOUT_MS);
+    expect(computeUpstreamBudgetMs(TUTOR_BODY_READ_TIMEOUT_MS)).toBe(LLM_UPSTREAM_TIMEOUT_MS);
+    // Once elapsed time eats into the remaining deadline, the budget
+    // shrinks 1:1 with elapsed time.
+    expect(computeUpstreamBudgetMs(TUTOR_WORKER_DEADLINE_MS - LLM_UPSTREAM_TIMEOUT_MS + 500)).toBe(
+      LLM_UPSTREAM_TIMEOUT_MS - 500
+    );
+    // Worst case (body read + full limiter deadline consumed): the upstream
+    // phase gets exactly what is left of the Worker deadline.
+    expect(computeUpstreamBudgetMs(TUTOR_BODY_READ_TIMEOUT_MS + LIMITER_TIMEOUT_MS)).toBe(
+      TUTOR_WORKER_DEADLINE_MS - TUTOR_BODY_READ_TIMEOUT_MS - LIMITER_TIMEOUT_MS
+    );
+    // Past the deadline: no budget at all (never negative).
+    expect(computeUpstreamBudgetMs(TUTOR_WORKER_DEADLINE_MS)).toBe(0);
+    expect(computeUpstreamBudgetMs(TUTOR_WORKER_DEADLINE_MS + 5000)).toBe(0);
+  });
+
+  it("the worst-case phase sum can never exceed the Worker deadline nor the client's 8000 ms", () => {
+    // For elapsed times within the Worker deadline, elapsed + bounded
+    // upstream budget ≤ deadline (equality once the deadline binds).
+    for (const elapsed of [0, 500, 1000, 1500, 2500, 4000, TUTOR_WORKER_DEADLINE_MS]) {
+      const total = Math.min(elapsed, TUTOR_WORKER_DEADLINE_MS) + computeUpstreamBudgetMs(elapsed);
+      expect(total).toBeLessThanOrEqual(TUTOR_WORKER_DEADLINE_MS);
+    }
+    expect(TUTOR_WORKER_DEADLINE_MS + 1000).toBeLessThanOrEqual(8000); // response margin
+    // The raw phase constants themselves are sane.
+    expect(TUTOR_BODY_READ_TIMEOUT_MS).toBeLessThanOrEqual(TUTOR_WORKER_DEADLINE_MS);
+    expect(TUTOR_BODY_READ_TIMEOUT_MS + LIMITER_TIMEOUT_MS).toBeLessThanOrEqual(TUTOR_WORKER_DEADLINE_MS);
+  });
+
+  it("an upstream budget below the minimum is skipped: 503, no provider traffic, allowance stays consumed", async () => {
+    // Simulate slow pre-upstream phases via the deadline clock: by the time
+    // the limiter has allowed the request, more than the deadline minus the
+    // minimum upstream budget has elapsed → the route fails closed instead
+    // of issuing a doomed provider call. The limiter HAS been consulted
+    // (allowance consumed, no restore — by design).
+    let limiterCalls = 0;
+    const countingLimiter: DurableObjectNamespace = {
+      idFromName: () => ({ toString: () => "mock" }),
+      get: () => ({
+        fetch: async () => {
+          limiterCalls += 1;
+          return new Response(
+            JSON.stringify({ allowed: true, remaining: { minute: 19, daily: 199, lifetime: 9999 } }),
+            { status: 200, headers: { "Content-Type": "application/json" } }
+          );
+        },
+      }),
+    };
+    const upstream = okUpstream();
+    let clock = 0; // advances: 0 at request start, then past the budget line
+    const response = await handleTutorRoute(postRequest(JSON.stringify(VALID_BODY)), {
+      env: configuredEnv(),
+      upstreamFetch: upstream,
+      limiterBinding: {
+        ...countingLimiter,
+        get: () => ({
+          fetch: async () => {
+            // The limiter phase "consumed" the pre-upstream time: advance
+            // the clock past deadline − minimum before answering.
+            clock = TUTOR_WORKER_DEADLINE_MS - TUTOR_MIN_UPSTREAM_BUDGET_MS + 1;
+            const stub = countingLimiter.get(countingLimiter.idFromName("global"));
+            return stub.fetch("https://limiter/check");
+          },
+        }),
+      },
+      approvedHosts: TEST_APPROVED_HOSTS,
+      deadlineClock: () => clock,
+    });
+    expect(response!.status).toBe(503);
+    expect((await response!.json()).error).toBe("tutor-unavailable");
+    expect(upstream).not.toHaveBeenCalled();
+    expect(limiterCalls).toBe(1);
+  });
+
+  it("a nearly-exhausted deadline still allows a short upstream call (budget ≥ minimum is not skipped)", async () => {
+    // Just inside the minimum budget: the upstream call proceeds with the
+    // tightened (not skipped) budget.
+    const upstream = okUpstream("Set A=1 and B=1, then watch the AND output.");
+    let clock = 0;
+    const response = await handleTutorRoute(postRequest(JSON.stringify(VALID_BODY)), {
+      env: configuredEnv(),
+      upstreamFetch: upstream,
+      limiterBinding: {
+        ...PASS_THROUGH_LIMITER,
+        get: () => ({
+          fetch: async () => {
+            clock = TUTOR_WORKER_DEADLINE_MS - TUTOR_MIN_UPSTREAM_BUDGET_MS;
+            const stub = PASS_THROUGH_LIMITER.get(PASS_THROUGH_LIMITER.idFromName("global"));
+            return stub.fetch("https://limiter/check");
+          },
+        }),
+      },
+      approvedHosts: TEST_APPROVED_HOSTS,
+      deadlineClock: () => clock,
+    });
+    expect(response!.status).toBe(200);
+    expect((await response!.json()).reply).toBe("Set A=1 and B=1, then watch the AND output.");
   });
 });
 
@@ -762,9 +937,16 @@ describe("tutor route — provider configuration failures", () => {
 });
 
 describe("tutor route — upstream deadline and body handling (W-01/W-02/W-03)", () => {
-  it("the upstream timeout budget stays below the client's 8s deadline (W-01)", () => {
-    expect(LLM_UPSTREAM_TIMEOUT_MS).toBeLessThan(8000);
-    expect(LLM_UPSTREAM_TIMEOUT_MS + TUTOR_BODY_READ_TIMEOUT_MS).toBeLessThan(8000);
+  it("the full worst-case Worker budget stays below the client's 8s deadline (W-01)", () => {
+    // Worst case: full body-read + full limiter + the (dynamically bounded)
+    // upstream budget. computeUpstreamBudgetMs caps the upstream phase by
+    // the REMAINING deadline, so the sum can never exceed the Worker
+    // deadline — which itself sits 1000 ms under the client's 8000 ms.
+    const worstCase = computeUpstreamBudgetMs(
+      TUTOR_BODY_READ_TIMEOUT_MS + LIMITER_TIMEOUT_MS
+    ) + TUTOR_BODY_READ_TIMEOUT_MS + LIMITER_TIMEOUT_MS;
+    expect(worstCase).toBeLessThanOrEqual(TUTOR_WORKER_DEADLINE_MS);
+    expect(TUTOR_WORKER_DEADLINE_MS).toBeLessThan(8000);
   });
 
   it("mocked success returns normalized reply and model", async () => {
@@ -813,7 +995,7 @@ describe("tutor route — upstream deadline and body handling (W-01/W-02/W-03)",
     const pending = handleTutorRoute(postRequest(JSON.stringify(VALID_BODY)), {
       env: configuredEnv(),
       upstreamFetch: fetchFn,
-      rateLimitState: createRateLimitState(),
+      limiterBinding: PASS_THROUGH_LIMITER,
       approvedHosts: TEST_APPROVED_HOSTS,
       upstreamTimeoutMs: 30,
     });
@@ -858,7 +1040,7 @@ describe("tutor route — upstream deadline and body handling (W-01/W-02/W-03)",
     const pending = handleTutorRoute(request, {
       env: configuredEnv(),
       upstreamFetch: fetchFn,
-      rateLimitState: createRateLimitState(),
+      limiterBinding: PASS_THROUGH_LIMITER,
       approvedHosts: TEST_APPROVED_HOSTS,
       upstreamTimeoutMs: 10_000,
     });
@@ -906,7 +1088,7 @@ describe("tutor route — upstream deadline and body handling (W-01/W-02/W-03)",
     const pending = handleTutorRoute(request, {
       env: configuredEnv(),
       upstreamFetch: fetchFn,
-      rateLimitState: createRateLimitState(),
+      limiterBinding: PASS_THROUGH_LIMITER,
       approvedHosts: TEST_APPROVED_HOSTS,
       upstreamTimeoutMs: 10_000,
     });
@@ -941,7 +1123,7 @@ describe("tutor route — upstream deadline and body handling (W-01/W-02/W-03)",
     const response = await handleTutorRoute(postRequest(JSON.stringify(VALID_BODY)), {
       env: configuredEnv(),
       upstreamFetch: upstream,
-      rateLimitState: createRateLimitState(),
+      limiterBinding: PASS_THROUGH_LIMITER,
       approvedHosts: TEST_APPROVED_HOSTS,
       upstreamTimeoutMs: 2000,
     });
@@ -960,7 +1142,7 @@ describe("tutor route — upstream deadline and body handling (W-01/W-02/W-03)",
     const response = await handleTutorRoute(postRequest(JSON.stringify(VALID_BODY)), {
       env: configuredEnv(),
       upstreamFetch: ignoring,
-      rateLimitState: createRateLimitState(),
+      limiterBinding: PASS_THROUGH_LIMITER,
       approvedHosts: TEST_APPROVED_HOSTS,
       upstreamTimeoutMs: 40,
     });
@@ -979,7 +1161,7 @@ describe("tutor route — upstream deadline and body handling (W-01/W-02/W-03)",
     const response = await handleTutorRoute(postRequest(JSON.stringify(VALID_BODY)), {
       env: configuredEnv(),
       upstreamFetch: fetchFn,
-      rateLimitState: createRateLimitState(),
+      limiterBinding: PASS_THROUGH_LIMITER,
       approvedHosts: TEST_APPROVED_HOSTS,
       upstreamTimeoutMs: 40,
     });
@@ -995,7 +1177,7 @@ describe("tutor route — upstream deadline and body handling (W-01/W-02/W-03)",
     const response = await handleTutorRoute(postRequest(JSON.stringify(VALID_BODY)), {
       env: configuredEnv(),
       upstreamFetch: fetchFn,
-      rateLimitState: createRateLimitState(),
+      limiterBinding: PASS_THROUGH_LIMITER,
       approvedHosts: TEST_APPROVED_HOSTS,
       upstreamTimeoutMs: 2000,
     });
@@ -1023,7 +1205,7 @@ describe("tutor route — upstream deadline and body handling (W-01/W-02/W-03)",
     const pending = handleTutorRoute(request, {
       env: configuredEnv(),
       upstreamFetch: abortAware,
-      rateLimitState: createRateLimitState(),
+      limiterBinding: PASS_THROUGH_LIMITER,
       approvedHosts: TEST_APPROVED_HOSTS,
       upstreamTimeoutMs: 10_000,
     });
@@ -1055,7 +1237,7 @@ describe("tutor route — upstream deadline and body handling (W-01/W-02/W-03)",
     const response = await handleTutorRoute(request, {
       env: configuredEnv(),
       upstreamFetch: upstream,
-      rateLimitState: createRateLimitState(),
+      limiterBinding: PASS_THROUGH_LIMITER,
       approvedHosts: TEST_APPROVED_HOSTS,
       // A long deadline proves the R-07 fast path is what settled the
       // request: waiting for this timer would take 60 s.
@@ -1074,7 +1256,7 @@ describe("tutor route — upstream deadline and body handling (W-01/W-02/W-03)",
     const response = await handleTutorRoute(postRequest(JSON.stringify(VALID_BODY)), {
       env: configuredEnv(),
       upstreamFetch: throwing,
-      rateLimitState: createRateLimitState(),
+      limiterBinding: PASS_THROUGH_LIMITER,
       approvedHosts: TEST_APPROVED_HOSTS,
     });
     expect(response!.status).toBe(503);
@@ -1099,7 +1281,7 @@ describe("tutor route — upstream deadline and body handling (W-01/W-02/W-03)",
     const routeResponse = await handleTutorRoute(postRequest(JSON.stringify(VALID_BODY)), {
       env: configuredEnv(),
       upstreamFetch: fetchFn,
-      rateLimitState: createRateLimitState(),
+      limiterBinding: PASS_THROUGH_LIMITER,
       approvedHosts: TEST_APPROVED_HOSTS,
     });
     expect(routeResponse!.status).toBe(503);
@@ -1129,7 +1311,7 @@ describe("tutor route — upstream deadline and body handling (W-01/W-02/W-03)",
     const pending = handleTutorRoute(request, {
       env: configuredEnv(),
       upstreamFetch: fetchFn,
-      rateLimitState: createRateLimitState(),
+      limiterBinding: PASS_THROUGH_LIMITER,
       approvedHosts: TEST_APPROVED_HOSTS,
       upstreamTimeoutMs: 10_000,
     });
@@ -1160,7 +1342,7 @@ describe("tutor route — upstream deadline and body handling (W-01/W-02/W-03)",
     const response = await handleTutorRoute(postRequest(JSON.stringify(VALID_BODY)), {
       env: configuredEnv(),
       upstreamFetch: fetchFn,
-      rateLimitState: createRateLimitState(),
+      limiterBinding: PASS_THROUGH_LIMITER,
       approvedHosts: TEST_APPROVED_HOSTS,
       upstreamTimeoutMs: 2000,
     });
@@ -1184,7 +1366,7 @@ describe("tutor route — upstream deadline and body handling (W-01/W-02/W-03)",
     const response = await handleTutorRoute(postRequest(JSON.stringify(VALID_BODY)), {
       env: configuredEnv(),
       upstreamFetch: fetchFn,
-      rateLimitState: createRateLimitState(),
+      limiterBinding: PASS_THROUGH_LIMITER,
       approvedHosts: TEST_APPROVED_HOSTS,
       upstreamTimeoutMs: 2000,
     });
@@ -1200,7 +1382,7 @@ describe("tutor route — upstream deadline and body handling (W-01/W-02/W-03)",
     const response = await handleTutorRoute(postRequest(JSON.stringify(VALID_BODY)), {
       env: configuredEnv(),
       upstreamFetch: fetchFn,
-      rateLimitState: createRateLimitState(),
+      limiterBinding: PASS_THROUGH_LIMITER,
       approvedHosts: TEST_APPROVED_HOSTS,
       upstreamTimeoutMs: 2000,
     });
@@ -1219,7 +1401,7 @@ describe("tutor route — upstream deadline and body handling (W-01/W-02/W-03)",
     const response = await handleTutorRoute(postRequest(JSON.stringify(VALID_BODY)), {
       env: configuredEnv(),
       upstreamFetch: fetchFn,
-      rateLimitState: createRateLimitState(),
+      limiterBinding: PASS_THROUGH_LIMITER,
       approvedHosts: TEST_APPROVED_HOSTS,
       upstreamTimeoutMs: 2000,
     });
@@ -1231,7 +1413,7 @@ describe("tutor route — upstream deadline and body handling (W-01/W-02/W-03)",
     const response = await handleTutorRoute(postRequest(JSON.stringify(VALID_BODY)), {
       env: configuredEnv(),
       upstreamFetch: fetchFn,
-      rateLimitState: createRateLimitState(),
+      limiterBinding: PASS_THROUGH_LIMITER,
       approvedHosts: TEST_APPROVED_HOSTS,
       upstreamTimeoutMs: 2000,
     });
@@ -1244,7 +1426,7 @@ describe("tutor route — upstream deadline and body handling (W-01/W-02/W-03)",
     const response = await handleTutorRoute(postRequest(JSON.stringify(VALID_BODY)), {
       env: configuredEnv(),
       upstreamFetch: fetchFn,
-      rateLimitState: createRateLimitState(),
+      limiterBinding: PASS_THROUGH_LIMITER,
       approvedHosts: TEST_APPROVED_HOSTS,
       upstreamTimeoutMs: 2000,
     });
@@ -1257,7 +1439,7 @@ describe("tutor route — upstream deadline and body handling (W-01/W-02/W-03)",
     const response = await handleTutorRoute(postRequest(JSON.stringify(VALID_BODY)), {
       env: configuredEnv(),
       upstreamFetch: fetchFn,
-      rateLimitState: createRateLimitState(),
+      limiterBinding: PASS_THROUGH_LIMITER,
       approvedHosts: TEST_APPROVED_HOSTS,
       upstreamTimeoutMs: 2000,
     });
@@ -1272,7 +1454,7 @@ describe("tutor route — upstream deadline and body handling (W-01/W-02/W-03)",
     const response = await handleTutorRoute(postRequest(JSON.stringify(VALID_BODY)), {
       env: configuredEnv(),
       upstreamFetch: fetchFn,
-      rateLimitState: createRateLimitState(),
+      limiterBinding: PASS_THROUGH_LIMITER,
       approvedHosts: TEST_APPROVED_HOSTS,
       upstreamTimeoutMs: 2000,
     });
@@ -1339,46 +1521,572 @@ describe("tutor route — upstream deadline and body handling (W-01/W-02/W-03)",
   });
 });
 
-describe("tutor route — rate limiting", () => {
-  it("first 20 requests in a window succeed; request 21 gets 429 (W-09 correction)", async () => {
-    const env = configuredEnv();
+describe("tutor route — distributed rate limiting (D024)", () => {
+  it("denied limiter decision → 429 tutor-rate-limited, never an upstream call", async () => {
     const upstream = okUpstream();
-    const state = createRateLimitState();
-    const statuses: number[] = [];
-    for (let i = 0; i < 21; i++) {
-      const response = await handleTutorRoute(postRequest(JSON.stringify(VALID_BODY)), {
-        env,
-        upstreamFetch: upstream,
-        rateLimitState: state,
-        approvedHosts: TEST_APPROVED_HOSTS,
-      });
-      statuses.push(response!.status);
-    }
-    expect(statuses.slice(0, 20).every((s) => s === 200)).toBe(true);
-    expect(statuses[20]).toBe(429);
-    const lastResponse = await handleTutorRoute(postRequest(JSON.stringify(VALID_BODY)), {
-      env,
+    const limiter = createMockLimiter({
+      decision: { allowed: false, reason: "global-minute" },
+    });
+    const response = await handleTutorRoute(postRequest(JSON.stringify(VALID_BODY)), {
+      env: configuredEnv(),
       upstreamFetch: upstream,
-      rateLimitState: state,
+      limiterBinding: limiter,
       approvedHosts: TEST_APPROVED_HOSTS,
     });
-    expect((await lastResponse!.json()).error).toBe("tutor-rate-limited");
+    expect(response!.status).toBe(429);
+    expect((await response!.json()).error).toBe("tutor-rate-limited");
+    expect(upstream).not.toHaveBeenCalled();
   });
 
-  it("window reset re-allows requests", async () => {
-    const env = configuredEnv();
+  it.each(["per-ip", "global-daily", "lifetime"] as const)(
+    "every denied reason maps to 429 (%s)",
+    async (reason) => {
+      const limiter = createMockLimiter({ decision: { allowed: false, reason } });
+      const response = await handleTutorRoute(postRequest(JSON.stringify(VALID_BODY)), {
+        env: configuredEnv(),
+        upstreamFetch: okUpstream(),
+        limiterBinding: limiter,
+        approvedHosts: TEST_APPROVED_HOSTS,
+      });
+      expect(response!.status).toBe(429);
+    }
+  );
+
+  it("missing limiter binding → 503 fail-closed, never an upstream call", async () => {
     const upstream = okUpstream();
-    let fakeNow = 1_000_000;
-    const state = createRateLimitState(fakeNow);
-    const mk = () =>
-      handleTutorRoute(
-        postRequest(JSON.stringify(VALID_BODY)),
-        { env, upstreamFetch: upstream, rateLimitState: state, now: () => fakeNow, approvedHosts: TEST_APPROVED_HOSTS }
-      );
-    for (let i = 0; i < 20; i++) await mk();
-    fakeNow += 61_000;
-    const after = await mk();
-    expect(after!.status).toBe(200);
+    const response = await handleTutorRoute(postRequest(JSON.stringify(VALID_BODY)), {
+      env: configuredEnv(), // no TUTOR_LIMITER, no limiterBinding
+      upstreamFetch: upstream,
+      approvedHosts: TEST_APPROVED_HOSTS,
+    });
+    expect(response!.status).toBe(503);
+    expect((await response!.json()).error).toBe("tutor-unavailable");
+    expect(upstream).not.toHaveBeenCalled();
+  });
+
+  it("limiter non-200 response → 503 fail-closed, never an upstream call", async () => {
+    const upstream = okUpstream();
+    const limiter = createMockLimiter({ status: 500, decision: { allowed: false, reason: "per-ip" } });
+    const response = await handleTutorRoute(postRequest(JSON.stringify(VALID_BODY)), {
+      env: configuredEnv(),
+      upstreamFetch: upstream,
+      limiterBinding: limiter,
+      approvedHosts: TEST_APPROVED_HOSTS,
+    });
+    expect(response!.status).toBe(503);
+    expect(upstream).not.toHaveBeenCalled();
+  });
+
+  it("limiter returning an invalid body → 503 fail-closed (never trusted)", async () => {
+    const upstream = okUpstream();
+    const invalid = {
+      idFromName: () => ({ toString: () => "mock" }),
+      get: () => ({
+        fetch: async () =>
+          new Response(JSON.stringify({ nonsense: true }), {
+            status: 200,
+            headers: { "Content-Type": "application/json" },
+          }),
+      }),
+    } as unknown as DurableObjectNamespace;
+    const response = await handleTutorRoute(postRequest(JSON.stringify(VALID_BODY)), {
+      env: configuredEnv(),
+      upstreamFetch: upstream,
+      limiterBinding: invalid,
+      approvedHosts: TEST_APPROVED_HOSTS,
+    });
+    expect(response!.status).toBe(503);
+    expect(upstream).not.toHaveBeenCalled();
+  });
+
+  it("invalid requests do NOT consume the limiter allowance (validate-before-reserve)", async () => {
+    let limiterCalls = 0;
+    const countingLimiter: DurableObjectNamespace = {
+      idFromName: () => ({ toString: () => "mock" }),
+      get: () => ({
+        fetch: async () => {
+          limiterCalls += 1;
+          return new Response(
+            JSON.stringify({ allowed: true, remaining: { minute: 19, daily: 199, lifetime: 9999 } }),
+            { status: 200, headers: { "Content-Type": "application/json" } }
+          );
+        },
+      }),
+    };
+    // Invalid body — rejected by validation BEFORE the limiter runs.
+    await handleTutorRoute(postRequest("{not-json"), {
+      env: configuredEnv(),
+      upstreamFetch: okUpstream(),
+      limiterBinding: countingLimiter,
+      approvedHosts: TEST_APPROVED_HOSTS,
+    });
+    // Method/mediatype failures likewise never reach the limiter.
+    await handleTutorRoute(new Request("https://app.example/api/tutor", { method: "GET" }), {
+      env: configuredEnv(),
+      limiterBinding: countingLimiter,
+      approvedHosts: TEST_APPROVED_HOSTS,
+    });
+    expect(limiterCalls).toBe(0);
+  });
+
+  it("valid request reserves exactly one limiter call before the upstream attempt", async () => {
+    let limiterCalls = 0;
+    const countingLimiter: DurableObjectNamespace = {
+      idFromName: () => ({ toString: () => "mock" }),
+      get: () => ({
+        fetch: async () => {
+          limiterCalls += 1;
+          return new Response(
+            JSON.stringify({ allowed: true, remaining: { minute: 19, daily: 199, lifetime: 9999 } }),
+            { status: 200, headers: { "Content-Type": "application/json" } }
+          );
+        },
+      }),
+    };
+    const response = await handleTutorRoute(postRequest(JSON.stringify(VALID_BODY)), {
+      env: configuredEnv(),
+      upstreamFetch: okUpstream(),
+      limiterBinding: countingLimiter,
+      approvedHosts: TEST_APPROVED_HOSTS,
+    });
+    expect(response!.status).toBe(200);
+    expect(limiterCalls).toBe(1);
+  });
+
+  it("failed upstream attempts do NOT re-ask the limiter (allowance stays consumed)", async () => {
+    let limiterCalls = 0;
+    const countingLimiter: DurableObjectNamespace = {
+      idFromName: () => ({ toString: () => "mock" }),
+      get: () => ({
+        fetch: async () => {
+          limiterCalls += 1;
+          return new Response(
+            JSON.stringify({ allowed: true, remaining: { minute: 19, daily: 199, lifetime: 9999 } }),
+            { status: 200, headers: { "Content-Type": "application/json" } }
+          );
+        },
+      }),
+    };
+    const failingUpstream: UpstreamFn = vi.fn(
+      async () => new Response("err", { status: 500 })
+    ) as unknown as UpstreamFn;
+    const response = await handleTutorRoute(postRequest(JSON.stringify(VALID_BODY)), {
+      env: configuredEnv(),
+      upstreamFetch: failingUpstream,
+      limiterBinding: countingLimiter,
+      approvedHosts: TEST_APPROVED_HOSTS,
+    });
+    expect(response!.status).toBe(503);
+    expect(limiterCalls).toBe(1); // no restore, no second reserve
+  });
+});
+
+describe("tutor route — stable IP hashing secret (RL-01)", () => {
+  it("the same IP + secret yields the same HMAC across separate calls", async () => {
+    const first = await hashConnectionIp("198.51.100.7", "unit-test-ip-hash-secret");
+    const second = await hashConnectionIp("198.51.100.7", "unit-test-ip-hash-secret");
+    expect(first).toBe(second);
+    expect(first).toMatch(/^[0-9a-f]{64}$/);
+  });
+
+  it("different IPs hash differently, and null hashes to a stable identity", async () => {
+    const a = await hashConnectionIp("198.51.100.7", "unit-test-ip-hash-secret");
+    const b = await hashConnectionIp("203.0.113.9", "unit-test-ip-hash-secret");
+    const unknown1 = await hashConnectionIp(null, "unit-test-ip-hash-secret");
+    const unknown2 = await hashConnectionIp(null, "unit-test-ip-hash-secret");
+    expect(a).not.toBe(b);
+    expect(unknown1).toBe(unknown2);
+    expect(unknown1).not.toBe(a);
+  });
+
+  it("a different secret changes the digest (key separation)", async () => {
+    const withA = await hashConnectionIp("198.51.100.7", "unit-test-ip-hash-secret");
+    const withB = await hashConnectionIp("198.51.100.7", "another-unit-test-secret!!");
+    expect(withA).not.toBe(withB);
+  });
+
+  it.each([
+    ["missing secret", undefined],
+    ["empty secret", ""],
+    ["whitespace-padded secret", "  unit-test-ip-hash-secret  "],
+    ["too-short secret", "short"],
+  ])("%s → 503 fail-closed, limiter and upstream never called", async (_label, secret) => {
+    const upstream = okUpstream();
+    let limiterCalls = 0;
+    const countingLimiter: DurableObjectNamespace = {
+      idFromName: () => ({ toString: () => "mock" }),
+      get: () => ({
+        fetch: async () => {
+          limiterCalls += 1;
+          return new Response(
+            JSON.stringify({ allowed: true, remaining: { minute: 19, daily: 199, lifetime: 9999 } }),
+            { status: 200, headers: { "Content-Type": "application/json" } }
+          );
+        },
+      }),
+    };
+    const response = await handleTutorRoute(postRequest(JSON.stringify(VALID_BODY)), {
+      env: configuredEnv({ TUTOR_IP_HASH_SECRET: secret }),
+      upstreamFetch: upstream,
+      limiterBinding: countingLimiter,
+      approvedHosts: TEST_APPROVED_HOSTS,
+    });
+    expect(response!.status).toBe(503);
+    expect((await response!.json()).error).toBe("tutor-unavailable");
+    expect(upstream).not.toHaveBeenCalled();
+    expect(limiterCalls).toBe(0);
+  });
+
+  it("the same limiter identity is derived per IP (stable hash feeds the limiter)", async () => {
+    // Two consecutive requests from one IP: the limiter must receive the
+    // SAME ipHash both times (the old per-isolate salt made these differ).
+    const seenHashes: string[] = [];
+    const limiter: DurableObjectNamespace = {
+      idFromName: () => ({ toString: () => "mock" }),
+      get: () => ({
+        fetch: async (_input: RequestInfo, init?: RequestInit) => {
+          const payload = JSON.parse(init?.body as string) as { ipHash: string };
+          seenHashes.push(payload.ipHash);
+          return new Response(
+            JSON.stringify({ allowed: true, remaining: { minute: 19, daily: 199, lifetime: 9999 } }),
+            { status: 200, headers: { "Content-Type": "application/json" } }
+          );
+        },
+      }),
+    };
+    for (let i = 0; i < 2; i++) {
+      const response = await handleTutorRoute(postRequest(JSON.stringify(VALID_BODY)), {
+        env: configuredEnv(),
+        upstreamFetch: okUpstream(),
+        limiterBinding: limiter,
+        approvedHosts: TEST_APPROVED_HOSTS,
+        clientIp: "198.51.100.7",
+      });
+      expect(response!.status).toBe(200);
+    }
+    expect(seenHashes).toHaveLength(2);
+    expect(seenHashes[0]).toBe(seenHashes[1]);
+    expect(seenHashes[0]).toBe(await hashConnectionIp("198.51.100.7", "unit-test-ip-hash-secret"));
+  });
+
+  it("request validation still runs before the secret check (invalid body → 400 even with an invalid secret)", async () => {
+    // An invalid request (validation 400) is still rejected as 400 — the
+    // secret check only gates the limiter/upstream path, not validation.
+    const response = await handleTutorRoute(postRequest("{not-json"), {
+      env: configuredEnv({ TUTOR_IP_HASH_SECRET: "" }),
+      limiterBinding: PASS_THROUGH_LIMITER,
+      approvedHosts: TEST_APPROVED_HOSTS,
+    });
+    expect(response!.status).toBe(400);
+  });
+});
+
+describe("tutorRateLimiter — TUTOR_LIFETIME_LIMIT parsing (RL-02)", () => {
+  it.each([
+    ["1", 1],
+    ["2", 2],
+    ["10000", 10_000],
+    ["9007199254740991", Number.MAX_SAFE_INTEGER],
+  ])("valid positive safe integer %s parses to %i", (value, expected) => {
+    expect(parseLifetimeLimit(value)).toBe(expected);
+  });
+
+  it.each([
+    [undefined, "missing variable"],
+    ["", "empty string"],
+    ["0", "zero"],
+    ["-1", "negative"],
+    ["1000.5", "non-integer"],
+    ["abc", "not numeric"],
+    [" 1000", "leading whitespace"],
+    ["1000 ", "trailing whitespace"],
+    ["1e4", "exponent notation"],
+    ["0x10", "hex literal"],
+    ["+1000", "explicit plus sign"],
+    ["0500", "leading zero"],
+    ["9007199254740992", "above MAX_SAFE_INTEGER"],
+    ["Infinity", "keyword"],
+    ["null", "literal null string"],
+  ])("invalid value %j (%s) → null (fail closed)", (...args: [string | undefined, string]) => {
+    expect(parseLifetimeLimit(args[0])).toBeNull();
+  });
+});
+
+describe("tutorRateLimiter — parseLimiterDecision malformed bodies (D024 hardening)", () => {
+  const validRemaining = { minute: 19, daily: 199, lifetime: 9999 };
+
+  it("parses a well-formed allowed decision", () => {
+    const decision = parseLimiterDecision({
+      allowed: true,
+      remaining: validRemaining,
+    });
+    expect(decision).toEqual({ allowed: true, remaining: validRemaining });
+  });
+
+  it("parses a well-formed denied decision with every valid reason", () => {
+    for (const reason of ["per-ip", "global-minute", "global-daily", "lifetime"] as const) {
+      expect(parseLimiterDecision({ allowed: false, reason })).toEqual({
+        allowed: false,
+        reason,
+      });
+    }
+  });
+
+  it.each([
+    ["negative minute", { minute: -1, daily: 199, lifetime: 9999 }],
+    ["negative daily", { minute: 19, daily: -5, lifetime: 9999 }],
+    ["negative lifetime", { minute: 19, daily: 199, lifetime: -9999 }],
+  ])("allowed decision with %s is rejected → null", (_label, remaining) => {
+    expect(parseLimiterDecision({ allowed: true, remaining })).toBeNull();
+  });
+
+  it.each([
+    ["fractional minute", { minute: 0.5, daily: 199, lifetime: 9999 }],
+    ["fractional daily", { minute: 19, daily: 19.25, lifetime: 9999 }],
+    ["fractional lifetime", { minute: 19, daily: 199, lifetime: 3.0001 }],
+  ])("allowed decision with %s is rejected → null", (_label, remaining) => {
+    expect(parseLimiterDecision({ allowed: true, remaining })).toBeNull();
+  });
+
+  it.each([
+    ["NaN minute", { minute: NaN, daily: 199, lifetime: 9999 }],
+    ["Infinity daily", { minute: 19, daily: Infinity, lifetime: 9999 }],
+    ["-Infinity lifetime", { minute: 19, daily: 199, lifetime: -Infinity }],
+  ])("allowed decision with %s is rejected → null", (_label, remaining) => {
+    // NaN/Infinity never survive JSON.parse, but parseLimiterDecision also
+    // faces runtime objects (tests, adversarial stubs) — it must not trust
+    // non-finite counts on that path either.
+    expect(parseLimiterDecision({ allowed: true, remaining })).toBeNull();
+  });
+
+  it.each([
+    ["unsafe minute", { minute: Number.MAX_SAFE_INTEGER + 1, daily: 199, lifetime: 9999 }],
+    ["unsafe daily", { minute: 19, daily: 9007199254740992, lifetime: 9999 }],
+    ["unsafe lifetime", { minute: 19, daily: 199, lifetime: 2 ** 53 }],
+  ])("allowed decision with %s is rejected → null", (_label, remaining) => {
+    expect(parseLimiterDecision({ allowed: true, remaining })).toBeNull();
+  });
+
+  it.each([
+    "string",
+    null,
+    true,
+    42,
+    ["array"],
+  ])("non-object body %j is rejected → null", (body) => {
+    expect(parseLimiterDecision(body)).toBeNull();
+  });
+
+  it.each([
+    ["allowed is a truthy non-true value (1)", { allowed: 1, remaining: validRemaining }],
+    ["allowed is a truthy non-true value (\"true\")", { allowed: "true", remaining: validRemaining }],
+    ["allowed with no remaining object", { allowed: true }],
+    ["allowed with null remaining", { allowed: true, remaining: null }],
+    ["remaining with a missing count field", { allowed: true, remaining: { minute: 19, daily: 199 } }],
+    ["remaining counts as strings", { allowed: true, remaining: { minute: "19", daily: 199, lifetime: 9999 } }],
+    ["extra fields do not rescue a bad count", { allowed: true, remaining: { ...validRemaining, minute: -1 }, extra: 1 }],
+    ["denied with an unknown reason", { allowed: false, reason: "per-hour" }],
+    ["denied with a missing reason", { allowed: false }],
+    ["allowed is false but a boolean lookalike", { allowed: "false", reason: "per-ip" }],
+  ])("%s is rejected → null", (_label, body) => {
+    expect(parseLimiterDecision(body)).toBeNull();
+  });
+
+  it("JSON-transported malformed bodies are rejected after a round-trip", () => {
+    // The realistic route path: JSON.parse text from a limiter response.
+    const bodies = [
+      JSON.stringify({ allowed: true, remaining: { minute: -1, daily: 199, lifetime: 9999 } }),
+      JSON.stringify({ allowed: true, remaining: { minute: 1.5, daily: 199, lifetime: 9999 } }),
+      JSON.stringify({ allowed: true, remaining: { minute: 199e20, daily: 199, lifetime: 9999 } }),
+    ];
+    for (const text of bodies) {
+      expect(parseLimiterDecision(JSON.parse(text))).toBeNull();
+    }
+  });
+
+  it("route answers 503 (fail closed, no upstream call) when the limiter returns a malformed remaining count", async () => {
+    const upstream = okUpstream();
+    const malformedLimiter: DurableObjectNamespace = {
+      idFromName: () => ({ toString: () => "mock" }),
+      get: () => ({
+        fetch: async () =>
+          new Response(
+            JSON.stringify({ allowed: true, remaining: { minute: -1, daily: 199, lifetime: 9999 } }),
+            { status: 200, headers: { "Content-Type": "application/json" } }
+          ),
+      }),
+    };
+    const response = await handleTutorRoute(postRequest(JSON.stringify(VALID_BODY)), {
+      env: configuredEnv(),
+      upstreamFetch: upstream,
+      limiterBinding: malformedLimiter,
+      approvedHosts: TEST_APPROVED_HOSTS,
+    });
+    expect(response!.status).toBe(503);
+    expect((await response!.json()).error).toBe("tutor-unavailable");
+    expect(upstream).not.toHaveBeenCalled();
+  });
+});
+
+describe("tutor route — limiter call hardening (RL-03/RL-04)", () => {
+  const allowDecision = JSON.stringify({
+    allowed: true,
+    remaining: { minute: 19, daily: 199, lifetime: 9999 },
+  });
+
+  it("a stalled response.json() settles as 503 within the deadline, never an upstream call (RL-03)", async () => {
+    // The DO stub answers 200 immediately but its body NEVER parses: the
+    // deadline must bound the JSON read too, not just the fetch.
+    const stallForever = new ReadableStream<Uint8Array>({
+      start() {
+        // Enqueues nothing, closes nothing, errors never.
+      },
+    });
+    const stalledJsonLimiter: DurableObjectNamespace = {
+      idFromName: () => ({ toString: () => "mock" }),
+      get: () => ({
+        fetch: async () =>
+          new Response(stallForever, {
+            status: 200,
+            headers: { "Content-Type": "application/json" },
+          }),
+      }),
+    };
+    const upstream = okUpstream();
+    const started = Date.now();
+    const response = await handleTutorRoute(postRequest(JSON.stringify(VALID_BODY)), {
+      env: configuredEnv(),
+      upstreamFetch: upstream,
+      limiterBinding: stalledJsonLimiter,
+      approvedHosts: TEST_APPROVED_HOSTS,
+    });
+    expect(response!.status).toBe(503);
+    expect((await response!.json()).error).toBe("tutor-unavailable");
+    expect(upstream).not.toHaveBeenCalled();
+    // Anti-hang bound only (deadline + slack): the assertion of record is
+    // the controlled 503, not wall-clock precision.
+    expect(Date.now() - started).toBeLessThan(LIMITER_TIMEOUT_MS + 2000);
+  });
+
+  it.each([
+    [
+      "idFromName throws",
+      {
+        idFromName: () => {
+          throw new Error("binding resolution failed");
+        },
+        get: () => ({ fetch: async () => new Response(allowDecision, { status: 200 }) }),
+      },
+    ],
+    [
+      "get throws",
+      {
+        idFromName: () => ({ toString: () => "mock" }),
+        get: () => {
+          throw new Error("stub creation failed");
+        },
+      },
+    ],
+    [
+      "stub.fetch throws",
+      {
+        idFromName: () => ({ toString: () => "mock" }),
+        get: () => ({
+          fetch: () => {
+            throw new Error("fetch blew up synchronously");
+          },
+        }),
+      },
+    ],
+  ])("binding where %s → 503, never an upstream call (RL-03)", async (_label, binding) => {
+    const upstream = okUpstream();
+    const response = await handleTutorRoute(postRequest(JSON.stringify(VALID_BODY)), {
+      env: configuredEnv(),
+      upstreamFetch: upstream,
+      limiterBinding: binding as unknown as DurableObjectNamespace,
+      approvedHosts: TEST_APPROVED_HOSTS,
+    });
+    expect(response!.status).toBe(503);
+    expect((await response!.json()).error).toBe("tutor-unavailable");
+    expect(upstream).not.toHaveBeenCalled();
+  });
+
+  it("a binding whose fetch REJECTS (async failure) → 503, never an upstream call (RL-03)", async () => {
+    const rejectingLimiter: DurableObjectNamespace = {
+      idFromName: () => ({ toString: () => "mock" }),
+      get: () => ({
+        fetch: () => Promise.reject(new Error("DO unreachable")),
+      }),
+    };
+    const upstream = okUpstream();
+    const response = await handleTutorRoute(postRequest(JSON.stringify(VALID_BODY)), {
+      env: configuredEnv(),
+      upstreamFetch: upstream,
+      limiterBinding: rejectingLimiter,
+      approvedHosts: TEST_APPROVED_HOSTS,
+    });
+    expect(response!.status).toBe(503);
+    expect(upstream).not.toHaveBeenCalled();
+  });
+
+  it("HMAC generation failure → 503, no limiter reserve, no upstream call (RL-04)", async () => {
+    // A crypto runtime failure in key import propagates from
+    // hashConnectionIp; the route must catch it and fail closed BEFORE
+    // reserving allowance or calling the provider.
+    const importKeySpy = vi
+      .spyOn(crypto.subtle, "importKey")
+      .mockRejectedValueOnce(new Error("crypto unavailable"));
+    let limiterCalls = 0;
+    const countingLimiter: DurableObjectNamespace = {
+      idFromName: () => ({ toString: () => "mock" }),
+      get: () => ({
+        fetch: async () => {
+          limiterCalls += 1;
+          return new Response(allowDecision, { status: 200 });
+        },
+      }),
+    };
+    const upstream = okUpstream();
+    const response = await handleTutorRoute(postRequest(JSON.stringify(VALID_BODY)), {
+      env: configuredEnv(),
+      upstreamFetch: upstream,
+      limiterBinding: countingLimiter,
+      approvedHosts: TEST_APPROVED_HOSTS,
+      clientIp: "198.51.100.7",
+    });
+    importKeySpy.mockRestore();
+    expect(response!.status).toBe(503);
+    expect((await response!.json()).error).toBe("tutor-unavailable");
+    expect(upstream).not.toHaveBeenCalled();
+    expect(limiterCalls).toBe(0);
+  });
+
+  it("HMAC signing failure (sign rejects) → 503, no limiter reserve, no upstream call (RL-04)", async () => {
+    const signSpy = vi
+      .spyOn(crypto.subtle, "sign")
+      .mockRejectedValueOnce(new Error("signing failed"));
+    let limiterCalls = 0;
+    const countingLimiter: DurableObjectNamespace = {
+      idFromName: () => ({ toString: () => "mock" }),
+      get: () => ({
+        fetch: async () => {
+          limiterCalls += 1;
+          return new Response(allowDecision, { status: 200 });
+        },
+      }),
+    };
+    const upstream = okUpstream();
+    const response = await handleTutorRoute(postRequest(JSON.stringify(VALID_BODY)), {
+      env: configuredEnv(),
+      upstreamFetch: upstream,
+      limiterBinding: countingLimiter,
+      approvedHosts: TEST_APPROVED_HOSTS,
+      clientIp: "198.51.100.7",
+    });
+    signSpy.mockRestore();
+    expect(response!.status).toBe(503);
+    expect(upstream).not.toHaveBeenCalled();
+    expect(limiterCalls).toBe(0);
   });
 });
 
@@ -1603,6 +2311,9 @@ describe("worker entry — routing passthrough", () => {
     // global fetch is temporarily replaced by a mock asserting the endpoint
     // construction (base + /chat/completions, Bearer auth, confirmed
     // model). Restored in finally — no real network traffic occurs.
+    // D024: the entry now REQUIRES the distributed limiter binding; a
+    // pass-through mock env binding stands in for the Durable Object here
+    // (the real DO is exercised by tutorRateLimiter.integration.test.ts).
     const { default: worker } = await import("./index");
     const realFetch = globalThis.fetch;
     let calledUrl: string | undefined;
@@ -1615,7 +2326,7 @@ describe("worker entry — routing passthrough", () => {
     try {
       const response = await worker.fetch(
         postRequest(JSON.stringify(VALID_BODY)),
-        configuredEnv()
+        configuredEnv({ TUTOR_LIMITER: createMockLimiter() })
       );
       expect(response.status).toBe(200);
       const body = await response.json();
@@ -1626,8 +2337,52 @@ describe("worker entry — routing passthrough", () => {
       const payload = JSON.parse(calledInit!.body as string);
       expect(payload.model).toBe("ilmu-glm-5.3-flash");
       expect(payload.stream).toBe(false);
+      // SDD §9.4 bounded output budget (cost control): the upstream request
+      // always caps output at 300 tokens — preserved across all refactors.
+      expect(payload.max_tokens).toBe(300);
     } finally {
       globalThis.fetch = realFetch;
     }
+  });
+
+  it("the production entry ignores X-Test-Now (no test clock override reaches the route)", async () => {
+    // X-Test-Now is honored ONLY by worker/test-worker-entry.ts (integration
+    // tests). The production entry passes no clock, so a request carrying
+    // the header behaves exactly like one without it — here: a successful
+    // round-trip whose limiter decision was computed from the REAL clock,
+    // not the injected 1999 epoch (a pinned clock would also succeed, so
+    // the stronger check is the source scan in the next test).
+    const { default: worker } = await import("./index");
+    const realFetch = globalThis.fetch;
+    globalThis.fetch = (async () =>
+      json({ choices: [{ message: { role: "assistant", content: "ok" } }] })) as typeof fetch;
+    try {
+      const response = await worker.fetch(
+        postRequest(JSON.stringify(VALID_BODY), { "X-Test-Now": "946684800000" }),
+        configuredEnv({ TUTOR_LIMITER: createMockLimiter() })
+      );
+      expect(response.status).toBe(200);
+    } finally {
+      globalThis.fetch = realFetch;
+    }
+  });
+
+  it("the production entry contains no test-only probe endpoints or clock hooks (source scan)", async () => {
+    // Static guarantee that /test/ip-hash, /test/upstream-calls and
+    // X-Test-Now cannot exist in the deployed Worker: the test-only hooks
+    // live exclusively in worker/test-worker-entry.ts, which is bundled
+    // only by the integration tests (never by wrangler.jsonc "main").
+    const entrySource = await import("node:fs").then((fs) =>
+      fs.readFileSync("worker/index.ts", "utf8")
+    );
+    expect(entrySource).not.toContain("X-Test-Now");
+    expect(entrySource).not.toContain("/test/ip-hash");
+    expect(entrySource).not.toContain("/test/upstream-calls");
+    expect(entrySource).not.toContain("test-worker-entry");
+    const wranglerSource = await import("node:fs").then((fs) =>
+      fs.readFileSync("wrangler.jsonc", "utf8")
+    );
+    expect(wranglerSource).toContain('"main": "./worker/index.ts"');
+    expect(wranglerSource).not.toContain("test-worker-entry");
   });
 });

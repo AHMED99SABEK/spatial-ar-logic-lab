@@ -25,12 +25,14 @@
  *      hit the real API.
  *
  * Timing (W-01): the WHOLE upstream operation (fetch + response-body
- * reading) is bounded by LLM_UPSTREAM_TIMEOUT_MS = 6000 ms, deliberately
- * below the browser TutorClient's 8000 ms deadline
- * (TUTOR_REQUEST_TIMEOUT_MS in src/services/TutorClient.ts). Together with
- * the route's bounded incoming-body reading (1000 ms) the total Worker
- * processing budget stays under the client deadline, so the Worker answers
- * before the client gives up and falls back.
+ * reading) is bounded by LLM_UPSTREAM_TIMEOUT_MS = 6000 ms. The route
+ * additionally tightens this ceiling to the request's REMAINING Worker
+ * budget (TUTOR_WORKER_DEADLINE_MS in worker/tutorRoute.ts, 7000 ms minus
+ * elapsed body-read + limiter time), so the full phase sequence stays
+ * under the browser TutorClient's 8000 ms deadline
+ * (TUTOR_REQUEST_TIMEOUT_MS in src/services/TutorClient.ts) with a 1000 ms
+ * response-delivery margin — the Worker answers before the client gives up
+ * and falls back.
  *
  * Deadline mechanics (W-02): fetch AND body reading are raced against an
  * explicit stop promise. The timer sets a `timedOut` flag BEFORE anything

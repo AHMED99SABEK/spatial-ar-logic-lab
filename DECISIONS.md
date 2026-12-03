@@ -555,3 +555,38 @@ package version bumps, recorded in TECH_STACK.md.
 
 **Impact:** No code changes; Member 3's service paths now resolve
 everywhere (Q009 notice filed). Member 3 informed via the mailbox.
+
+## D024 - 2026-12-03 - Distributed AI tutor rate limiting
+
+- Upgrades the per-isolate rate limiter in D013.
+- Uses one authoritative SQLite-backed Durable Object.
+- Per-IP limit: 5 requests per minute.
+- Global limit: 20 requests per minute.
+- Daily limit: 200 requests.
+- Lifetime allowance configured through TUTOR_LIFETIME_LIMIT.
+- Stable HMAC-SHA256 client identification using TUTOR_IP_HASH_SECRET.
+- Atomic persistent reservation before upstream calls.
+- Failed upstream attempts do not restore allowance.
+- Missing or failing protection returns 503.
+- Exceeded limits return 429.
+- LocalTutor fallback preserved.
+- No public counter-reset endpoint.
+- Wrangler configuration requires integration-lead approval.
+- Request limits are not a monetary spending guarantee.
+- Provider-side spending safeguards must be verified before public activation.
+
+## D025 - 2026-12-03 - Distributed limiter final integration
+
+- Amends and finalizes D024.
+- Worker processing budget: 7000 ms.
+- Client timeout: 8000 ms.
+- Upstream timeout ceiling: 6000 ms.
+- Minimum remaining upstream budget: 1000 ms.
+- Upstream output limit: 300 tokens.
+- Limiter response validation hardened.
+- Test-only endpoints isolated from production.
+- Example lifetime allowance: 100 requests, not a production default.
+- Concurrency verified using 25 distinct IP identities.
+- Persistent counters verified across runtime restarts.
+- Pre-merge verification: 551 passing tests across 18 files.
+- No production credentials activated during implementation.
