@@ -678,3 +678,31 @@ correct release, full lesson completes with both truth-table cases
 (A=1,B=1→Y=0; A=0,B=1→Y=1). Not yet phone-verified (P2.02 matrix
 pending; desktop viewport 1280×720 only). Asset budgets and provenance
 recorded in `public/models/README.md`.
+
+## D027 — 2026-12-03 — P0.05/P1.01: viewport verification + unified hand mapping
+
+**Decision:** Phase D verification of the existing implementation plus one
+contract fix. Verified in-browser: phone-portrait (390×720) framing keeps
+the full board + staging visible; touch drags place both gates; landscape
+resize preserves state and projection; camera-overlay composes real
+footage under the transparent canvas with honest status. Fix: the
+hand-frame path now runs through ONE shared video→viewport mapping
+(`handViewport.ts`): object-cover crop + front-camera mirror. Previously
+the reticle mirrored x for user-facing cameras but the interaction ray
+and the preview did not, and NOBODY accounted for the cover crop (a
+landscape 16:9 camera in a portrait viewport crops ~21% of sensor x —
+video-frame coordinates landed up to ~15% of the screen from the hand's
+true viewport position). The reticle and the raycast now use the same
+helpers; `VideoBackdrop` mirrors the preview for front cameras to match.
+
+**Reason:** P1.01 acceptance requires the visible hand cursor to align
+with actual picking; the plan's crop/mirror coordination item with
+Member 3. Crop math is scene-side (my ownership); recognizer output
+unchanged ([0,1] video frame, per contract).
+
+**Impact:** `HandReticle` props changed (`mirrored` → `mapping`) —
+HandInputBridge is the only consumer (updated). InteractionFrame
+contract unchanged. 13 mapping regressions in handFrameNdc.test.ts
+(was 6); suite 578 passing. Browser-verified camera overlay + phone
+framing; real-hand pinch accuracy still needs Member 3's device tests
+(Q003/Q011 follow-up).
