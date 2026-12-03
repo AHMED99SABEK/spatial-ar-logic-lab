@@ -39,6 +39,30 @@ export interface HandTrackerCallbacks {
 
 const DEFAULT_MIN_INFERENCE_FPS = 20;
 
+/**
+ * G-1: ms without a detected hand before the tracker reports "searching"
+ * again. Slightly longer than the recognizer's loss grace so the freeze
+ * frame contract (scene pause) completes before the UI re-labels.
+ */
+const HAND_LOSS_REPORT_MS = 600;
+
+/**
+ * G-1 pure status decision (exported for unit testing): given whether a
+ * hand was seen this frame and when it was last seen, returns the status
+ * to emit — or null to keep the previous status.
+ */
+export function nextTrackingStatus(
+  handSeen: boolean,
+  now: number,
+  lastSeenHandAt: number | null
+): TrackingStatus | null {
+  if (handSeen) return "tracking";
+  if (lastSeenHandAt !== null && now - lastSeenHandAt > HAND_LOSS_REPORT_MS) {
+    return "searching";
+  }
+  return null;
+}
+
 export class HandTrackerService {
   private camera: CameraService;
   private recognizer: GestureRecognizer;
@@ -47,6 +71,8 @@ export class HandTrackerService {
   private callbacks: HandTrackerCallbacks | null = null;
   private loopRunning = false;
   private lastInferenceTime = 0;
+  /** Last inference timestamp where a hand was actually detected (G-1). */
+  private lastSeenHandAt: number | null = null;
   private rafHandle: number | null = null;
   private lastVideoTimestamp = -1;
   private readonly minInferenceIntervalMs: number;
@@ -173,7 +199,15 @@ export class HandTrackerService {
     const confidence = result.handednesses?.[0]?.[0]?.score ?? 0;
     const lm = result.landmarks?.[0] as Landmark[] | undefined;
     const frame = this.recognizer.process(lm ?? null, confidence, now);
-    if (frame !== null && lm) this.callbacks?.onStatus("tracking");
+
+    // Status honesty (GUI_UX_REPORT G-1): the chip must reflect what the
+    // pipeline actually sees. Previously this only ever emitted "tracking"
+    // when a hand was present — nothing reported hand LOSS, so the chip
+    // stayed green with the camera covered.
+    const handSeen = !!lm && lm.length > 0;
+    if (handSeen) this.lastSeenHandAt = now;
+    const status = nextTrackingStatus(handSeen, now, this.lastSeenHandAt);
+    if (status !== null) this.callbacks?.onStatus(status);
     this.callbacks?.onFrame(frame);
   }
 
@@ -186,6 +220,7 @@ export class HandTrackerService {
     }
     this.recognizer.reset();
     this.lastVideoTimestamp = -1;
+    this.lastSeenHandAt = null;
   }
 
   /** Full stop: inference loop + camera tracks + landmarker release. */

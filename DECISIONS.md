@@ -590,3 +590,30 @@ everywhere (Q009 notice filed). Member 3 informed via the mailbox.
 - Persistent counters verified across runtime restarts.
 - Pre-merge verification: 551 passing tests across 18 files.
 - No production credentials activated during implementation.
+
+## D024 — 2026-12-03 — G-1/G-2 gesture fixes (audit findings, Phase A)
+
+**Decision:** Two changes on `member2/realistic-spatial-workspace`:
+
+1. **G-1 (status honesty):** `HandTrackerService` emits `searching` after
+   600 ms without a detected hand (previously it only ever emitted
+   `tracking` — the chip stayed green with the camera covered). Pure
+   decision extracted as `nextTrackingStatus()`; 7 unit tests.
+2. **G-2 (hand raycasting):** hand frames are converted from the
+   contract's [0,1] top-left to NDC [-1,1] y-up at LabScene's
+   `handFrameEmitterRef` boundary before entering the SceneController.
+   Pointer frames already arrive as NDC (converted in SceneBridge).
+   Root cause: two conventions crossing without conversion — hand at
+   screen (0.25,0.25) raycast as NDC (0.25,0.25), i.e. the opposite
+   screen region. 6 regression tests including pointer/hand round-trip
+   equivalence at a known gate position.
+
+**Reason:** GUI/UX report findings G-1/G-2 were the demo-blocking bugs;
+the audit's sequencing rule (gesture trust before realism) put them ahead
+of the visual plan. G-1 edit crosses into Member 3's file with owner
+approval; Q011 documents it.
+
+**Impact:** The InteractionFrame contract stands as documented (hand
+sources emit [0,1]; pointer sources convert at emission). G-3 (fast-drag
+cancels) may share the G-2 root cause; retest after this fix lands.
+Suite: 564 tests passing (was 551).

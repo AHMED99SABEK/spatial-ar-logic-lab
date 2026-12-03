@@ -248,7 +248,26 @@ export function LabScene({ onPlacementOutcome, handFrameEmitterRef, videoElement
   useEffect(() => {
     if (handFrameEmitterRef) {
       handFrameEmitterRef.current = (frame: InteractionFrame) => {
-        controller.handleFrame(frame, useAppStore.getState().sockets);
+        // G-2 fix (GUI_UX_REPORT): the InteractionFrame contract documents
+        // normalizedPointer as [0,1] origin top-left — which is what the
+        // recognizer emits (MediaPipe landmark convention). The controller
+        // consumes NDC [-1,1] y-up (matching SceneBridge's pointer-event
+        // conversion, which happens at the source). Hand frames were being
+        // fed to the controller raw, so a hand at screen (0.25, 0.25) was
+        // raycast as NDC (0.25, 0.25) — a completely different screen
+        // region. This is why pinch-grab missed gates. Convert hand frames
+        // at the scene boundary; pointer frames already arrive as NDC.
+        const ndcFrame: InteractionFrame =
+          frame.source === "hand"
+            ? {
+                ...frame,
+                normalizedPointer: {
+                  x: frame.normalizedPointer.x * 2 - 1,
+                  y: -(frame.normalizedPointer.y * 2 - 1),
+                },
+              }
+            : frame;
+        controller.handleFrame(ndcFrame, useAppStore.getState().sockets);
       };
     }
   }, [controller, handFrameEmitterRef]);
