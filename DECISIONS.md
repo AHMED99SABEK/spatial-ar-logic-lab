@@ -644,3 +644,37 @@ new boardSpace tests (identity snap, world↔local round-trip, moved/rotated
 compensation, gate-attachment, live plane height) — 571 total passing.
 Browser-verified: full lesson (AND→XOR→tests→complete) places both gates
 on FIRST drag attempt (pre-fix, drags failed to place at all).
+
+## D026 — 2026-12-03 — P0.03/04: realistic electronics + TRELLIS.2 skins (Phase C)
+
+**Decision:** The board renders as lab equipment, not a glowing game
+object: ivory breadboard (canvas hole-grid texture) on a green PCB
+carrier, graphite DIP ICs with silver leads, physical toggle switches,
+realistic LED, copper idle / teal active traces. Readable text labels
+(AND — Slot 1 / XOR — Slot 2 / A / B / Y) are canvas-texture sprites
+(`TextLabel.tsx`), so gate type and socket identity no longer depend on
+color alone. The TRELLIS.2 pilot is **go**: four generated GLBs
+(AND/XOR IC, switch, LED — ≈300 KB total) are committed under
+`public/models/` and load as visual skins via a cached loader
+(`useModelSkin.ts`) that disables raycasting on skin meshes — the
+procedural hit proxies alone own picking, so drag/snap behavior is
+byte-identical to the pre-skin implementation. Missing or failed GLBs
+fall back to a procedural graphite DIP with the same silhouette.
+
+**Reason:** P0.03/04 of the Member 2 plan v2.1 (realistic core
+presentation; readable self-explanatory circuit), following the
+plan's palette and the "generated mesh is a visual skin, never the
+interaction geometry" rule for the approved TRELLIS.2 pilot.
+
+**Impact:** New files `palette.ts`, `TextLabel.tsx`, `useModelSkin.ts`
+(all Member 2 scene ownership); CircuitBoard/GateModule/LabScene/
+sceneResources restyled within existing contracts — no interaction,
+store, lesson or camera changes. Arcade neon/emissive styling removed
+in favor of matte materials with outline+wording state feedback.
+typecheck + 571 tests pass (no new failures — skins are render-only).
+Browser-verified 2026-12-03: all four GLBs serve (HTTP 200), skins
+render, both gates drag from staging into their sockets on the first
+correct release, full lesson completes with both truth-table cases
+(A=1,B=1→Y=0; A=0,B=1→Y=1). Not yet phone-verified (P2.02 matrix
+pending; desktop viewport 1280×720 only). Asset budgets and provenance
+recorded in `public/models/README.md`.
