@@ -152,7 +152,7 @@ export function CameraSetupView({
       </header>
 
       <div className="relative z-10 flex flex-col gap-4 px-4 pb-6 pt-4">
-        {/* B. Camera preview area */}
+        {/* B. Camera preview area — large, framed like an AR viewfinder */}
         <div className="overflow-hidden rounded-lg border border-border bg-surface">
           <div className="relative aspect-[4/3] w-full">
             {videoEl ? (
@@ -169,16 +169,24 @@ export function CameraSetupView({
                 aria-label={t("cameraSetup.previewLabel")}
               />
             ) : (
-              /* Pre-permission illustration — camera glyph + scanning frame */
+              /* Pre-permission viewfinder: scanning frame with AR corner
+                  brackets — the "point at your workspace" invitation */
               <div
                 className="flex h-full w-full flex-col items-center justify-center gap-3 bg-surface-raised"
                 aria-hidden
               >
-                <div className="relative flex size-20 items-center justify-center rounded-xl border border-dashed border-primary/40">
+                <div className="relative flex size-24 items-center justify-center">
+                  {/* corner brackets (AR viewfinder grammar) */}
+                  {["top-0 left-0 border-t-2 border-l-2 rounded-tl-md",
+                    "top-0 right-0 border-t-2 border-r-2 rounded-tr-md",
+                    "bottom-0 left-0 border-b-2 border-l-2 rounded-bl-md",
+                    "bottom-0 right-0 border-b-2 border-r-2 rounded-br-md"].map((c) => (
+                    <span key={c} className={`absolute size-6 border-primary/70 ${c}`} />
+                  ))}
                   <Camera className="size-8 text-primary" />
-                  <Scan className="absolute -bottom-2 -right-2 size-5 text-accent" />
+                  <Scan className="absolute -bottom-1 -right-1 size-5 text-accent" />
                 </div>
-                <p className="text-caption text-text-secondary">
+                <p className="px-8 text-center text-caption text-text-secondary">
                   {cameraUnavailable
                     ? t("cameraSetup.previewUnavailable")
                     : t("cameraSetup.previewHint")}
@@ -204,7 +212,7 @@ export function CameraSetupView({
           </div>
         </div>
 
-        {/* C. Permission explanation + action */}
+        {/* C. Permission explanation + action — compact, one row + button */}
         <div className="rounded-lg border border-border bg-surface p-4 shadow-elevation-1">
           <div className="flex items-start gap-3">
             <span className="flex size-9 shrink-0 items-center justify-center rounded-sm bg-primary-soft text-primary">
@@ -217,6 +225,7 @@ export function CameraSetupView({
           {!active && !cameraUnavailable ? (
             <Button
               block
+              size="lg"
               className="mt-3"
               icon={<Camera className="size-4" aria-hidden />}
               onClick={enableCamera}
@@ -247,12 +256,12 @@ export function CameraSetupView({
           )}
         </div>
 
-        {/* D. Tracking readiness */}
+        {/* D. Tracking readiness — compact honest checklist, no card chrome */}
         <div className="rounded-lg border border-border bg-surface p-4 shadow-elevation-1">
-          <h2 className="text-body font-semibold text-text-primary">
+          <h2 className="text-technical font-semibold uppercase tracking-[0.14em] text-text-secondary">
             {t("cameraSetup.readiness.heading")}
           </h2>
-          <ul className="mt-3 flex flex-col gap-2.5">
+          <ul className="mt-2.5 flex flex-col gap-2">
             <ReadinessRow
               icon={<Camera className="size-4" aria-hidden />}
               label={t("cameraSetup.readiness.permission")}
@@ -364,11 +373,12 @@ function ReadinessRow({
           ? unavailableText
           : waitingText;
   return (
-    <li className="flex items-center gap-3">
-      <span className="flex size-8 shrink-0 items-center justify-center rounded-sm bg-surface-raised text-text-secondary">
+    <li className="flex items-center gap-2.5">
+      <span className="flex size-7 shrink-0 items-center justify-center rounded-sm
+        border border-border bg-surface-raised text-text-secondary">
         {icon}
       </span>
-      <span className="min-w-0 flex-1 text-body text-text-primary">{label}</span>
+      <span className="min-w-0 flex-1 text-caption font-medium text-text-primary">{label}</span>
       <span
         className={`flex items-center gap-1.5 text-caption font-semibold ${tone}`}
         aria-live="polite"

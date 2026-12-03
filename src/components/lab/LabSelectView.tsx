@@ -1,18 +1,15 @@
-import { ArrowLeft, Bot, CircuitBoard, Hand, Settings } from "lucide-react";
+import { ArrowLeft, Bot, CircuitBoard, Hand, Settings, SignalHigh } from "lucide-react";
 import { useT } from "../../i18n";
 import { Button, IconButton } from "../ui";
-import { LabPreview } from "./LabPreview";
+import { CircuitHero } from "./CircuitHero";
 
 /**
- * Laboratory selection (SDD §4.3, D021 redesign).
- *
- * "Choose Your Laboratory" with ONE prominent Digital Logic Lab card —
- * the exact structure §4.3 specifies: 3D circuit preview (LabPreview —
- * a miniature of the real lesson board), laboratory name, concise
- * description, the three feature tags (3D interaction, AI Tutor, hand
- * tracking), and the primary "Enter Laboratory" action. No fake locked
- * labs or placeholder cards. Visual direction matches the Batch 2 premium
- * light identity: warm-white surface cards, teal primary action.
+ * Laboratory selection (SDD §4.3; Batch 3B §4 redesign) — ONE featured
+ * laboratory presented as a product card, not a generic grid tile:
+ * hero preview (CircuitHero), title + beginner difficulty, what you'll
+ * learn, the target expression, the feature indicators, and the dominant
+ * Enter action. No invented labs, no placeholder "coming soon" cards.
+ * Two-column on ≥lg so the preview stays large without scrolling.
  */
 export function LabSelectView({
   onBack,
@@ -31,9 +28,15 @@ export function LabSelectView({
     { icon: Hand, label: t("labSelect.tags.tracking") },
   ] as const;
 
+  const objectives = [
+    t("labSelect.circuitLab.objective1"),
+    t("labSelect.circuitLab.objective2"),
+    t("labSelect.circuitLab.objective3"),
+  ];
+
   return (
     <div className="relative flex h-full flex-col overflow-y-auto overflow-x-hidden">
-      {/* Blueprint grid backdrop (subtle, consistent with Home) */}
+      {/* Blueprint grid backdrop (the spatial-technical signature) */}
       <div
         className="pointer-events-none absolute inset-0 opacity-[0.5]"
         style={{
@@ -57,35 +60,65 @@ export function LabSelectView({
         </IconButton>
       </header>
 
-      <div className="relative z-10 flex flex-1 flex-col gap-4 px-4 pb-6 pt-3">
-        {/* The one real lab — prominent featured card */}
+      {/* The one real laboratory — featured presentation */}
+      <div className="relative z-10 flex flex-1 justify-center px-4 pb-6 pt-3">
         <article
-          className="group overflow-hidden rounded-lg border border-primary/25 bg-surface shadow-elevation-2"
+          className="flex w-full max-w-[56rem] flex-col overflow-hidden rounded-lg border border-primary/25
+            bg-surface shadow-elevation-2 lg:flex-row"
         >
-          {/* 3D circuit preview */}
-          <div className="h-[190px] w-full border-b border-border bg-surface-raised">
-            <LabPreview />
+          {/* Preview — the same circuit language as the home hero */}
+          <div className="relative h-[11.5rem] shrink-0 border-b border-border bg-surface-raised
+            lg:h-auto lg:w-[46%] lg:border-b-0 lg:border-r" role="img"
+            aria-label={t("labSelect.circuitLab.previewAria")}
+          >
+            <CircuitHero />
           </div>
 
-          <div className="p-4">
-            <h2 className="text-subtitle font-semibold text-text-primary">
-              {t("labSelect.circuitLab.title")}
-            </h2>
+          {/* Details */}
+          <div className="flex flex-1 flex-col p-4 md:p-5">
+            <div className="flex flex-wrap items-center gap-2.5">
+              <h2 className="text-subtitle font-semibold tracking-tight text-text-primary md:text-title">
+                {t("labSelect.circuitLab.title")}
+              </h2>
+              {/* Beginner difficulty indicator */}
+              <span className="flex items-center gap-1.5 rounded-full border border-success/30
+                bg-success-soft px-2.5 py-1 text-caption font-semibold text-success">
+                <SignalHigh className="size-3.5" aria-hidden />
+                {t("labSelect.circuitLab.difficulty")}
+              </span>
+            </div>
             <p className="mt-1.5 text-body leading-relaxed text-text-secondary">
               {t("labSelect.circuitLab.description")}
             </p>
-            <p
-              className="mt-3 w-fit rounded-sm border border-primary/25 bg-primary-soft px-3 py-1.5 font-mono text-caption font-medium text-primary"
-            >
+
+            {/* Target expression — the circuit's identity, given prominence */}
+            <p className="mt-3 w-fit rounded-sm border border-primary/25 bg-primary-soft px-3 py-1.5
+              font-mono text-caption font-semibold tracking-wide text-primary">
               Y = (A AND B) XOR B
             </p>
 
-            {/* Feature tags (SDD §4.3) */}
-            <div className="mt-3 flex flex-wrap gap-2">
+            {/* Learning objectives */}
+            <div className="mt-4">
+              <p className="text-technical font-semibold uppercase tracking-[0.14em] text-text-secondary">
+                {t("labSelect.circuitLab.objectives")}
+              </p>
+              <ul className="mt-2 flex flex-col gap-1.5">
+                {objectives.map((o) => (
+                  <li key={o} className="flex items-start gap-2 text-body text-text-primary">
+                    <span aria-hidden className="mt-[0.55em] size-1.5 shrink-0 rounded-full bg-primary" />
+                    {o}
+                  </li>
+                ))}
+              </ul>
+            </div>
+
+            {/* Feature indicators */}
+            <div className="mt-4 flex flex-wrap gap-2">
               {tags.map(({ icon: Icon, label }) => (
                 <span
                   key={label}
-                  className="flex items-center gap-1.5 rounded-sm border border-border bg-surface-raised px-2.5 py-1 text-caption text-text-secondary"
+                  className="flex items-center gap-1.5 rounded-sm border border-border bg-surface-raised
+                    px-2.5 py-1 text-caption text-text-secondary"
                 >
                   <Icon className="size-3.5 text-primary" aria-hidden />
                   {label}
@@ -93,7 +126,9 @@ export function LabSelectView({
               ))}
             </div>
 
-            <Button block className="mt-4" onClick={onOpenLab}>
+            {/* Dominant enter action, pinned to the content flow bottom */}
+            <div className="mt-5 flex-1" />
+            <Button block size="lg" onClick={onOpenLab}>
               {t("labSelect.circuitLab.enter")}
             </Button>
           </div>

@@ -16,23 +16,42 @@ export const ms: TranslationKeys = {
     tagline: "Terokai. Bina. Fahami.",
     taglineDescription:
       "Alami logik digital melalui persekitaran 3D interaktif, gerakan semula jadi dan panduan pintar.",
-    heading: "Belajar logik digital secara praktikal",
+    heading: "Belajar logik. Bina litar. Terokai dalam AR.",
     intro:
-      "Bina litar logik sebenar dalam realiti terimbuh. Seret gerbang ke atas papan litar, uji litar tersebut, dan lihat lampu LED menyala — dengan gerakan tangan atau sentuhan.",
+      "Makmal logik digital yang boleh anda sentuh — seret gerbang logik ke atas papan litar, tukar input, dan lihat LED mematuhi matematik.",
+    heroAria:
+      "Ilustrasi: papan litar logik terapung dalam ruang — dua suis input, cip gerbang AND dan XOR, serta LED output disambungkan melalui laluan litar",
     startLab: "Mula Makmal",
     tutorial: "Tutorial",
     settingsAction: "Tetapan",
     languageAria: "Tukar bahasa (English / Bahasa Melayu)",
+    features: {
+      heading: "Apa yang anda akan buat",
+      interactive3d: "3D interaktif",
+      interactive3dNote: "Seret gerbang dalam adegan 3D langsung",
+      gestures: "Gerakan tangan",
+      gesturesNote: "Cubit, seret dan lepaskan — atau sentuh",
+      ai: "Panduan AI",
+      aiNote: "Ajukan soalan semasa membina",
+    },
   },
   labSelect: {
     heading: "Pilih Makmal Anda",
     comingSoon: "Makmal lain akan datang tidak lama lagi",
     circuitLab: {
       previewLabel: "Pratonton litar",
+      previewAria:
+        "Ilustrasi: papan litar Makmal Logik Digital — cip gerbang AND dan XOR pada soket, dua suis input dan LED output",
       title: "Makmal Logik Digital",
       description:
         "Bina Y = (A AND B) XOR B dalam ruang kerja 3D tindanan kamera, kemudian uji kombinasi input berpandukan.",
       enter: "Masuki Makmal",
+      difficulty: "Pemula",
+      difficultyLabel: "Tahap kesukaran",
+      objectives: "Dalam makmal ini anda akan",
+      objective1: "Meletakkan gerbang AND dan XOR ke atas papan",
+      objective2: "Menguji litar dengan kombinasi input berpandukan",
+      objective3: "Membaca jadual kebenaran melalui LED",
     },
     tags: {
       interaction: "Interaksi 3D",
@@ -146,7 +165,15 @@ export const ms: TranslationKeys = {
     outcomeTitle: "Apa yang akan anda capai",
     outcomeBody:
       "Anda akan meletakkan kedua-dua gerbang di makmal AR, kemudian menguji litar dengan kes berpandukan dan meneroka apa yang dilakukan oleh input. Lampu LED menunjukkan output sebenar litar.",
+    objectivesTitle: "Tiga objektif anda",
+    objective1: "Letakkan gerbang AND",
+    objective2: "Letakkan gerbang XOR",
+    objective3: "Uji litar tersebut",
     continue: "Teruskan",
+    gateDiagramAria: "Rajah: input A dan B memasuki gerbang AND, menghasilkan isyarat G1",
+    gateDiagramAria2: "Rajah: isyarat G1 dan input B memasuki gerbang XOR, menghasilkan output Y",
+    flowAria:
+      "Rajah: aliran isyarat dari suis input A dan B, melalui gerbang AND ke G1, melalui gerbang XOR dengan B, ke LED output Y",
   },
   workspace: {
     objectiveLabel: "Objektif",
@@ -303,6 +330,10 @@ export const ms: TranslationKeys = {
       "Gerbang AND hanya mengeluarkan 1 apabila kedua-dua input ialah 1. XOR mengeluarkan 1 apabila kedua-dua inputnya berbeza.",
   },
   settings: {
+    groups: {
+      appearance: "Penampilan",
+      language: "Bahasa & kebolehcapaian",
+    },
     theme: {
       label: "Tema",
       description: "Pilih rupa aplikasi: ikut peranti anda, atau sentiasa cerah atau gelap.",

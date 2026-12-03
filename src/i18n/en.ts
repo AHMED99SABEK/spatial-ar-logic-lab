@@ -13,23 +13,41 @@ export const en = {
     tagline: "Explore. Build. Understand.",
     taglineDescription:
       "Experience digital logic through interactive 3D environments, natural gestures and intelligent guidance.",
-    heading: "Learn digital logic, hands-on",
-    intro:
-      "Build a real logic circuit in augmented reality. Drag gates onto a circuit board, test them, and watch the LED respond — using hand gestures or touch.",
+    heading: "Learn logic. Build circuits. Explore in AR.",
+    intro: "A hands-on digital-logic laboratory that lives in your space — drag real logic gates onto a circuit board, flip the inputs, and watch the LED obey the math.",
+    heroAria:
+      "Illustration: a logic circuit board floating in space — two input switches, AND and XOR gate chips, and an output LED wired together by circuit traces",
     startLab: "Start Lab",
     tutorial: "Tutorial",
     settingsAction: "Settings",
     languageAria: "Switch language (English / Bahasa Melayu)",
+    features: {
+      heading: "What you'll do",
+      interactive3d: "Interactive 3D",
+      interactive3dNote: "Drag gates in a live 3D scene",
+      gestures: "Hand gestures",
+      gesturesNote: "Pinch, drag and release — or touch",
+      ai: "AI guidance",
+      aiNote: "Ask questions as you build",
+    },
   },
   labSelect: {
     heading: "Choose Your Laboratory",
     comingSoon: "More laboratories coming soon",
     circuitLab: {
       previewLabel: "Circuit preview",
+      previewAria:
+        "Illustration: the Digital Logic Lab circuit board — AND and XOR gate chips on sockets, two input switches and an output LED",
       title: "Digital Logic Lab",
       description:
         "Build Y = (A AND B) XOR B in a camera-overlay 3D workspace, then test the guided input combinations.",
       enter: "Enter Laboratory",
+      difficulty: "Beginner",
+      difficultyLabel: "Difficulty",
+      objectives: "In this lab you will",
+      objective1: "Place the AND and XOR gates on the board",
+      objective2: "Test the circuit with guided input combinations",
+      objective3: "Read the truth table through the LED",
     },
     tags: {
       interaction: "3D Interaction",
@@ -143,7 +161,15 @@ export const en = {
     outcomeTitle: "What you'll achieve",
     outcomeBody:
       "You'll place both gates in the AR lab, then test the circuit with the guided cases and explore what the inputs do. The LED shows the circuit's real output.",
+    objectivesTitle: "Your three objectives",
+    objective1: "Place the AND gate",
+    objective2: "Place the XOR gate",
+    objective3: "Test the circuit",
     continue: "Continue",
+    gateDiagramAria: "Diagram: inputs A and B enter the AND gate, producing signal G1",
+    gateDiagramAria2: "Diagram: signal G1 and input B enter the XOR gate, producing output Y",
+    flowAria:
+      "Diagram: signal flow from input switches A and B, through the AND gate to G1, through the XOR gate with B, to the output LED Y",
   },
   workspace: {
     objectiveLabel: "Objective",
@@ -300,6 +326,10 @@ export const en = {
       "The AND gate outputs 1 only when both inputs are 1. XOR outputs 1 when its two inputs differ.",
   },
   settings: {
+    groups: {
+      appearance: "Appearance",
+      language: "Language & accessibility",
+    },
     theme: {
       label: "Theme",
       description: "Choose how the app looks: follow your device, or always light or dark.",

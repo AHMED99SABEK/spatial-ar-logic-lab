@@ -4,6 +4,7 @@ import { useAppStore } from "../../store/useAppStore";
 import { getThemeChoice, setThemeChoice } from "../../app/AppShell";
 import type { FontSizePreference, Language } from "../../types/app";
 import { IconButton } from "../ui";
+import { BrandMark } from "./brand";
 
 type ThemeChoice = "system" | "light" | "dark";
 
@@ -101,55 +102,75 @@ export function SettingsView({ onBack }: { onBack: () => void }) {
           <ArrowLeft className="size-5" aria-hidden />
         </IconButton>
         <h1 className="text-title font-semibold tracking-tight text-text-primary">{t("nav.settings")}</h1>
+        <span className="ml-auto opacity-60">
+          <BrandMark size={26} />
+        </span>
       </header>
 
-      <div className="flex flex-1 flex-col gap-3 overflow-y-auto px-4 pt-4 pb-6">
-        <SettingRow
-          icon={<Sun className="size-5" aria-hidden />}
-          label={t("settings.theme.label")}
-          description={t("settings.theme.description")}
-        >
-          <SegmentedControl<ThemeChoice>
-            value={themeChoice}
-            options={[
-              { value: "system", label: t("settings.theme.system") },
-              { value: "light", label: t("settings.theme.light") },
-              { value: "dark", label: t("settings.theme.dark") },
-            ]}
-            onChange={applyTheme}
-          />
-        </SettingRow>
+      <div className="mx-auto flex w-full max-w-[34rem] flex-1 flex-col gap-5 overflow-y-auto px-4 pt-5 pb-6">
+        {/* Group: Appearance */}
+        <section aria-label={t("settings.groups.appearance")}>
+          <p className="mb-2 px-1 text-technical font-semibold uppercase tracking-[0.14em]
+            text-text-secondary">
+            {t("settings.groups.appearance")}
+          </p>
+          <div className="flex flex-col gap-3">
+            <SettingRow
+              icon={<Sun className="size-5" aria-hidden />}
+              label={t("settings.theme.label")}
+              description={t("settings.theme.description")}
+            >
+              <SegmentedControl<ThemeChoice>
+                value={themeChoice}
+                options={[
+                  { value: "system", label: t("settings.theme.system") },
+                  { value: "light", label: t("settings.theme.light") },
+                  { value: "dark", label: t("settings.theme.dark") },
+                ]}
+                onChange={applyTheme}
+              />
+            </SettingRow>
+            <SettingRow
+              icon={<Type className="size-5" aria-hidden />}
+              label={t("settings.fontSize.label")}
+              description={t("settings.fontSize.description")}
+            >
+              <SegmentedControl<FontSizePreference>
+                value={settings.fontSize}
+                options={[
+                  { value: "small", label: t("settings.fontSize.small") },
+                  { value: "default", label: t("settings.fontSize.default") },
+                  { value: "large", label: t("settings.fontSize.large") },
+                ]}
+                onChange={(fontSize) => setSettings({ fontSize })}
+              />
+            </SettingRow>
+          </div>
+        </section>
 
-        <SettingRow
-          icon={<Moon className="size-5" aria-hidden />}
-          label={t("settings.language.label")}
-          description={t("settings.language.description")}
-        >
-          <SegmentedControl<Language>
-            value={settings.language}
-            options={[
-              { value: "en", label: "English" },
-              { value: "ms", label: "Bahasa Melayu" },
-            ]}
-            onChange={(language) => setSettings({ language })}
-          />
-        </SettingRow>
-
-        <SettingRow
-          icon={<Type className="size-5" aria-hidden />}
-          label={t("settings.fontSize.label")}
-          description={t("settings.fontSize.description")}
-        >
-          <SegmentedControl<FontSizePreference>
-            value={settings.fontSize}
-            options={[
-              { value: "small", label: t("settings.fontSize.small") },
-              { value: "default", label: t("settings.fontSize.default") },
-              { value: "large", label: t("settings.fontSize.large") },
-            ]}
-            onChange={(fontSize) => setSettings({ fontSize })}
-          />
-        </SettingRow>
+        {/* Group: Language & accessibility */}
+        <section aria-label={t("settings.groups.language")}>
+          <p className="mb-2 px-1 text-technical font-semibold uppercase tracking-[0.14em]
+            text-text-secondary">
+            {t("settings.groups.language")}
+          </p>
+          <div className="flex flex-col gap-3">
+            <SettingRow
+              icon={<Moon className="size-5" aria-hidden />}
+              label={t("settings.language.label")}
+              description={t("settings.language.description")}
+            >
+              <SegmentedControl<Language>
+                value={settings.language}
+                options={[
+                  { value: "en", label: "English" },
+                  { value: "ms", label: "Bahasa Melayu" },
+                ]}
+                onChange={(language) => setSettings({ language })}
+              />
+            </SettingRow>
+          </div>
+        </section>
       </div>
     </div>
   );

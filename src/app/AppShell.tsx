@@ -125,15 +125,20 @@ export function AppShell() {
     <LanguageProvider>
       <div className="flex min-h-dvh w-full justify-center bg-page">
         {/* Centered application shell (D028, spec §4): full-bleed on phones,
-            max 640px centered on desktop, on the app background — the outer
+            centered column on desktop, on the app background — the outer
             page stays the deeper warm-white/graphite of the theme.
-            Batch 3A §3: the WORKSPACE breaks out of the phone column — the
-            laboratory uses the full viewport on tablet/desktop (the scene
-            is the primary content, its HUD is a floating layer). */}
+            Batch 3A §3: the WORKSPACE uses the full viewport (the scene is
+            the content). Batch 3B §3/§9: Home and Lab-select use a wider
+            composition column (two-column landing / featured card); the
+            remaining flow screens keep the focused 640px reading column. */}
         <div
           className={`relative flex min-h-dvh w-full flex-col bg-app pt-[env(safe-area-inset-top)]
             pb-[env(safe-area-inset-bottom)] ${
-              view === "workspace" ? "max-w-none" : "max-w-[640px]"
+              view === "workspace"
+                ? "max-w-none"
+                : view === "home" || view === "lab-select"
+                  ? "max-w-none md:max-w-[64rem] md:my-6 md:min-h-0 md:rounded-xl md:shadow-elevation-3 md:border md:border-border"
+                  : "max-w-[640px]"
             }`}
         >
           {view === "home" && (
