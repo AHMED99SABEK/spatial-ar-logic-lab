@@ -214,27 +214,28 @@ export function TutorPanel({ reviewPending, onReviewConsumed }: TutorPanelProps)
   };
 
   return (
-    <div className="pointer-events-auto absolute bottom-3 right-3 z-30 -translate-y-[4.75rem]">
-      <Popover open={open} onOpenChange={setOpen}>
-        <PopoverTrigger asChild>
-          <button
-            aria-label={t("tutor.open")}
-            aria-expanded={open}
-            className="relative flex size-[52px] items-center justify-center rounded-full bg-primary text-on-primary
-              shadow-elevation-3 transition-transform focus-visible:outline-2 focus-visible:outline-primary
-              focus-visible:outline-offset-2 active:scale-95"
-          >
-            <Bot className="size-7" aria-hidden />
-            {hintAvailable && !hintShown && (
-              <span
-                className="absolute right-1 top-1 size-3 rounded-full border-2 border-surface bg-accent-vivid"
-                aria-hidden
-              />
-            )}
-          </button>
-        </PopoverTrigger>
-        <PopoverContent
-          className="flex max-h-[55vh] w-[min(20rem,calc(100vw-1.5rem))] flex-col gap-2 p-3"
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger asChild>
+        <button
+          aria-label={t("tutor.open")}
+          aria-expanded={open}
+          className="relative flex size-[52px] items-center justify-center rounded-full bg-primary text-on-primary
+            shadow-elevation-3 transition-transform focus-visible:outline-2 focus-visible:outline-primary
+            focus-visible:outline-offset-2 active:scale-95"
+        >
+          <Bot className="size-7" aria-hidden />
+          {hintAvailable && !hintShown && (
+            <span
+              className="absolute right-1 top-1 size-3 rounded-full border-2 border-surface bg-accent-vivid"
+              aria-hidden
+            />
+          )}
+        </button>
+      </PopoverTrigger>
+      <PopoverContent
+        side="top"
+        align="start"
+        className="flex max-h-[min(48svh,22rem)] w-[min(20rem,calc(100vw-1.5rem))] flex-col gap-2 p-3"
           onOpenAutoFocus={(e) => {
             // Mark the hint as seen when the panel opens (badge clears).
             setHintShown(true);
@@ -362,7 +363,6 @@ export function TutorPanel({ reviewPending, onReviewConsumed }: TutorPanelProps)
             </button>
           </PopoverClose>
         </PopoverContent>
-      </Popover>
-    </div>
+    </Popover>
   );
 }

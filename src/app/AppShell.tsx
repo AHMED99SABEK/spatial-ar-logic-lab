@@ -126,8 +126,16 @@ export function AppShell() {
       <div className="flex min-h-dvh w-full justify-center bg-page">
         {/* Centered application shell (D028, spec §4): full-bleed on phones,
             max 640px centered on desktop, on the app background — the outer
-            page stays the deeper warm-white/graphite of the theme. */}
-        <div className="relative flex min-h-dvh w-full max-w-[640px] flex-col bg-app pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)]">
+            page stays the deeper warm-white/graphite of the theme.
+            Batch 3A §3: the WORKSPACE breaks out of the phone column — the
+            laboratory uses the full viewport on tablet/desktop (the scene
+            is the primary content, its HUD is a floating layer). */}
+        <div
+          className={`relative flex min-h-dvh w-full flex-col bg-app pt-[env(safe-area-inset-top)]
+            pb-[env(safe-area-inset-bottom)] ${
+              view === "workspace" ? "max-w-none" : "max-w-[640px]"
+            }`}
+        >
           {view === "home" && (
             <HomeView
               onStart={() => {
