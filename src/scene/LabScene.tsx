@@ -11,6 +11,7 @@ import * as THREE from "three";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
 import { Canvas, useThree } from "@react-three/fiber";
 import { useAppStore } from "../store/useAppStore";
+import { SIMULATOR_SURFACE } from "./palette";
 import { evaluateCircuit, type SocketId } from "../types/circuit";
 import type {
   InteractionFrame,
@@ -36,6 +37,7 @@ import { WorkspaceHandle, type HandleVisualState } from "./WorkspaceHandle";
 import { bindContextLossRecovery } from "./sceneResources";
 import {
   handFrameToViewport,
+  hasValidDimensions,
   viewportToNdc,
   type ViewportMapping,
 } from "./handViewport";
@@ -102,18 +104,42 @@ export interface LabSceneProps {
 }
 
 export function LabScene({ onPlacementOutcome, handFrameEmitterRef, videoElement }: LabSceneProps) {
-  // D027: live video→viewport mapping for hand input. Built per frame from
-  // the CURRENT video intrinsic size (0 defaults fall back to a 1:1 mapping
-  // before metadata arrives) and the camera facing from the store. HandReticle
-  // uses the same handViewport.ts helpers, so cursor and ray stay glued.
+  // Q012 P0: the hand mapping must be built from LIVE state at emit time.
+  // The emitter closure below only re-subscribes when its dependencies
+  // change, so reading props/store inside it went stale (old camera
+  // facing / detached video element after the camera starts or switches).
+  // Refs keep the closure correct without re-creating it.
   const cameraFacing = useAppStore((s) => s.settings.cameraFacing);
-  const handViewportMapping = (): ViewportMapping => ({
-    mirrored: cameraFacing === "user",
-    videoWidth: videoElement?.videoWidth ?? 0,
-    videoHeight: videoElement?.videoHeight ?? 0,
-    viewportWidth: window.innerWidth,
-    viewportHeight: window.innerHeight,
-  });
+  const videoElementRef = useRef<HTMLVideoElement | null>(videoElement ?? null);
+  videoElementRef.current = videoElement ?? null;
+  const cameraFacingRef = useRef(cameraFacing === "user");
+  cameraFacingRef.current = cameraFacing === "user";
+  /** Canvas element registered by SceneBridge once mounted — the mapping's
+   *  viewport dimensions come from THIS element's bounds, which is the
+   *  actual interactive area (not window.innerWidth/Height, which differs
+   *  when the canvas host is inset). */
+  const canvasElRef = useRef<HTMLCanvasElement | null>(null);
+
+  /**
+   * Q012 P0: current video→viewport mapping, evaluated NOW. Returns null
+   * when geometry is unknown (video metadata not loaded / canvas not laid
+   * out) — callers must not send coordinates in that case. The viewport is
+   * the canvas's bounding rect; the video intrinsic size is read live.
+   */
+  const getHandViewportMapping = useCallback((): ViewportMapping | null => {
+    const video = videoElementRef.current;
+    const canvasEl = canvasElRef.current;
+    const rect = canvasEl?.getBoundingClientRect();
+    const mapping: ViewportMapping = {
+      mirrored: cameraFacingRef.current,
+      videoWidth: video?.videoWidth ?? 0,
+      videoHeight: video?.videoHeight ?? 0,
+      viewportWidth: rect?.width ?? 0,
+      viewportHeight: rect?.height ?? 0,
+    };
+    if (!hasValidDimensions(mapping)) return null;
+    return mapping;
+  }, []);
   const sockets = useAppStore((s) => s.sockets);
   const inputA = useAppStore((s) => s.inputA);
   const inputB = useAppStore((s) => s.inputB);
@@ -286,20 +312,22 @@ export function LabScene({ onPlacementOutcome, handFrameEmitterRef, videoElement
         // normalizedPointer as [0,1] origin top-left OF THE VIDEO FRAME —
         // which is what the recognizer emits (MediaPipe landmark
         // convention). The controller consumes NDC [-1,1] y-up in VIEWPORT
+        // G-2 fix (GUI_UX_REPORT): the InteractionFrame contract documents
+        // normalizedPointer as [0,1] origin top-left OF THE VIDEO FRAME —
+        // which is what the recognizer emits (MediaPipe landmark
+        // convention). The controller consumes NDC [-1,1] y-up in VIEWPORT
         // space (matching SceneBridge's pointer-event conversion at the
-        // source). Raw hand frames were being fed to the controller, so a
-        // hand at screen (0.25, 0.25) raycast as NDC (0.25, 0.25) — a
-        // completely different screen region. D027: the video frame and the
-        // viewport also differ by the object-cover crop (and by mirroring
-        // with a front camera); handViewport.ts owns that mapping, the
-        // SAME helper the reticle uses, so the visible cursor always sits
-        // on the raycast's screen position. Pointer frames already arrive
-        // as viewport NDC and pass through.
+        // source). Q012 P0: the mapping is resolved at emit time via
+        // getHandViewportMapping (live video metadata + canvas rect), and
+        // frames are dropped while geometry is unknown — never guessed.
+        // Pointer frames already arrive as viewport NDC and pass through.
         let ndcPoint = frame.normalizedPointer;
         if (frame.source === "hand") {
+          const mapping = getHandViewportMapping();
+          if (mapping === null) return; // camera/canvas not ready yet
           const viewportPoint = handFrameToViewport(
             frame.normalizedPointer,
-            handViewportMapping()
+            mapping
           );
           ndcPoint = viewportToNdc(viewportPoint);
         }
@@ -307,7 +335,7 @@ export function LabScene({ onPlacementOutcome, handFrameEmitterRef, videoElement
         controller.handleFrame(ndcFrame, useAppStore.getState().sockets);
       };
     }
-  }, [controller, handFrameEmitterRef]);
+  }, [controller, handFrameEmitterRef, getHandViewportMapping]);
 
   const highlightSocket =
     lessonPhase === "place-and" ? "gate_slot_1" : lessonPhase === "place-xor" ? "gate_slot_2" : null;
@@ -316,11 +344,18 @@ export function LabScene({ onPlacementOutcome, handFrameEmitterRef, videoElement
     <div className="absolute inset-0 overflow-hidden">
       {/* Camera-overlay composition boundary (SDD 6.1): Member 3's video
           feed sits UNDER a fully transparent canvas. When no camera is
-          available, the dark fallback background shows through instead. */}
+          available, the neutral lab-bench surface shows through instead —
+          Q012 P1: warm-white bench tones (no dark error-state look), fully
+          unobstructed behind the transparent canvas. */}
       {videoElement ? (
         <VideoBackdrop videoElement={videoElement} mirrored={cameraFacing === "user"} />
       ) : (
-        <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_50%_120%,#1b2a44_0%,#0B1220_70%)]" />
+        <div
+          className="absolute inset-0"
+          style={{
+            background: `radial-gradient(ellipse at 50% 115%, ${SIMULATOR_SURFACE.bottom} 0%, ${SIMULATOR_SURFACE.top} 62%)`,
+          }}
+        />
       )}
       <Canvas
         className="absolute inset-0"
@@ -377,6 +412,7 @@ export function LabScene({ onPlacementOutcome, handFrameEmitterRef, videoElement
           boardMatrices={boardMatrices}
           setHandleState={setHandleState}
           onCommand={handleCommand}
+          canvasElRef={canvasElRef}
         />
       </Canvas>
       {contextLost && (
@@ -464,14 +500,25 @@ function SceneBridge({
   boardMatrices,
   setHandleState,
   onCommand,
+  canvasElRef,
 }: {
   controller: SceneController;
   /** P0.02: live board matrices from LabScene (recomputed on move/rotate). */
   boardMatrices: { board: THREE.Matrix4; boardInverse: THREE.Matrix4 };
   setHandleState: (s: HandleVisualState) => void;
   onCommand: (command: SceneCommand) => void;
+  /** Q012 P0: registers this canvas so LabScene's hand mapping uses the
+   *  real interactive-area bounds instead of window dimensions. */
+  canvasElRef: React.MutableRefObject<HTMLCanvasElement | null>;
 }) {
   const { camera, scene, gl } = useThree();
+  // Q012 P0: expose the canvas element to LabScene's hand-mapping builder.
+  useEffect(() => {
+    canvasElRef.current = gl.domElement;
+    return () => {
+      if (canvasElRef.current === gl.domElement) canvasElRef.current = null;
+    };
+  }, [gl, canvasElRef]);
   const raycaster = useMemo(() => new THREE.Raycaster(), []);
   const interactiveCache = useRef<THREE.Object3D[]>([]);
   const lastPointer = useRef<{ x: number; y: number }>({ x: 0.5, y: 0.5 });

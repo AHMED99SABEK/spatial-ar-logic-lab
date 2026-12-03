@@ -728,3 +728,58 @@ dependencies.
 **Impact:** One static public/ file, no runtime changes, no contract
 changes. Suggested use: open http://<host>/xr-probe.html on the demo
 phone, screenshot the result, attach to the Dec 5 decision.
+
+## D029 — 2026-12-03 — Q012 integration review fixes (P0 hand mapping, board tests, simulator surface)
+
+**Context:** Member 4's integration review of PR #11 (Q012) — merged at
+`84e62da` — accepted the realistic electronics / GLB skins / board-local
+work but identified a genuine defect in the D027 hand mapping and three
+follow-up workstreams.
+
+**Decisions:**
+
+1. **P0 — object-cover mapping corrected (supersedes the D027 formula).**
+   The D027 mapping MULTIPLIED sensor deltas by the visible fraction;
+   object-cover EXPANDS the visible band, so sensor deltas must be DIVIDED
+   by it: `(x - 0.5) / visibleFraction + 0.5`. The old formula compressed
+   even cropped-out sensor points back inside the viewport (sensor 0 →
+   viewport ≈0.347 instead of ≈−1.141 for 1280×720 video in a 390×720
+   viewport — reviewer's numbers, reproduced independently). Cropped-out
+   hands are passed through UNCLAMPED; `isWithinViewport` lets callers
+   detect them; `hasValidDimensions` guards unready video/canvas geometry
+   (frames are dropped, not guessed). Tests rewritten against an
+   independent pixel-projection oracle (uniform cover scale), including
+   the reviewer's three cases, mirror-after-crop, vertical crop, and
+   invalid-geometry pass-through.
+2. **P0 — mapping is built LIVE at emit time.** LabScene's hand emitter
+   previously closed over props/store values that could go stale after
+   camera start/switch. It now reads refs at emit time (live video
+   intrinsic size + facing) and takes viewport dimensions from the
+   SceneBridge-registered CANVAS rect (not window.innerWidth/Height).
+   HandInputBridge measures its own container rect for the reticle mapping.
+   InteractionFrame contract unchanged.
+3. **P0 — Member 2/3 camera lifecycle coordination via mailbox (Q013).**
+   No cross-boundary edits; Member 3's existing grace-window/release/
+   status machinery is confirmed compatible with the scene-side 350 ms
+   tracking timeout; four explicit agreement questions posed to Member 3.
+4. **P1 — board-space tests drive the production SceneController** with a
+   camera-ray → drag-plane → boardInverse mapping (the same math LabScene
+   runs): projected socket hits, moved/rotated board recovery, staging
+   return, workspace dragging with clamp + live drag-plane height, ordered
+   placement. Replaces the matrix round-trip suite.
+5. **P1 — neutral simulator surface.** The dark radial-gradient fallback
+   (no-camera state) is replaced by a warm-white lab-bench surface with a
+   graphite vignette (SIMULATOR_SURFACE palette entry), matching Member 1's
+   warm-white/graphite direction; camera backdrop stays transparent.
+6. **Decision-ID collision noted (per integration lead).** Our D024/D025
+   (Phase A/B, commits 4e22f36/a3c4e85) collide with Member 1's earlier
+   D024/D025 (d1746d6/d404bdb). This record takes D029; Member 2's
+   D024–D028 entries are retained as written but any NEW Member 2
+   decisions continue from D030 pending the lead's renumbering guidance.
+   Renumbering history entries is deferred to the lead to avoid breaking
+   commit-message references.
+
+**Verification:** typecheck clean; 584 tests / 21 files pass; production
+build succeeds. Real-device re-verification of the corrected mapping
+(reticle on finger, pinch grab/release, lost-hand cancel) is queued with
+Member 3 per Q013 item 4 and must precede the Dec 5 checkpoint claims.

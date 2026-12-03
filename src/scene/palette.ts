@@ -71,3 +71,16 @@ export const GATE_STATE_TINT = {
 } as const;
 
 export type GateTintState = keyof typeof GATE_STATE_TINT;
+
+/**
+ * Q012 P1: neutral laboratory simulator surface shown when no camera feed
+ * is available (touch-only fallback). Replaces the old dark radial-gradient
+ * backdrop — warm-white/graphite bench tones compatible with Member 1's
+ * UI, so the "no camera" state no longer reads as an error state.
+ */
+export const SIMULATOR_SURFACE = {
+  /** Light lab bench base. */
+  top: "#EDEAE2",
+  /** Soft graphite vignette at the bottom edge (depth, not darkness). */
+  bottom: "#5B6470",
+} as const;
