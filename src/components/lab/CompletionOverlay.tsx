@@ -58,7 +58,7 @@ export function CompletionOverlay({
           </h2>
         </div>
         <p className="mt-3 text-body text-text-secondary">{t("workspace.completionBody")}</p>
-        <p className="mt-3 rounded-md bg-surface-raised p-2 text-center font-mono text-caption text-accent">
+        <p className="mt-3 rounded-md border border-accent/25 bg-accent-soft p-2 text-center font-mono text-caption font-semibold text-accent">
           Y = (A AND B) XOR B
         </p>
 

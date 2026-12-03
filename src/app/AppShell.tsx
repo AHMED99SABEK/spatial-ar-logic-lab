@@ -30,19 +30,41 @@ export type AppView =
   | "settings";
 
 /** Explicit theme choice; module-scoped so it survives view changes (the
- *  frozen AppSettings contract has no theme field). "system" = follow OS. */
-let themeChoice: "system" | "light" | "dark" = "system";
+ *  frozen AppSettings contract has no theme field). "system" = follow OS.
+ *  Batch 2: the choice persists in localStorage; NEW users default to
+ *  LIGHT (the premium-lab identity's primary mode). A previously saved
+ *  choice — including "system" — is always honored. */
+const THEME_STORAGE_KEY = "sarl.theme";
+type ThemeChoice = "system" | "light" | "dark";
+
+function readStoredThemeChoice(): ThemeChoice {
+  try {
+    const saved = window.localStorage.getItem(THEME_STORAGE_KEY);
+    if (saved === "system" || saved === "light" || saved === "dark") return saved;
+  } catch {
+    // localStorage unavailable (private mode etc.) — fall through to default.
+  }
+  return "light";
+}
+
+let themeChoice: ThemeChoice = readStoredThemeChoice();
 export function getThemeChoice() {
   return themeChoice;
 }
-export function setThemeChoice(choice: "system" | "light" | "dark") {
+export function setThemeChoice(choice: ThemeChoice) {
   themeChoice = choice;
+  try {
+    window.localStorage.setItem(THEME_STORAGE_KEY, choice);
+  } catch {
+    // Preference stays session-only when storage is unavailable.
+  }
 }
 
 /**
  * Theme source: the shared AppSettings contract (frozen) has no theme field,
- * so the shell follows the OS preference and exposes a local override via
- * CustomEvent("app-theme", { detail: { theme } }) from the settings UI.
+ * so the shell resolves the stored choice (light default for new users)
+ * and exposes a local override via CustomEvent("app-theme", { detail:
+ * { theme } }) from the settings UI.
  */
 export function useResolvedTheme(): "light" | "dark" {
   const [systemDark, setSystemDark] = useState(
@@ -65,7 +87,8 @@ export function useResolvedTheme(): "light" | "dark" {
     };
   }, []);
 
-  return override ?? (systemDark ? "dark" : "light");
+  if (override) return override;
+  return themeChoice === "system" ? (systemDark ? "dark" : "light") : themeChoice;
 }
 
 export function AppShell() {
@@ -103,7 +126,7 @@ export function AppShell() {
       <div className="flex min-h-dvh w-full justify-center bg-page">
         {/* Centered application shell (D028, spec §4): full-bleed on phones,
             max 640px centered on desktop, on the app background — the outer
-            page stays the deeper #0B1220. */}
+            page stays the deeper warm-white/graphite of the theme. */}
         <div className="relative flex min-h-dvh w-full max-w-[640px] flex-col bg-app pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)]">
           {view === "home" && (
             <HomeView

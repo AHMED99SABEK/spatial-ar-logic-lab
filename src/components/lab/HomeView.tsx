@@ -9,9 +9,9 @@ import { HomeCenterpiece } from "./HomeCenterpiece";
  *
  * Four areas per the task spec: brand identity (cube logo mark + wordmark +
  * compact language shortcut), 3D centerpiece (HomeCenterpiece — glass cube
- * cluster with cyan edges and orbit lines), concise product introduction
+ * cluster with teal edges and orbit lines), concise product introduction
  * (name + tagline + one supporting line), and exactly three primary
- * actions (Start Lab primary/cyan, Tutorial + Settings secondary).
+ * actions (Start Lab primary/teal, Tutorial + Settings secondary).
  * No profile, notifications, or anything outside the MVP scope.
  */
 export function HomeView({
@@ -32,7 +32,7 @@ export function HomeView({
       {/* Subtle blueprint grid backdrop (SDD §4.1 "technical grid details
           only where they add context") */}
       <div
-        className="pointer-events-none absolute inset-0 opacity-[0.05]"
+        className="pointer-events-none absolute inset-0 opacity-[0.5]"
         style={{
           backgroundImage:
             "linear-gradient(var(--color-grid) 1px, transparent 1px), linear-gradient(90deg, var(--color-grid) 1px, transparent 1px)",
@@ -46,7 +46,7 @@ export function HomeView({
         <div className="flex items-center gap-2.5">
           <LogoMark />
           <div className="flex flex-col">
-            <p className="text-caption font-semibold leading-none tracking-wide text-primary">
+            <p className="text-technical font-semibold leading-none tracking-wide text-primary">
               {t("home.brand")}
             </p>
             <p className="mt-1 text-caption leading-none text-text-secondary">
@@ -77,7 +77,7 @@ export function HomeView({
 
       {/* C. Product introduction */}
       <div className="relative z-10">
-        <h1 className="text-display font-bold leading-tight text-text-primary">
+        <h1 className="text-display font-bold leading-tight tracking-tight text-text-primary">
           {t("home.productName")}
         </h1>
         <p className="mt-1 text-body-lg font-medium text-primary">{t("home.tagline")}</p>
@@ -119,20 +119,21 @@ export function HomeView({
   );
 }
 
-/** Geometric cube logo mark — indigo-cyan outlined cube (SDD identity). */
+/** Geometric cube logo mark — teal-outlined cube (Batch 2 identity: technical
+ *  teal primary, graphite structure). */
 function LogoMark() {
   return (
     <svg width="34" height="34" viewBox="0 0 34 34" fill="none" aria-hidden className="shrink-0">
       <path
         d="M17 3 L30 10.5 V23.5 L17 31 L4 23.5 V10.5 Z"
-        stroke="#27C5D9"
+        stroke="#087F8C"
         strokeWidth="2"
         strokeLinejoin="round"
         fill="none"
       />
       <path
         d="M4 10.5 L17 18 L30 10.5 M17 18 V31"
-        stroke="#668CFF"
+        stroke="#246B45"
         strokeWidth="2"
         strokeLinejoin="round"
         fill="none"

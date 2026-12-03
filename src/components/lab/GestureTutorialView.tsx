@@ -155,9 +155,9 @@ export function GestureTutorialView({
 
   return (
     <div className="relative flex h-full flex-col overflow-y-auto overflow-x-hidden">
-      {/* Blueprint grid backdrop (Pages 01–03 consistency) */}
+      {/* Blueprint grid backdrop (subtle, consistent across pages) */}
       <div
-        className="pointer-events-none absolute inset-0 opacity-[0.05]"
+        className="pointer-events-none absolute inset-0 opacity-[0.5]"
         style={{
           backgroundImage:
             "linear-gradient(var(--color-grid) 1px, transparent 1px), linear-gradient(90deg, var(--color-grid) 1px, transparent 1px)",
@@ -185,10 +185,10 @@ export function GestureTutorialView({
         {!showCompletion ? (
           <>
             {/* C. Gesture demonstration */}
-            <article className="overflow-hidden rounded-lg border border-border bg-surface">
+            <article className="overflow-hidden rounded-lg border border-border bg-surface shadow-elevation-1">
               {/* Illustration stage (also the live tracking surface) */}
               <div
-                className="relative aspect-[4/3] w-full overflow-hidden border-b border-border bg-[radial-gradient(ellipse_at_50%_40%,#151F30_0%,#0B1220_75%)]"
+                className="relative aspect-[4/3] w-full overflow-hidden border-b border-border bg-surface-raised"
                 role="img"
                 aria-label={t(`tutorial.steps.${steps[step].key}.illustrationLabel`)}
               >
@@ -204,7 +204,7 @@ export function GestureTutorialView({
                       aria-hidden
                     />
                     <span
-                      className="pointer-events-none absolute right-2.5 top-2.5 flex items-center gap-1.5 rounded-full border border-border bg-surface-overlay/90 px-2.5 py-1 text-caption text-text-primary"
+                      className="pointer-events-none absolute right-2.5 top-2.5 flex items-center gap-1.5 rounded-full border border-overlay-border bg-overlay-surface px-2.5 py-1 text-caption text-overlay-text backdrop-blur-md"
                       role="status"
                     >
                       <span id="gesture-tutorial-pinch" aria-hidden>🖐</span>
@@ -215,10 +215,10 @@ export function GestureTutorialView({
               </div>
 
               <div className="p-4">
-                <p className="text-caption font-semibold uppercase tracking-wide text-primary">
+                <p className="text-technical font-semibold uppercase tracking-wider text-primary">
                   {t("tutorial.stepLabel", { current: step + 1, total: STEP_COUNT })}
                 </p>
-                <h2 className="mt-1 text-body-lg font-semibold text-text-primary">
+                <h2 className="mt-1 text-subtitle font-semibold text-text-primary">
                   {t(`tutorial.steps.${steps[step].key}.title`)}
                 </h2>
                 <p className="mt-1.5 text-body leading-relaxed text-text-secondary">
@@ -256,7 +256,7 @@ export function GestureTutorialView({
             </article>
 
             {/* D. Tutorial progress + navigation */}
-            <div className="rounded-lg border border-border bg-surface p-4">
+            <div className="rounded-lg border border-border bg-surface p-4 shadow-elevation-1">
               <ProgressIndicator
                 value={(step + 1) / STEP_COUNT}
                 label={t("tutorial.stepLabel", { current: step + 1, total: STEP_COUNT })}
@@ -286,12 +286,12 @@ export function GestureTutorialView({
           </>
         ) : (
           /* E. Completion */
-          <article className="flex flex-1 flex-col items-center justify-center gap-4 rounded-lg border border-success/40 bg-surface p-8 text-center">
+          <article className="flex flex-1 flex-col items-center justify-center gap-4 rounded-lg border border-success/30 bg-surface p-8 text-center shadow-elevation-1">
             <span className="flex size-16 items-center justify-center rounded-full bg-success-soft text-success">
               <Check className="size-8" aria-hidden />
             </span>
             <div>
-              <h2 className="text-body-lg font-semibold text-text-primary">
+              <h2 className="text-subtitle font-semibold text-text-primary">
                 {t("tutorial.completeTitle")}
               </h2>
               <p className="mt-1.5 text-body leading-relaxed text-text-secondary">
@@ -328,7 +328,7 @@ function HandBase({ pinchGap }: { pinchGap: number }) {
   // Simple stylized hand: palm + five digits; thumb-index gap animates.
   return (
     <svg viewBox="0 0 120 120" className="h-36 w-36" fill="none" aria-hidden>
-      <g stroke="#27C5D9" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round">
+      <g stroke="#087F8C" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round">
         {/* palm */}
         <path d="M38 66 Q38 44 52 44 Q66 44 66 66 L66 84 Q66 96 52 96 Q38 96 38 84 Z" />
         {/* fingers */}
@@ -338,8 +338,8 @@ function HandBase({ pinchGap }: { pinchGap: number }) {
         {/* thumb — position driven by pinchGap */}
         <path d={`M40 60 Q28 ${52 + pinchGap} 34 ${38 + pinchGap}`} />
         {/* index finger tip marker */}
-        <circle cx="44" cy="26" r="3" fill="#668CFF" stroke="none" />
-        <circle cx={34} cy={38 + pinchGap} r="3" fill="#668CFF" stroke="none" />
+        <circle cx="44" cy="26" r="3" fill="#D99C35" stroke="none" />
+        <circle cx={34} cy={38 + pinchGap} r="3" fill="#D99C35" stroke="none" />
       </g>
     </svg>
   );
@@ -359,7 +359,7 @@ function DragIllustration() {
       <HandBase pinchGap={0} />
       {/* motion arrows */}
       <svg viewBox="0 0 60 60" className="absolute bottom-4 right-6 h-10 w-10" fill="none" aria-hidden>
-        <path d="M8 30 H48 M40 22 L48 30 L40 38" stroke="#668CFF" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" />
+        <path d="M8 30 H48 M40 22 L48 30 L40 38" stroke="#246B45" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" />
       </svg>
     </div>
   );
@@ -371,8 +371,8 @@ function ReleaseIllustration() {
       <HandBase pinchGap={26} />
       {/* drop-into-socket motif */}
       <svg viewBox="0 0 60 60" className="absolute bottom-4 right-6 h-10 w-10" fill="none" aria-hidden>
-        <path d="M14 40 H46 M20 48 H40" stroke="#4ADE80" strokeWidth="3" strokeLinecap="round" />
-        <path d="M30 12 V30 M24 24 L30 30 L36 24" stroke="#4ADE80" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" />
+        <path d="M14 40 H46 M20 48 H40" stroke="#246B45" strokeWidth="3" strokeLinecap="round" />
+        <path d="M30 12 V30 M24 24 L30 30 L36 24" stroke="#246B45" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" />
       </svg>
     </div>
   );

@@ -26,7 +26,7 @@ function GateDiagram({
     >
       <span>{inputs}</span>
       <span aria-hidden className="text-text-secondary">→</span>
-      <span className="rounded bg-primary-soft px-2 py-0.5 font-semibold text-primary">{gate}</span>
+      <span className="rounded-sm bg-primary-soft px-2 py-0.5 font-semibold text-primary">{gate}</span>
       <span aria-hidden className="text-text-secondary">→</span>
       <span className="font-semibold text-accent">{output}</span>
       <span className="ml-auto hidden text-text-secondary sm:inline">{note}</span>
@@ -51,7 +51,7 @@ export function LessonIntroView({ onBack, onContinue }: { onBack: () => void; on
         <Card raised className="p-4">
           <div className="flex items-center gap-2">
             <Lightbulb className="size-5 shrink-0 text-accent" aria-hidden />
-            <h2 className="text-body-lg font-semibold text-text-primary">{t("intro.gatesTitle")}</h2>
+            <h2 className="text-subtitle font-semibold text-text-primary">{t("intro.gatesTitle")}</h2>
           </div>
           <p className="mt-2 text-body text-text-secondary">{t("intro.gatesBody")}</p>
           <div className="mt-3 flex flex-col gap-2">
@@ -71,15 +71,15 @@ export function LessonIntroView({ onBack, onContinue }: { onBack: () => void; on
         </Card>
 
         <Card className="p-4">
-          <h2 className="text-body-lg font-semibold text-text-primary">{t("intro.circuitTitle")}</h2>
+          <h2 className="text-subtitle font-semibold text-text-primary">{t("intro.circuitTitle")}</h2>
           <p className="mt-2 text-body text-text-secondary">{t("intro.circuitBody")}</p>
-          <p className="mt-3 rounded-md bg-surface-raised p-3 text-center font-mono text-body text-accent">
+          <p className="mt-3 rounded-md border border-accent/25 bg-accent-soft p-3 text-center font-mono text-body font-semibold text-accent">
             Y = (A AND B) XOR B
           </p>
         </Card>
 
         <Card className="p-4">
-          <h2 className="text-body-lg font-semibold text-text-primary">{t("intro.outcomeTitle")}</h2>
+          <h2 className="text-subtitle font-semibold text-text-primary">{t("intro.outcomeTitle")}</h2>
           <p className="mt-2 text-body text-text-secondary">{t("intro.outcomeBody")}</p>
         </Card>
       </div>

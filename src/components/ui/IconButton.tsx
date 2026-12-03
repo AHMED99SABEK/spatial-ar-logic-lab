@@ -11,8 +11,8 @@ export interface IconButtonProps extends ButtonHTMLAttributes<HTMLButtonElement>
 
 const variantClasses = {
   secondary:
-    "bg-surface-raised text-text-primary border border-border hover:border-border-strong hover:bg-surface",
-  ghost: "bg-transparent text-text-primary hover:bg-surface-raised",
+    "bg-surface text-text-primary border border-border-strong/70 hover:bg-surface-raised hover:border-border-strong active:bg-surface-hover",
+  ghost: "bg-transparent text-text-primary hover:bg-surface-raised active:bg-surface-hover",
 };
 
 /**

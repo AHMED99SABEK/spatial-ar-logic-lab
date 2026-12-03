@@ -1,5 +1,5 @@
 import { Badge } from "../ui";
-import { CameraOff, Hand } from "lucide-react";
+import { Camera, Hand } from "lucide-react";
 import { useT } from "../../i18n";
 import { useAppStore } from "../../store/useAppStore";
 import type { TrackingStatus, CameraStatus } from "../../types/app";
@@ -32,11 +32,11 @@ export function TrackingChip() {
   const cameraStatus = useAppStore((s) => s.cameraStatus);
   return (
     <div className="flex flex-wrap items-center gap-1.5">
-      <Badge tone={cameraTone[cameraStatus]} title={t(`workspace.camera.${cameraStatus}`)}>
-        <CameraOff className="size-3" aria-hidden />
+      <Badge tone={cameraTone[cameraStatus]} className="hud-chip" title={t(`workspace.camera.${cameraStatus}`)}>
+        <Camera className="size-3" aria-hidden />
         {t(`workspace.camera.${cameraStatus}`)}
       </Badge>
-      <Badge tone={trackingTone[trackingStatus]} title={t(`workspace.tracking.${trackingStatus}`)}>
+      <Badge tone={trackingTone[trackingStatus]} className="hud-chip" title={t(`workspace.tracking.${trackingStatus}`)}>
         <Hand className="size-3" aria-hidden />
         {t(`workspace.tracking.${trackingStatus}`)}
       </Badge>

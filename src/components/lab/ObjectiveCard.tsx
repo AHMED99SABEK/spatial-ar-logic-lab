@@ -42,7 +42,7 @@ export function ObjectiveCard() {
   };
 
   return (
-    <div className="pointer-events-none rounded-lg border border-border bg-surface-raised/95 p-3 shadow-elevation-2">
+    <div className="hud-panel pointer-events-none p-3 shadow-elevation-2 backdrop-blur-md">
       <div className="flex items-center justify-between gap-2">
         <button
           onClick={() => setCollapsed((c) => !c)}
@@ -51,24 +51,24 @@ export function ObjectiveCard() {
           className="pointer-events-auto flex min-h-6 flex-1 items-center gap-1.5 rounded text-left
             focus-visible:outline-2 focus-visible:outline-primary focus-visible:outline-offset-2"
         >
-          <p className="text-caption font-medium uppercase tracking-wide text-text-secondary">
+          <p className="text-technical font-semibold uppercase tracking-wider text-overlay-text-secondary">
             {t("workspace.objectiveLabel")}
           </p>
           {collapsed && (
-            <span className="text-caption font-semibold text-text-primary">
+            <span className="text-caption font-semibold text-overlay-text">
               {t("workspace.objectiveStepShort", { current: currentIndex + 1, total: 3 })}
             </span>
           )}
           {collapsed ? (
-            <ChevronDown className="size-3.5 shrink-0 text-text-secondary" aria-hidden />
+            <ChevronDown className="size-3.5 shrink-0 text-overlay-text-secondary" aria-hidden />
           ) : (
-            <ChevronUp className="size-3.5 shrink-0 text-text-secondary" aria-hidden />
+            <ChevronUp className="size-3.5 shrink-0 text-overlay-text-secondary" aria-hidden />
           )}
         </button>
         {!collapsed && lessonPhase === "run-tests" && (
-          <span className="flex items-center gap-1 text-caption text-text-secondary">
+          <span className="flex items-center gap-1 font-mono text-caption text-overlay-text-secondary">
             <Lightbulb
-              className={`size-4 ${finalOutput ? "text-warning" : "text-text-secondary"}`}
+              className={`size-4 ${finalOutput ? "text-accent" : "text-overlay-text-secondary"}`}
               aria-hidden
             />
             Y = {finalOutput}
@@ -90,7 +90,7 @@ export function ObjectiveCard() {
                     ? "border-success bg-success text-white"
                     : state === "current"
                       ? "border-accent bg-accent-soft text-accent"
-                      : "border-border bg-surface-raised text-text-secondary"
+                      : "border-overlay-border bg-overlay-surface text-overlay-text-secondary"
                 }`}
               >
                 {state === "done" ? (
@@ -102,7 +102,7 @@ export function ObjectiveCard() {
               {i < PHASE_ORDER.length - 1 && (
                 <span
                   aria-hidden
-                  className={`h-0.5 flex-1 rounded ${state === "done" ? "bg-success" : "bg-border"}`}
+                  className={`h-0.5 flex-1 rounded ${state === "done" ? "bg-success" : "bg-overlay-border"}`}
                 />
               )}
             </li>
@@ -110,7 +110,7 @@ export function ObjectiveCard() {
         })}
       </ol>
 
-      <p className="mt-2 text-body font-medium leading-snug text-text-primary">
+      <p className="mt-2 text-body font-medium leading-snug text-overlay-text">
         {lessonPhase === "complete" ? (
           <span className="flex items-center gap-1.5 text-success">
             <Check className="size-4 shrink-0" aria-hidden />

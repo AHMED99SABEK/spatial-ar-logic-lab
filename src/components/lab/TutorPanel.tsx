@@ -220,14 +220,14 @@ export function TutorPanel({ reviewPending, onReviewConsumed }: TutorPanelProps)
           <button
             aria-label={t("tutor.open")}
             aria-expanded={open}
-            className="relative flex size-[52px] items-center justify-center rounded-full bg-action text-on-action
-              shadow-elevation-2 transition-transform focus-visible:outline-2 focus-visible:outline-primary
+            className="relative flex size-[52px] items-center justify-center rounded-full bg-primary text-on-primary
+              shadow-elevation-3 transition-transform focus-visible:outline-2 focus-visible:outline-primary
               focus-visible:outline-offset-2 active:scale-95"
           >
             <Bot className="size-7" aria-hidden />
             {hintAvailable && !hintShown && (
               <span
-                className="absolute right-1 top-1 size-3 rounded-full border-2 border-surface bg-accent"
+                className="absolute right-1 top-1 size-3 rounded-full border-2 border-surface bg-accent-vivid"
                 aria-hidden
               />
             )}
@@ -243,11 +243,11 @@ export function TutorPanel({ reviewPending, onReviewConsumed }: TutorPanelProps)
         >
           {/* Header: identity + close */}
           <div className="flex items-center justify-between gap-2">
-            <p className="flex items-center gap-1.5 text-body-lg font-semibold text-text-primary">
+            <p className="flex items-center gap-1.5 text-subtitle font-semibold text-text-primary">
               <Bot className="size-4 text-primary" aria-hidden />
               {t("tutor.title")}
             </p>
-            <span className="flex items-center gap-1 rounded-full border border-border bg-primary-soft px-2 py-0.5 text-caption font-semibold text-primary">
+            <span className="flex items-center gap-1 rounded-full border border-primary/25 bg-primary-soft px-2 py-0.5 text-caption font-semibold text-primary">
               <Sparkles className="size-3" aria-hidden />
               {t("tutor.badge")}
             </span>
@@ -281,7 +281,7 @@ export function TutorPanel({ reviewPending, onReviewConsumed }: TutorPanelProps)
                 </div>
               ) : (
                 <div key={i} className="flex items-center gap-2">
-                  <p role="alert" className="flex-1 rounded-md bg-warning-soft p-2 text-caption text-warning">
+                  <p role="alert" className="flex-1 rounded-md border border-warning/40 bg-warning-soft p-2 text-caption text-warning">
                     {t("tutor.unavailable")}
                   </p>
                   {/* B2-02: retries the ORIGINAL intent/message, fresh context. */}
@@ -334,15 +334,15 @@ export function TutorPanel({ reviewPending, onReviewConsumed }: TutorPanelProps)
               placeholder={t("tutor.placeholder")}
               aria-label={t("tutor.placeholder")}
               maxLength={300}
-              className="min-h-11 min-w-0 flex-1 rounded-md border border-border bg-surface px-3 text-body text-text-primary
-                placeholder:text-text-secondary focus-visible:outline-2 focus-visible:outline-primary"
+              className="min-h-11 min-w-0 flex-1 rounded-md border border-border-strong/60 bg-surface px-3 text-body text-text-primary
+                shadow-elevation-1 placeholder:text-text-muted focus-visible:outline-2 focus-visible:outline-primary"
             />
             <button
               type="submit"
               aria-label={t("tutor.send")}
               disabled={busy || !draft.trim()}
-              className="flex size-11 shrink-0 items-center justify-center rounded-md bg-action text-on-action
-                transition-colors hover:bg-action-strong disabled:opacity-50 focus-visible:outline-2
+              className="flex size-11 shrink-0 items-center justify-center rounded-md bg-primary text-on-primary
+                transition-colors hover:bg-primary-strong disabled:opacity-50 focus-visible:outline-2
                 focus-visible:outline-primary focus-visible:outline-offset-2"
             >
               <Send className="size-5" aria-hidden />

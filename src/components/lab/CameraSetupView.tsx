@@ -125,9 +125,9 @@ export function CameraSetupView({
 
   return (
     <div className="relative flex h-full flex-col overflow-y-auto overflow-x-hidden">
-      {/* Blueprint grid backdrop (Pages 01/02 consistency) */}
+      {/* Blueprint grid backdrop (subtle, consistent across pages) */}
       <div
-        className="pointer-events-none absolute inset-0 opacity-[0.05]"
+        className="pointer-events-none absolute inset-0 opacity-[0.5]"
         style={{
           backgroundImage:
             "linear-gradient(var(--color-grid) 1px, transparent 1px), linear-gradient(90deg, var(--color-grid) 1px, transparent 1px)",
@@ -171,10 +171,10 @@ export function CameraSetupView({
             ) : (
               /* Pre-permission illustration — camera glyph + scanning frame */
               <div
-                className="flex h-full w-full flex-col items-center justify-center gap-3 bg-[radial-gradient(ellipse_at_50%_35%,#151F30_0%,#0B1220_75%)]"
+                className="flex h-full w-full flex-col items-center justify-center gap-3 bg-surface-raised"
                 aria-hidden
               >
-                <div className="relative flex size-20 items-center justify-center rounded-xl border border-dashed border-primary/50">
+                <div className="relative flex size-20 items-center justify-center rounded-xl border border-dashed border-primary/40">
                   <Camera className="size-8 text-primary" />
                   <Scan className="absolute -bottom-2 -right-2 size-5 text-accent" />
                 </div>
@@ -188,7 +188,7 @@ export function CameraSetupView({
             {/* Tracking status overlay */}
             {videoEl && (
               <div
-                className="pointer-events-none absolute left-2.5 top-2.5 flex items-center gap-1.5 rounded-full border border-border bg-surface-overlay/90 px-2.5 py-1 text-caption font-medium text-text-primary shadow-elevation-1"
+                className="pointer-events-none absolute left-2.5 top-2.5 flex items-center gap-1.5 rounded-full border border-overlay-border bg-overlay-surface px-2.5 py-1 text-caption font-medium text-overlay-text shadow-elevation-1 backdrop-blur-md"
                 role="status"
               >
                 {trackingReady ? (
@@ -205,9 +205,9 @@ export function CameraSetupView({
         </div>
 
         {/* C. Permission explanation + action */}
-        <div className="rounded-lg border border-border bg-surface p-4">
+        <div className="rounded-lg border border-border bg-surface p-4 shadow-elevation-1">
           <div className="flex items-start gap-3">
-            <span className="flex size-9 shrink-0 items-center justify-center rounded-md bg-primary-soft text-primary">
+            <span className="flex size-9 shrink-0 items-center justify-center rounded-sm bg-primary-soft text-primary">
               <Eye className="size-5" aria-hidden />
             </span>
             <p className="text-body leading-relaxed text-text-secondary">
@@ -248,7 +248,7 @@ export function CameraSetupView({
         </div>
 
         {/* D. Tracking readiness */}
-        <div className="rounded-lg border border-border bg-surface p-4">
+        <div className="rounded-lg border border-border bg-surface p-4 shadow-elevation-1">
           <h2 className="text-body font-semibold text-text-primary">
             {t("cameraSetup.readiness.heading")}
           </h2>
@@ -365,7 +365,7 @@ function ReadinessRow({
           : waitingText;
   return (
     <li className="flex items-center gap-3">
-      <span className="flex size-8 shrink-0 items-center justify-center rounded-md bg-surface-raised text-text-secondary">
+      <span className="flex size-8 shrink-0 items-center justify-center rounded-sm bg-surface-raised text-text-secondary">
         {icon}
       </span>
       <span className="min-w-0 flex-1 text-body text-text-primary">{label}</span>

@@ -19,9 +19,9 @@ function SettingRow({
   children: React.ReactNode;
 }) {
   return (
-    <div className="rounded-lg border border-border bg-surface p-4">
+    <div className="rounded-lg border border-border bg-surface p-4 shadow-elevation-1">
       <div className="flex items-start gap-3">
-        <span className="flex size-9 shrink-0 items-center justify-center rounded-md bg-primary-soft text-primary">
+        <span className="flex size-9 shrink-0 items-center justify-center rounded-sm bg-primary-soft text-primary">
           {icon}
         </span>
         <div className="min-w-0 flex-1">
@@ -44,7 +44,7 @@ function SegmentedControl<T extends string>({
   onChange: (v: T) => void;
 }) {
   return (
-    <div role="radiogroup" className="flex w-full gap-1 rounded-md bg-surface-raised p-1">
+    <div role="radiogroup" className="flex w-full gap-1 rounded-md border border-border bg-surface-raised p-1">
       {options.map((o) => (
         <button
           key={o.value}
@@ -55,7 +55,7 @@ function SegmentedControl<T extends string>({
             focus-visible:outline-2 focus-visible:outline-primary focus-visible:outline-offset-2
             ${
               value === o.value
-                ? "bg-surface text-text-primary shadow-elevation-1"
+                ? "bg-surface text-primary shadow-elevation-1"
                 : "text-text-secondary hover:text-text-primary"
             }`}
         >
@@ -100,7 +100,7 @@ export function SettingsView({ onBack }: { onBack: () => void }) {
         <IconButton aria-label={t("nav.back")} onClick={onBack}>
           <ArrowLeft className="size-5" aria-hidden />
         </IconButton>
-        <h1 className="text-title font-semibold text-text-primary">{t("nav.settings")}</h1>
+        <h1 className="text-title font-semibold tracking-tight text-text-primary">{t("nav.settings")}</h1>
       </header>
 
       <div className="flex flex-1 flex-col gap-3 overflow-y-auto px-4 pt-4 pb-6">

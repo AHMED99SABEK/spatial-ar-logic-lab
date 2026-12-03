@@ -46,8 +46,8 @@ export function BottomSheet({
   return (
     <section
       aria-labelledby={titleId}
-      className={`absolute inset-x-3 bottom-3 z-10 flex flex-col overflow-hidden rounded-lg
-        border border-border bg-surface-raised/95 shadow-elevation-2 transition-[max-height] duration-[220ms] ease-out ${heightClass}`}
+      className={`hud-panel absolute inset-x-3 bottom-3 z-10 flex flex-col overflow-hidden
+        shadow-elevation-2 backdrop-blur-lg transition-[max-height] duration-[220ms] ease-out ${heightClass}`}
     >
       {/* Drag handle + mode header — the always-visible control row */}
       <div className="flex shrink-0 items-center gap-2 px-3 pt-2">
@@ -58,21 +58,22 @@ export function BottomSheet({
           aria-disabled={position === "expanded"}
           className="flex min-h-11 flex-1 items-center gap-2 rounded-md text-left focus-visible:outline-2 focus-visible:outline-primary focus-visible:outline-offset-2"
         >
-          <span className="flex size-7 shrink-0 items-center justify-center rounded-md bg-surface-raised text-text-secondary">
+          <span className="flex size-7 shrink-0 items-center justify-center rounded-sm bg-overlay-surface text-overlay-text-secondary">
             {modeIcon}
           </span>
-          <span id={titleId} className="min-w-0 flex-1 truncate text-caption font-semibold text-text-primary">
+          <span id={titleId} className="min-w-0 flex-1 truncate text-caption font-semibold text-overlay-text">
             {modeLabel}
           </span>
-          <GripHorizontal className="size-4 shrink-0 text-text-secondary" aria-hidden />
+          <GripHorizontal className="size-4 shrink-0 text-overlay-text-secondary" aria-hidden />
         </button>
         <button
           onClick={cycleDown}
           disabled={position === "collapsed"}
           aria-label={t("workspace.sheet.collapse")}
           aria-disabled={position === "collapsed"}
-          className="flex size-11 shrink-0 items-center justify-center rounded-md text-text-secondary
-            transition-colors hover:bg-surface-raised focus-visible:outline-2 focus-visible:outline-primary focus-visible:outline-offset-2 disabled:opacity-40"
+          className="flex size-11 shrink-0 items-center justify-center rounded-md text-overlay-text-secondary
+            transition-colors hover:bg-overlay-surface focus-visible:outline-2 focus-visible:outline-primary
+            focus-visible:outline-offset-2 disabled:opacity-40"
         >
           {position === "expanded" ? (
             <ChevronDown className="size-5" aria-hidden />

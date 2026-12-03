@@ -188,8 +188,8 @@ export function WorkspaceView({ onExit }: { onExit: () => void }) {
           focus-visible:outline-2 focus-visible:outline-primary focus-visible:outline-offset-2
           ${
             value === 1
-              ? "border-action bg-action text-on-action"
-              : "border-border bg-surface-raised text-text-primary hover:border-border-strong"
+              ? "border-primary bg-primary text-on-primary"
+              : "border-border-strong/60 bg-surface text-text-primary hover:border-border-strong"
           }`}
       >
         {which.toUpperCase()} = {value}
@@ -231,7 +231,7 @@ export function WorkspaceView({ onExit }: { onExit: () => void }) {
               <DialogTrigger asChild>
                 <IconButton
                   aria-label={t("workspace.backToHome")}
-                  className="bg-surface-overlay/90 shadow-elevation-2"
+                  className="hud-control shadow-elevation-2"
                 >
                   <Home className="size-5" aria-hidden />
                 </IconButton>
@@ -245,17 +245,17 @@ export function WorkspaceView({ onExit }: { onExit: () => void }) {
                     </Button>
                   </DialogClose>
                   <DialogClose asChild>
-                      <Button variant="danger" block onClick={exitLesson}>
-                        {t("workspace.exitLeave")}
-                      </Button>
+                    <Button variant="danger" block onClick={exitLesson}>
+                      {t("workspace.exitLeave")}
+                    </Button>
                   </DialogClose>
                 </div>
               </DialogContent>
             </Dialog>
           </div>
           <span
-            className="truncate rounded-full border border-border bg-surface-overlay/90 px-3 py-1.5
-              text-caption font-semibold text-text-primary shadow-elevation-1"
+            className="truncate rounded-full border border-overlay-border bg-overlay-surface px-3 py-1.5
+              text-caption font-semibold text-overlay-text shadow-elevation-1 backdrop-blur-md"
           >
             {t("labSelect.circuitLab.title")}
           </span>
@@ -276,7 +276,7 @@ export function WorkspaceView({ onExit }: { onExit: () => void }) {
                 aria-label={handActive ? t("workspace.handTrackingOff") : t("workspace.handTrackingOn")}
                 aria-pressed={handActive}
                 onClick={() => setHandActive((on) => !on)}
-                className="bg-surface-overlay/90 shadow-elevation-2"
+                className="hud-control shadow-elevation-2"
               >
                 <Hand
                   className={`size-5 ${handActive ? "text-primary" : "text-text-secondary"}`}
@@ -291,7 +291,7 @@ export function WorkspaceView({ onExit }: { onExit: () => void }) {
                 <DialogTrigger asChild>
                   <IconButton
                     aria-label={t("workspace.reset")}
-                    className="bg-surface-overlay/90 shadow-elevation-2"
+                    className="hud-control shadow-elevation-2"
                   >
                     <RotateCcw className="size-5" aria-hidden />
                   </IconButton>
@@ -325,8 +325,8 @@ export function WorkspaceView({ onExit }: { onExit: () => void }) {
         <div className="pointer-events-none absolute inset-x-3 top-[10.5rem] z-10">
           <p
             role="status"
-            className="flex items-start gap-2 rounded-md border border-success/40 bg-success-soft px-3 py-2
-              text-caption font-medium text-success shadow-elevation-1"
+            className="flex items-start gap-2 rounded-md border border-success/40 bg-success-soft/95 px-3 py-2
+              text-caption font-medium text-success shadow-elevation-1 backdrop-blur-sm"
           >
             <Check className="mt-0.5 size-4 shrink-0" aria-hidden />
             {successBanner}
@@ -339,7 +339,8 @@ export function WorkspaceView({ onExit }: { onExit: () => void }) {
         <div className="pointer-events-none absolute inset-x-3 top-[10.5rem] z-10">
           <p
             role="status"
-            className="rounded-md border border-warning/40 bg-warning-soft px-3 py-2 text-caption text-warning shadow-elevation-1"
+            className="rounded-md border border-warning/40 bg-warning-soft/95 px-3 py-2 text-caption text-warning
+              shadow-elevation-1 backdrop-blur-sm"
           >
             {showFeedback === "invalid"
               ? t("workspace.invalidPlacement")
@@ -371,7 +372,7 @@ export function WorkspaceView({ onExit }: { onExit: () => void }) {
                   <span className="text-caption font-semibold text-text-primary">
                     {t("workspace.exploreTitle")}
                   </span>
-                  <span className="ml-auto font-mono text-caption text-accent">Y = {finalOutput}</span>
+                  <span className="ml-auto font-mono text-caption font-semibold text-accent">Y = {finalOutput}</span>
                 </div>
                 <div className="mt-2 flex items-center gap-2">
                   {inputSwitch("a")}
@@ -402,10 +403,10 @@ export function WorkspaceView({ onExit }: { onExit: () => void }) {
               {testFeedback && lessonPhase === "run-tests" && (
                 <p
                   role="status"
-                  className={`rounded-md px-3 py-2 text-caption ${
+                  className={`rounded-md border px-3 py-2 text-caption ${
                     testFeedback === "other"
-                      ? "bg-warning-soft text-warning"
-                      : "bg-success-soft text-success"
+                      ? "border-warning/40 bg-warning-soft text-warning"
+                      : "border-success/40 bg-success-soft text-success"
                   }`}
                 >
                   {testFeedback === "case1"
@@ -427,10 +428,10 @@ export function WorkspaceView({ onExit }: { onExit: () => void }) {
             <div className="flex flex-col gap-2">
               {/* Truth-table exploration: all four combos via the evaluator;
                   guided cases stay the checkpoints. */}
-              <table className="w-full rounded-md border border-border bg-surface-raised text-caption">
+              <table className="w-full overflow-hidden rounded-md border border-border bg-surface text-caption">
                 <caption className="sr-only">{t("workspace.guidedNote")}</caption>
                 <thead>
-                  <tr className="text-text-secondary">
+                  <tr className="border-b border-border text-text-secondary">
                     <th scope="col" className="px-2 py-1.5 text-left font-medium">{t("workspace.truthTableHeaderA")}</th>
                     <th scope="col" className="px-2 py-1.5 text-left font-medium">{t("workspace.truthTableHeaderB")}</th>
                     <th scope="col" className="px-2 py-1.5 text-left font-medium">G1</th>
@@ -447,7 +448,7 @@ export function WorkspaceView({ onExit }: { onExit: () => void }) {
                           <td className="px-2 py-1.5">{a}</td>
                           <td className="px-2 py-1.5">{b}</td>
                           <td className="px-2 py-1.5">{r.andOutput}</td>
-                          <td className="px-2 py-1.5">{r.finalOutput}</td>
+                          <td className="px-2 py-1.5 font-semibold text-accent">{r.finalOutput}</td>
                         </tr>
                       );
                     })
