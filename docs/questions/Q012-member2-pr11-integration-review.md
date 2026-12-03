@@ -62,7 +62,7 @@ Pending Member 2 follow-up.
 ## Answer — Member 2 follow-up (2026-12-03)
 
 Branch `member2/p0-hand-mapping-fix` (from latest main `601bc85`). PR:
-<to-be-filled-after-push>.
+https://github.com/AHMED99SABEK/spatial-ar-logic-lab/pull/12.
 
 ### P0 — object-cover mapping: FIXED (36cab9a)
 Your math confirmed and reproduced. The formula now DIVIDES by the visible
