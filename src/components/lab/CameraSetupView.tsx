@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   ArrowLeft,
   Camera,
@@ -14,6 +14,7 @@ import { useT } from "../../i18n";
 import { useAppStore } from "../../store/useAppStore";
 import { Button, IconButton } from "../ui";
 import { HandInputBridge } from "../../scene/HandInputBridge";
+import { canContinueFromSetup, isStuckWaitingForSetup, type SetupPhase } from "./setupEscape";
 import type { InteractionFrame } from "../../types/interaction";
 
 /**
@@ -30,9 +31,19 @@ import type { InteractionFrame } from "../../types/interaction";
  * touch-only path is always offered (SDD hard rule 3: camera failure
  * never blocks the lesson). Permission is requested ONLY on explicit
  * user action, and retry is user-initiated.
+ *
+ * Escape hatch (Q010): if the camera/tracking stack gets stuck (slow
+ * device, covered camera, MediaPipe initialized but no hand detected),
+ * a 15-second recovery timeout reveals a visible "Continue with touch
+ * controls" option so nobody is trapped on this screen. It is a recovery
+ * mechanism only — it never gates or delays the normal paths, and it
+ * disarms as soon as Continue unlocks for real.
  */
 
-type SetupPhase = "idle" | "starting" | "tracking" | "touch-only";
+type SetupPhaseAlias = SetupPhase;
+
+/** Recovery delay before the touch-escape option appears (Q010: ~15 s). */
+const TOUCH_ESCAPE_DELAY_MS = 15_000;
 
 export function CameraSetupView({
   onBack,
@@ -48,11 +59,12 @@ export function CameraSetupView({
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const handFrameEmitterRef = useRef<((frame: InteractionFrame) => void) | null>(null);
   const [active, setActive] = useState(false);
-  const [phase, setPhase] = useState<SetupPhase>("idle");
+  const [phase, setPhase] = useState<SetupPhaseAlias>("idle");
   // Video element mounted into the preview container once created by the
   // bridge (bridge sets videoRef.current asynchronously).
   const [videoEl, setVideoEl] = useState<HTMLVideoElement | null>(null);
   const pollRef = useRef<number | null>(null);
+  const [touchEscapeReady, setTouchEscapeReady] = useState(false);
 
   const enableCamera = useCallback(() => {
     // Single user-initiated request (SDD §2.3): activate the bridge, then
@@ -72,6 +84,7 @@ export function CameraSetupView({
     // Full stop/start of the bridge lifecycle (idempotent per its contract).
     setActive(false);
     setVideoEl(null);
+    setTouchEscapeReady(false);
     if (pollRef.current) {
       window.clearInterval(pollRef.current);
       pollRef.current = null;
@@ -79,16 +92,36 @@ export function CameraSetupView({
     window.setTimeout(() => enableCamera(), 250);
   }, [enableCamera]);
 
-  // Readiness — derived ONLY from real store status (never optimistic).
+  // Readiness — derived ONLY from the shared derivation (setupEscape.ts,
+  // unit-tested; never optimistic).
   const cameraGranted = cameraStatus === "active";
+  const cameraReady = cameraGranted && (phase === "tracking" || phase === "touch-only");
   const cameraUnavailable = ["denied", "unavailable", "busy", "interrupted"].includes(
     cameraStatus
   );
-  const cameraReady = cameraGranted && (phase === "tracking" || phase === "touch-only");
   const trackingReady = trackingStatus === "tracking";
   const trackingUnavailable = trackingStatus === "unavailable";
-  const canContinue =
-    (cameraReady && (trackingReady || trackingUnavailable)) || cameraUnavailable;
+  const canContinue = canContinueFromSetup(cameraStatus, trackingStatus, phase);
+
+  // Q010 recovery: while the user is stuck on a locked Continue (bridge
+  // starting or tracking never succeeded), run one timeout that reveals
+  // the touch-escape option. It never delays or gates anything — it only
+  // ADDS an exit — and disarms the moment Continue unlocks for real or
+  // the camera stack reports an honest failure.
+  const stuckWaiting = isStuckWaitingForSetup(active, canContinue, phase);
+  useEffect(() => {
+    if (!stuckWaiting) return;
+    const id = window.setTimeout(() => setTouchEscapeReady(true), TOUCH_ESCAPE_DELAY_MS);
+    return () => window.clearTimeout(id);
+  }, [stuckWaiting]);
+
+  // Cleanup on unmount (the retry path clears its own timers above).
+  useEffect(
+    () => () => {
+      if (pollRef.current) window.clearInterval(pollRef.current);
+    },
+    []
+  );
 
   return (
     <div className="relative flex h-full flex-col overflow-y-auto overflow-x-hidden">
@@ -265,7 +298,8 @@ export function CameraSetupView({
           </ul>
         </div>
 
-        {/* E. Continue action — enabled only when checks pass */}
+        {/* E. Continue action — enabled only when checks pass; the Q010
+            touch-escape below is the recovery path when they never do. */}
         <Button
           block
           size="lg"
@@ -274,6 +308,17 @@ export function CameraSetupView({
         >
           {cameraUnavailable ? t("cameraSetup.continueTouch") : t("cameraSetup.continue")}
         </Button>
+        {touchEscapeReady && !canContinue && (
+          <Button
+            variant="secondary"
+            block
+            size="lg"
+            icon={<Hand className="size-4" aria-hidden />}
+            onClick={() => onContinue(false)}
+          >
+            {t("cameraSetup.continueTouch")}
+          </Button>
+        )}
       </div>
 
       {/* Hidden bridge host: owns camera + tracker lifecycle (Member 2/3) */}

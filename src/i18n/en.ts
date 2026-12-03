@@ -23,6 +23,7 @@ export const en = {
   },
   labSelect: {
     heading: "Choose Your Laboratory",
+    comingSoon: "More laboratories coming soon",
     circuitLab: {
       previewLabel: "Circuit preview",
       title: "Digital Logic Lab",

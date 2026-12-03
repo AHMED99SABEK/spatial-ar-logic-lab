@@ -26,6 +26,7 @@ export const ms: TranslationKeys = {
   },
   labSelect: {
     heading: "Pilih Makmal Anda",
+    comingSoon: "Makmal lain akan datang tidak lama lagi",
     circuitLab: {
       previewLabel: "Pratonton litar",
       title: "Makmal Logik Digital",

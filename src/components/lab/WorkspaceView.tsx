@@ -198,7 +198,7 @@ export function WorkspaceView({ onExit }: { onExit: () => void }) {
   };
 
   return (
-    <div className="relative h-full w-full overflow-hidden bg-page">
+    <div className="relative h-full w-full overflow-x-clip bg-page">
       {/* C. 3D viewport — LabScene renders the camera feed (videoElement)
           under a transparent canvas with the board, gates, sockets, traces,
           switches, LED, staging area and perimeter handle. Camera-RELATIVE
@@ -268,7 +268,10 @@ export function WorkspaceView({ onExit }: { onExit: () => void }) {
         <div className="flex items-center justify-between gap-2">
           <div className="pointer-events-auto flex flex-wrap items-center gap-1.5">
             <TrackingChip />
-            <Tooltip content={handActive ? t("workspace.handTrackingOff") : t("workspace.handTrackingOn")}>
+            <Tooltip
+              content={handActive ? t("workspace.handTrackingOff") : t("workspace.handTrackingOn")}
+              align="start"
+            >
               <IconButton
                 aria-label={handActive ? t("workspace.handTrackingOff") : t("workspace.handTrackingOn")}
                 aria-pressed={handActive}
@@ -283,7 +286,7 @@ export function WorkspaceView({ onExit }: { onExit: () => void }) {
             </Tooltip>
           </div>
           <div className="pointer-events-auto flex items-center gap-1.5">
-            <Tooltip content={t("workspace.reset")}>
+            <Tooltip content={t("workspace.reset")} align="end">
               <Dialog>
                 <DialogTrigger asChild>
                   <IconButton
@@ -299,12 +302,16 @@ export function WorkspaceView({ onExit }: { onExit: () => void }) {
                 >
                   <p>{t("workspace.resetConfirmBody")}</p>
                   <div className="mt-4 flex gap-2">
-                    <Button variant="secondary" block onClick={() => undefined /* Radix close handles it */}>
-                      {t("workspace.cancel")}
-                    </Button>
-                    <Button variant="danger" block onClick={restartSession}>
-                      {t("workspace.resetConfirm")}
-                    </Button>
+                    <DialogClose asChild>
+                      <Button variant="secondary" block>
+                        {t("workspace.cancel")}
+                      </Button>
+                    </DialogClose>
+                    <DialogClose asChild>
+                      <Button variant="danger" block onClick={restartSession}>
+                        {t("workspace.resetConfirm")}
+                      </Button>
+                    </DialogClose>
                   </div>
                 </DialogContent>
               </Dialog>
