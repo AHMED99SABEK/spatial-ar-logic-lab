@@ -1,6 +1,11 @@
 /**
- * Procedural Digital Logic Lab board — Member 2 (SDD 8.1).
- * All geometry is procedural Three.js primitives; no external assets.
+ * Procedural Digital Logic Lab board — Member 2 (SDD 8.1), Phase C
+ * restyle (P0.03/P0.04): ivory breadboard on a green PCB carrier, copper
+ * traces, readable canvas-texture labels, and TRELLIS.2 GLB skins for the
+ * toggle switches and LED (with procedural fallbacks).
+ *
+ * All socket/staging coordinates and interactive hitboxes are unchanged
+ * from the geometry-hardened Phase B state — this pass is visual only.
  */
 
 import { useMemo, useRef } from "react";
@@ -15,12 +20,52 @@ import {
   SWITCH_A_POS,
   SWITCH_B_POS,
 } from "./boardLayout";
+import { BREADBOARD, PCB, STATE, TRACE } from "./palette";
+import { registerResource } from "./sceneResources";
+import { TextLabel } from "./TextLabel";
+import { MODEL_URLS, cloneModelSkin, useModelSkin, type ModelSkin } from "./useModelSkin";
 
-const BOARD_COLOR = "#0f3d3e";
-const TRACE_COLOR_OFF = "#1d6a66";
-const TRACE_COLOR_ON = "#2ee6ff";
-const SOCKET_COLOR_EMPTY = "#1f4f52";
-const SOCKET_COLOR_ACTIVE = "#27C5D9";
+/** Breadboard top-face texture: hole grid + power rails, drawn on canvas
+ * so the ivory board reads as real hardware at mobile distance. */
+function makeBreadboardTexture(): THREE.CanvasTexture {
+  const canvas = document.createElement("canvas");
+  canvas.width = 512;
+  canvas.height = 512;
+  const ctx = canvas.getContext("2d");
+  const texture = new THREE.CanvasTexture(canvas);
+  if (!ctx) return registerResource(texture);
+
+  ctx.fillStyle = BREADBOARD.color;
+  ctx.fillRect(0, 0, 512, 512);
+
+  // Hole grid: 5-hole groups (classic breadboard strips). Board maps
+  // 2.8 x 1.8 units to the texture; spacing tuned to stay visible.
+  ctx.fillStyle = BREADBOARD.holeColor;
+  const cols = 28;
+  const rows = 18;
+  const dx = 512 / (cols + 1);
+  const dy = 512 / (rows + 1);
+  for (let c = 0; c < cols; c++) {
+    for (let r = 0; r < rows; r++) {
+      // Groups of 5 with a channel between groups.
+      const inGroup = r % 6 < 5;
+      if (!inGroup) continue;
+      ctx.beginPath();
+      ctx.arc(dx * (c + 1), dy * (r + 1), 5, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  // Power rails along the long edges.
+  ctx.fillStyle = BREADBOARD.railPositive;
+  ctx.fillRect(0, 6, 512, 8);
+  ctx.fillStyle = BREADBOARD.railGround;
+  ctx.fillRect(0, 498, 512, 8);
+
+  texture.anisotropy = 4;
+  texture.colorSpace = THREE.SRGBColorSpace;
+  return registerResource(texture);
+}
 
 function SignalTrace({
   from,
@@ -36,16 +81,17 @@ function SignalTrace({
       new THREE.Vector3(...from),
       new THREE.Vector3(...to)
     );
-    return new THREE.TubeGeometry(curve, 4, 0.035, 8, false);
+    return new THREE.TubeGeometry(curve, 4, 0.03, 8, false);
   }, [from, to]);
 
   const material = useMemo(
     () =>
-      new THREE.MeshBasicMaterial({
-        color: new THREE.Color(active ? TRACE_COLOR_ON : TRACE_COLOR_OFF),
-        // ON traces glow; OFF traces stay clearly distinguishable from the
-        // board base (Q008 item 7 — trace contrast).
-        toneMapped: false,
+      new THREE.MeshStandardMaterial({
+        color: new THREE.Color(active ? TRACE.active : TRACE.idle),
+        emissive: new THREE.Color(active ? TRACE.active : "#000000"),
+        emissiveIntensity: active ? TRACE.activeEmissive : 0,
+        roughness: TRACE.roughness,
+        metalness: TRACE.metalness,
       }),
     [active]
   );
@@ -53,80 +99,118 @@ function SignalTrace({
   return <mesh geometry={geometry} material={material} />;
 }
 
+function SkinNode({ skin, rotation }: { skin: ModelSkin; rotation?: [number, number, number] }) {
+  const clone = useMemo(() => cloneModelSkin(skin), [skin]);
+  const group = useRef<THREE.Group>(null);
+  useMemo(() => {
+    if (rotation && group.current) group.current.rotation.set(...rotation);
+  }, [rotation]);
+  return (
+    <group ref={group} rotation={rotation}>
+      <primitive object={clone.root} />
+    </group>
+  );
+}
+
 function InputSwitch({
   position,
-  label: _label,
+  label,
   value,
 }: {
   position: readonly [number, number, number];
   label: string;
   value: 0 | 1;
 }) {
-  const leverRef = useRef<THREE.Mesh>(null);
+  const skin = useModelSkin(
+    useMemo(() => ({ url: MODEL_URLS.toggleSwitch, targetWidth: 0.3 }), [])
+  );
+  // Tilt the bat toward on/off; the GLB's local +Y is up along the bat.
+  const batRef = useRef<THREE.Group>(null);
   useFrame((_, delta) => {
-    const lever = leverRef.current;
-    if (!lever) return;
-    const targetX = value ? 0.09 : -0.09;
-    lever.position.x += (targetX - lever.position.x) * Math.min(1, delta * 12);
+    const bat = batRef.current;
+    if (!bat) return;
+    // ±25° throw around Z; eased so the flip reads as a physical toggle.
+    const target = value ? -0.44 : 0.44;
+    bat.rotation.z += (target - bat.rotation.z) * Math.min(1, delta * 12);
   });
 
   return (
     <group position={position as [number, number, number]}>
-      <mesh position={[0, 0, 0]}>
-        <boxGeometry args={[0.34, 0.1, 0.24]} />
-        <meshStandardMaterial color="#202D3D" />
+      {/* Mount pad on the board */}
+      <mesh position={[0, 0.01, 0]}>
+        <boxGeometry args={[0.34, 0.04, 0.26]} />
+        <meshStandardMaterial color={BREADBOARD.sideColor} roughness={0.7} metalness={0.1} />
       </mesh>
-      <mesh ref={leverRef} position={[0, 0.14, 0]}>
-        <boxGeometry args={[0.16, 0.06, 0.1]} />
-        <meshStandardMaterial
-          color={value ? "#4ADE80" : "#91A1B5"}
-          emissive={value ? "#4ADE80" : "#000000"}
-          emissiveIntensity={value ? 0.7 : 0}
-        />
-      </mesh>
-      <mesh position={[0, -0.16, 0.02]}>
-        <planeGeometry args={[0.3, 0.2]} />
-        <meshBasicMaterial color="#F1F5F9" transparent opacity={0.001} />
-      </mesh>
-      {/* Label plate (A/B). Real text labels are DOM overlays owned by
-          Member 1; this keeps the scene self-describing for touch play. */}
-      <mesh position={[0, 0.32, 0]}>
-        <planeGeometry args={[0.18, 0.12]} />
-        <meshBasicMaterial color="#668CFF" transparent opacity={0.9} />
-      </mesh>
+      {skin ? (
+        <group ref={batRef} position={[0, 0.03, 0]}>
+          <SkinNode skin={skin} />
+        </group>
+      ) : (
+        // Procedural fallback toggle
+        <group ref={batRef} position={[0, 0.06, 0]}>
+          <mesh position={[0, 0.04, 0]}>
+            <cylinderGeometry args={[0.035, 0.05, 0.08, 12]} />
+            <meshStandardMaterial color="#8a9296" roughness={0.3} metalness={0.85} />
+          </mesh>
+          <mesh position={[0, 0.13, 0]} rotation={[0, 0, value ? -0.3 : 0.3]}>
+            <boxGeometry args={[0.05, 0.18, 0.05]} />
+            <meshStandardMaterial color={STATE.red} roughness={0.35} />
+          </mesh>
+        </group>
+      )}
+      <TextLabel text={label} width={0.22} position={[0, 0.42, 0]} accent={value ? STATE.teal : STATE.neutral} />
     </group>
   );
 }
 
 function OutputLed({ on }: { on: boolean }) {
-  const material = useMemo(
+  const skin = useModelSkin(useMemo(() => ({ url: MODEL_URLS.led, targetWidth: 0.14 }), []));
+  const emissiveMaterial = useMemo(
     () =>
       new THREE.MeshStandardMaterial({
-        color: new THREE.Color(on ? "#4ADE80" : "#123524"),
-        emissive: new THREE.Color(on ? "#4ADE80" : "#000000"),
-        emissiveIntensity: on ? 1.4 : 0,
+        color: new THREE.Color(on ? STATE.teal : "#3f4a52"),
+        emissive: new THREE.Color(on ? STATE.teal : "#000000"),
+        emissiveIntensity: on ? 1.1 : 0,
+        roughness: 0.15,
+        metalness: 0,
       }),
     [on]
   );
+
   return (
     <group position={LED_POS as [number, number, number]}>
-      <mesh material={material}>
-        <cylinderGeometry args={[0.16, 0.16, 0.12, 16]} />
-      </mesh>
-      <mesh position={[0, 0, -0.08]} rotation={[-Math.PI / 2, 0, 0]}>
-        <cylinderGeometry args={[0.2, 0.2, 0.04, 16]} />
-        <meshStandardMaterial color="#151F30" />
-      </mesh>
+      {skin ? (
+        <SkinNode skin={skin} />
+      ) : (
+        <>
+          <mesh position={[0, 0.07, 0]} material={emissiveMaterial}>
+            <cylinderGeometry args={[0.08, 0.08, 0.14, 16]} />
+          </mesh>
+          <mesh position={[0, 0, 0]}>
+            <cylinderGeometry args={[0.1, 0.1, 0.04, 16]} />
+            <meshStandardMaterial color="#B9C3C6" roughness={0.3} metalness={0.8} />
+          </mesh>
+        </>
+      )}
+      {/* Halo: subtle light pool when ON — readable state beyond the
+          dome's own emissive (SDD 19.9). */}
+      {on && (
+        <mesh position={[0, 0.16, 0]} rotation={[-Math.PI / 2, 0, 0]}>
+          <ringGeometry args={[0.1, 0.24, 24]} />
+          <meshBasicMaterial color={STATE.teal} transparent opacity={0.35} toneMapped={false} />
+        </mesh>
+      )}
+      <TextLabel text="Y" width={0.22} position={[0, 0.42, 0]} accent={on ? STATE.teal : STATE.neutral} />
     </group>
   );
 }
 
 /**
- * Socket visual states (Q008 usability pass):
- *  - occupied: gate locked in, calm accent tint
- *  - highlighted: current objective target — high-contrast glow outline +
- *    pulsing emissive + a "DROP HERE" beacon plate above the socket
- *  - snapHint: a gate is being dragged near this socket — outline brightens
+ * Socket visual states (Q008 usability pass, restyled P0.03):
+ *  - occupied: gate locked in, calm teal tint
+ *  - highlighted: current objective target — amber outline + pulsing
+ *    emissive + a "DROP HERE" beacon above the socket
+ *  - snapHint: a gate is being dragged near — outline brightens amber
  */
 function GateSocket({
   socketId,
@@ -163,9 +247,8 @@ function GateSocket({
     }
   });
 
-  const outlineColor = occupied ? SOCKET_COLOR_ACTIVE : snapHint ? "#FBBF24" : "#668CFF";
+  const outlineColor = occupied ? STATE.teal : highlighted || snapHint ? STATE.amber : STATE.neutral;
   const outlineOpacity = highlighted ? 0.95 : snapHint ? 0.8 : occupied ? 0.25 : 0.12;
-  const pinColor = occupied ? SOCKET_COLOR_ACTIVE : highlighted ? "#668CFF" : SOCKET_COLOR_EMPTY;
 
   return (
     <group
@@ -173,12 +256,7 @@ function GateSocket({
       position={position as [number, number, number]}
       name={`socket:${socketId}`}
     >
-      {/* Base pad */}
-      <mesh>
-        <boxGeometry args={[0.72, 0.06, 0.56]} />
-        <meshStandardMaterial color="#0d3335" />
-      </mesh>
-      {/* High-contrast outline frame (always present, intensity by state) */}
+      {/* Silkscreen outline frame (amber when it's the objective) */}
       <mesh position={[0, 0.04, 0]}>
         <boxGeometry args={[0.78, 0.02, 0.62]} />
         <meshBasicMaterial
@@ -187,39 +265,36 @@ function GateSocket({
           opacity={outlineOpacity}
         />
       </mesh>
-      {/* Contact pins */}
+      {/* Contact pads */}
       {[-0.28, 0.28].map((x) => (
-        <mesh key={x} position={[x, 0.07, 0]}>
-          <boxGeometry args={[0.1, 0.08, 0.44]} />
-          <meshStandardMaterial
-            color={pinColor}
-            emissive={pinColor}
-            emissiveIntensity={highlighted ? 1.2 : snapHint ? 0.9 : 0.2}
-          />
+        <mesh key={x} position={[x, 0.03, 0]}>
+          <boxGeometry args={[0.1, 0.04, 0.44]} />
+          <meshStandardMaterial color={IC_PINS} roughness={0.25} metalness={0.9} />
         </mesh>
       ))}
-      {/* Socket label plate: bright bar above the socket encoding the label
-          in height (label text itself is a DOM overlay owned by Member 1). */}
-      <mesh position={[0, 0.05, 0.42]}>
-        <boxGeometry args={[0.6, 0.02, 0.1]} />
-        <meshBasicMaterial color={highlighted ? "#F1F5F9" : "#91A1B5"} transparent opacity={highlighted ? 0.95 : 0.5} />
-      </mesh>
+      {/* Readable socket label (P0.04): actual text above the socket. */}
+      <TextLabel
+        text={label}
+        width={0.72}
+        position={[0, 0.16, 0.46]}
+        accent={highlighted ? STATE.amber : snapHint ? STATE.amber : occupied ? STATE.teal : STATE.neutral}
+      />
       {/* DROP HERE beacon on the required socket (Q008 item 5) */}
       {highlighted && !occupied && (
-        <DropHereBeacon label={label} />
+        <DropHereBeacon />
       )}
     </group>
   );
 }
 
+const IC_PINS = "#B9C3C6";
+
 /**
- * "DROP HERE" indicator: a floating emissive plate above the required
- * socket, sized to be legible at mobile distance. Bicolor + geometry so
- * it's readable without color vision (bright plate + downward arrow-ish
- * chevron bar). Member 1 can replace with an HTML/Drei Text overlay for
- * crisper type; this keeps the scene self-describing.
+ * "DROP HERE" indicator: a floating amber plate above the required socket,
+ * sized to be legible at mobile distance. Shape + wording (the label
+ * sprite below reads the gate type) so it's readable without color vision.
  */
-function DropHereBeacon({ label }: { label: string }) {
+function DropHereBeacon() {
   const beaconRef = useRef<THREE.Group>(null);
   useFrame((state) => {
     const g = beaconRef.current;
@@ -230,16 +305,15 @@ function DropHereBeacon({ label }: { label: string }) {
     // Gentle bob so it reads as an invitation, not decoration.
     g.position.y = reduced ? 0.55 : 0.55 + Math.sin(state.clock.elapsedTime * 3) * 0.03;
   });
-  void label;
   return (
     <group ref={beaconRef} position={[0, 0.55, 0]}>
       {/* Main plate */}
       <mesh>
         <boxGeometry args={[0.66, 0.16, 0.04]} />
         <meshStandardMaterial
-          color="#27C5D9"
-          emissive="#27C5D9"
-          emissiveIntensity={1.6}
+          color={STATE.amber}
+          emissive={STATE.amber}
+          emissiveIntensity={1.2}
           roughness={0.4}
         />
       </mesh>
@@ -247,9 +321,9 @@ function DropHereBeacon({ label }: { label: string }) {
       <mesh position={[0, -0.14, 0]} rotation={[0, 0, Math.PI / 4]}>
         <boxGeometry args={[0.14, 0.14, 0.03]} />
         <meshStandardMaterial
-          color="#F1F5F9"
-          emissive="#F1F5F9"
-          emissiveIntensity={1.2}
+          color={STATE.text}
+          emissive={STATE.text}
+          emissiveIntensity={0.9}
         />
       </mesh>
     </group>
@@ -279,42 +353,58 @@ export function CircuitBoard({
 }: CircuitBoardProps) {
   const socket1 = SOCKET_ANCHORS[0];
   const socket2 = SOCKET_ANCHORS[1];
-  const gateTopY = BOARD.thickness / 2 + 0.05;
+  const breadboardTexture = useMemo(() => makeBreadboardTexture(), []);
 
   return (
     <group>
-      <mesh position={[0, 0, 0]} receiveShadow={false} castShadow={false}>
-        <boxGeometry args={[BOARD.width, BOARD.thickness, BOARD.height]} />
-        <meshStandardMaterial color={BOARD_COLOR} roughness={0.65} metalness={0.15} />
+      {/* PCB carrier: green substrate slightly larger than the breadboard */}
+      <mesh position={[0, -0.02, 0]}>
+        <boxGeometry args={[BOARD.width + 0.12, BOARD.thickness, BOARD.height + 0.12]} />
+        <meshStandardMaterial color={PCB.color} roughness={PCB.roughness} metalness={PCB.metalness} />
+      </mesh>
+      {/* Ivory breadboard top with hole-grid texture */}
+      <mesh position={[0, BOARD.thickness / 2 + 0.005, 0]}>
+        <boxGeometry args={[BOARD.width, 0.04, BOARD.height]} />
+        <meshStandardMaterial
+          color={BREADBOARD.color}
+          roughness={BREADBOARD.roughness}
+          metalness={0.05}
+          map={breadboardTexture}
+        />
+      </mesh>
+      {/* Breadboard side walls (visible at the tilted viewing angle) */}
+      <mesh position={[0, BOARD.thickness / 2 - 0.03, 0]}>
+        <boxGeometry args={[BOARD.width + 0.02, BOARD.thickness, BOARD.height + 0.02]} />
+        <meshStandardMaterial color={BREADBOARD.sideColor} roughness={0.8} metalness={0.02} />
       </mesh>
 
-      {/* Decorative PCB traces (static, brighter for contrast Q008) */}
+      {/* Decorative copper traces (static) */}
       {[-0.6, 0, 0.6].map((z) => (
-        <mesh key={z} position={[0, BOARD.thickness / 2 + 0.005, z]}>
-          <boxGeometry args={[BOARD.width - 0.3, 0.01, 0.05]} />
-          <meshBasicMaterial color={TRACE_COLOR_OFF} />
+        <mesh key={z} position={[0, BOARD.thickness / 2 + 0.04, z]}>
+          <boxGeometry args={[BOARD.width - 0.3, 0.01, 0.04]} />
+          <meshStandardMaterial color={TRACE.idle} roughness={TRACE.roughness} metalness={TRACE.metalness} />
         </mesh>
       ))}
 
       {/* Signal traces: A,B → slot1; slot1 out + B → slot2; slot2 → LED */}
       <SignalTrace
-        from={[-0.95, BOARD.thickness / 2 + 0.03, 0.35]}
-        to={[-0.65, BOARD.thickness / 2 + 0.03, 0.28]}
+        from={[-0.95, BOARD.thickness / 2 + 0.05, 0.35]}
+        to={[-0.65, BOARD.thickness / 2 + 0.05, 0.28]}
         active={inputA === 1}
       />
       <SignalTrace
-        from={[-0.95, BOARD.thickness / 2 + 0.03, -0.35]}
-        to={[-0.65, BOARD.thickness / 2 + 0.03, -0.28]}
+        from={[-0.95, BOARD.thickness / 2 + 0.05, -0.35]}
+        to={[-0.65, BOARD.thickness / 2 + 0.05, -0.28]}
         active={inputB === 1}
       />
       <SignalTrace
-        from={[-0.3, BOARD.thickness / 2 + 0.03, 0]}
-        to={[0.35, BOARD.thickness / 2 + 0.03, 0]}
+        from={[-0.3, BOARD.thickness / 2 + 0.05, 0]}
+        to={[0.35, BOARD.thickness / 2 + 0.05, 0]}
         active={andOutput === 1}
       />
       <SignalTrace
-        from={[1.1, BOARD.thickness / 2 + 0.03, 0]}
-        to={[1.25, BOARD.thickness / 2 + 0.03, 0]}
+        from={[1.1, BOARD.thickness / 2 + 0.05, 0]}
+        to={[1.25, BOARD.thickness / 2 + 0.05, 0]}
         active={finalOutput === 1}
       />
 
@@ -337,9 +427,6 @@ export function CircuitBoard({
       />
 
       <OutputLed on={finalOutput === 1} />
-      <mesh position={[0, gateTopY + 0.4, 0]} visible={false}>
-        <boxGeometry args={[0.01, 0.01, 0.01]} />
-      </mesh>
     </group>
   );
 }

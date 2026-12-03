@@ -8,6 +8,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
+import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
 import { Canvas, useThree } from "@react-three/fiber";
 import { useAppStore } from "../store/useAppStore";
 import { evaluateCircuit, type SocketId } from "../types/circuit";
@@ -392,15 +393,42 @@ function VideoBackdrop({ videoElement }: { videoElement: HTMLVideoElement }) {
 function SceneLights() {
   return (
     <>
-      {/* Q008 item 7 — visibility: brighter ambient floor so gates read on
-          the dark board; key light from the camera side so gate faces
-          facing the user are lit; cool rim from behind for edge
-          separation. No shadows (SDD 7.5 perf budget). */}
-      <hemisphereLight args={["#d7e6f2", "#1a2432", 1.4]} />
-      <directionalLight position={[0, 6, 4]} intensity={1.6} />
-      <directionalLight position={[-4, 3, -2]} intensity={0.5} color="#668CFF" />
+      {/* Phase C (P0.03): neutral studio lighting for the realistic
+          electronics palette — metallic pins/copper traces need an
+          environment map to render as metal. The env map is PMREM-filtered
+          from three's built-in RoomEnvironment, generated locally at
+          runtime (no network, no HDR fetch). Key light from the camera
+          side; soft ambient floor keeps the ivory breadboard readable.
+          No shadows (SDD 7.5 perf budget). */}
+      <RoomEnvironmentSetup />
+      <hemisphereLight args={["#f2f4f5", "#3a3f42", 1.1]} />
+      <directionalLight position={[0, 6, 4]} intensity={1.3} />
+      <directionalLight position={[-4, 3, -2]} intensity={0.35} color="#e8dcc8" />
     </>
   );
+}
+
+/**
+ * Applies a PMREM-processed RoomEnvironment as scene.environment (reflections
+ * only — background stays transparent for the camera feed). drei's
+ * <Environment> with no props fetches default cubemap files over the
+ * network and crashes the app when they 404, so this is done manually
+ * against the renderer instead.
+ */
+function RoomEnvironmentSetup() {
+  const { gl, scene } = useThree();
+  useEffect(() => {
+    const pmrem = new THREE.PMREMGenerator(gl);
+    const roomEnv = pmrem.fromScene(new RoomEnvironment(), 0.04);
+    const previous = scene.environment;
+    scene.environment = roomEnv.texture;
+    return () => {
+      scene.environment = previous;
+      roomEnv.dispose();
+      pmrem.dispose();
+    };
+  }, [gl, scene]);
+  return null;
 }
 
 /**

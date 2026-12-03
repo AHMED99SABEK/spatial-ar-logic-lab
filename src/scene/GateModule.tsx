@@ -1,8 +1,12 @@
 /**
- * Procedural gate modules (AND / XOR / OR / NOT) — Member 2.
- * Each gate is a real 3D object with an interaction hitbox and clear
- * selected state (SDD 6.4). Distinct silhouettes so gate type is readable
- * without color alone (accessibility, SDD 19.9).
+ * Gate modules (AND / XOR / OR / NOT) — Member 2, Phase C restyle (P0.03).
+ * Each gate renders as a TRELLIS.2-generated DIP IC (visual skin) over the
+ * unchanged procedural hitbox. If the GLB is unavailable, a procedural
+ * graphite DIP package with silver leads renders instead — identical
+ * silhouette, same interaction geometry.
+ *
+ * The gate name itself is a readable label (P0.04) so type no longer
+ * depends on color or silhouette alone (SDD 19.9).
  */
 
 import * as THREE from "three";
@@ -10,80 +14,77 @@ import { useEffect, useMemo, useRef } from "react";
 import { useFrame } from "@react-three/fiber";
 import type { GateType } from "../types/circuit";
 import { GATE_SIZE } from "./boardLayout";
-import { disposeResource, registerResource } from "./sceneResources";
-
-const BODY_COLOR = "#2a4a75";
-const PIN_COLOR = "#c5d2e3";
-const SELECT_COLOR = "#27C5D9";
-const SNAP_OK_COLOR = "#4ADE80";
-const SNAP_BAD_COLOR = "#F87171";
+import { IC, STATE } from "./palette";import { TextLabel } from "./TextLabel";
+import { MODEL_URLS, cloneModelSkin, useModelSkin, type ModelSkin } from "./useModelSkin";
 
 // Shared temp vector: no per-frame allocations in the render loop (SDD 7.5).
 const POSITION_TMP = new THREE.Vector3();
 
 export type GateVisualState = "idle" | "hover" | "grabbed" | "snap-ok" | "snap-bad" | "locked" | "invalid-flash";
 
-const STATE_TINT: Record<GateVisualState, { color: string; emissive: number }> = {
-  // Q008 item 7 — gate visibility: brighter idle body + baseline emissive
-  // so gates separate from the dark board; state tints stronger so snap
-  // feedback reads instantly on a small screen.
-  idle: { color: BODY_COLOR, emissive: 0.12 },
-  hover: { color: "#36598c", emissive: 0.25 },
-  grabbed: { color: SELECT_COLOR, emissive: 0.5 },
-  "snap-ok": { color: SNAP_OK_COLOR, emissive: 0.75 },
-  "snap-bad": { color: SNAP_BAD_COLOR, emissive: 0.75 },
-  "invalid-flash": { color: SNAP_BAD_COLOR, emissive: 1.1 },
-  locked: { color: "#3f8f68", emissive: 0.25 },
+const GATE_LABEL: Record<GateType, string> = {
+  AND: "AND",
+  XOR: "XOR",
+  OR: "OR",
+  NOT: "NOT",
 };
 
-function gateSilhouetteGeometry(type: GateType): THREE.BufferGeometry {
-  switch (type) {
-    case "AND": {
-      // D-shaped body
-      const shape = new THREE.Shape();
-      const w = GATE_SIZE.width;
-      const h = GATE_SIZE.height;
-      shape.moveTo(-w / 2, -h / 2);
-      shape.lineTo(0, -h / 2);
-      shape.absarc(0, 0, h / 2, -Math.PI / 2, Math.PI / 2, false);
-      shape.lineTo(-w / 2, h / 2);
-      shape.closePath();
-      return new THREE.ExtrudeGeometry(shape, { depth: GATE_SIZE.depth, bevelEnabled: false });
-    }
-    case "XOR": {
-      // Body with double-curve left edge
-      const shape = new THREE.Shape();
-      const w = GATE_SIZE.width;
-      const h = GATE_SIZE.height;
-      shape.moveTo(-w / 2, -h / 2);
-      shape.lineTo(0, -h / 2);
-      shape.absarc(0, 0, h / 2, -Math.PI / 2, Math.PI / 2, false);
-      shape.lineTo(-w / 2, h / 2);
-      shape.quadraticCurveTo(-w / 2 - 0.1, 0, -w / 2, -h / 2);
-      return new THREE.ExtrudeGeometry(shape, { depth: GATE_SIZE.depth, bevelEnabled: false });
-    }
-    case "OR": {
-      const shape = new THREE.Shape();
-      const w = GATE_SIZE.width;
-      const h = GATE_SIZE.height;
-      shape.moveTo(-w / 2, -h / 2);
-      shape.quadraticCurveTo(w / 2 + 0.15, -h / 2, w / 2 + 0.15, 0);
-      shape.quadraticCurveTo(w / 2 + 0.15, h / 2, -w / 2, h / 2);
-      shape.quadraticCurveTo(-w / 2 + 0.05, 0, -w / 2, -h / 2);
-      return new THREE.ExtrudeGeometry(shape, { depth: GATE_SIZE.depth, bevelEnabled: false });
-    }
-    case "NOT": {
-      // Triangle body
-      const shape = new THREE.Shape();
-      const w = GATE_SIZE.width * 0.8;
-      const h = GATE_SIZE.height;
-      shape.moveTo(-w / 2, -h / 2);
-      shape.lineTo(w / 2, 0);
-      shape.lineTo(-w / 2, h / 2);
-      shape.closePath();
-      return new THREE.ExtrudeGeometry(shape, { depth: GATE_SIZE.depth, bevelEnabled: false });
-    }
-  }
+/** GLB target footprint: fills the existing hitbox width. */
+const SKIN_TARGET_WIDTH = GATE_SIZE.width + 0.24;
+
+function gateModelUrl(type: GateType): string | null {
+  if (type === "AND") return MODEL_URLS.andIc;
+  if (type === "XOR") return MODEL_URLS.xorIc;
+  // OR / NOT have no generated model yet — procedural DIP fallback.
+  return null;
+}
+
+/**
+ * Procedural fallback: graphite DIP package with silver leads, notch at
+ * the -Z edge. Mirrors the GLB's proportions so a fallback swap is not
+ * visually jarring.
+ */
+function ProceduralDip() {
+  const bodyH = 0.1;
+  return (
+    <group>
+      <mesh>
+        <boxGeometry args={[GATE_SIZE.width, bodyH, GATE_SIZE.depth]} />
+        <meshStandardMaterial color={IC.body} roughness={IC.roughness} metalness={0.1} />
+      </mesh>
+      {/* Notch (half-cylinder cut illusion: darker inset at -Z edge) */}
+      <mesh position={[0, bodyH / 2 - 0.01, -GATE_SIZE.depth / 2 - 0.005]} rotation={[Math.PI / 2, 0, 0]}>
+        <cylinderGeometry args={[0.045, 0.045, 0.02, 12, 1, false, 0, Math.PI]} />
+        <meshStandardMaterial color="#12181c" roughness={0.85} metalness={0.05} />
+      </mesh>
+      {/* Silver leads: two rows along X */}
+      {[-0.16, -0.05, 0.06, 0.17].map((x) =>
+        [GATE_SIZE.depth / 2, -GATE_SIZE.depth / 2].map((z) => (
+          <mesh key={`${x}:${z}`} position={[x, -0.01, z + (z > 0 ? 0.06 : -0.06)]}>
+            <boxGeometry args={[0.03, 0.03, 0.16]} />
+            <meshStandardMaterial color={IC.pins} roughness={0.25} metalness={0.92} />
+          </mesh>
+        ))
+      )}
+    </group>
+  );
+}
+
+function ModelSkinNode({ skin }: { skin: ModelSkin }) {
+  // Clone per mount: multiple gates can share one GLB, and a three.js
+  // object can only live under one parent. The clone shares geometry and
+  // materials with the cached root, so memory stays flat.
+  const clone = useMemo(() => cloneModelSkin(skin), [skin]);
+  const group = useRef<THREE.Group>(null);
+  useEffect(() => {
+    const host = group.current;
+    if (!host) return;
+    host.add(clone.root);
+    return () => {
+      host.remove(clone.root);
+    };
+  }, [clone]);
+  return <group ref={group} />;
 }
 
 export interface GateModuleProps {
@@ -108,27 +109,13 @@ export function GateModule({
   animating = true,
 }: GateModuleProps) {
   const groupRef = useRef<THREE.Group>(null);
-  const geometry = useMemo(() => gateSilhouetteGeometry(gateType), [gateType]);
-  const tint = STATE_TINT[state];
-
-  const bodyMaterial = useMemo(
-    () =>
-      registerResource(
-        new THREE.MeshStandardMaterial({
-          color: new THREE.Color(tint.color),
-          emissive: new THREE.Color(tint.color),
-          emissiveIntensity: tint.emissive,
-          roughness: 0.55,
-          metalness: 0.2,
-        })
-      ),
-    [tint]
+  const modelUrl = gateModelUrl(gateType);
+  const skin = useModelSkin(
+    useMemo(
+      () => ({ url: modelUrl, targetWidth: SKIN_TARGET_WIDTH }),
+      [modelUrl]
+    )
   );
-
-  // Materials are created outside R3F's declarative ownership (useMemo),
-  // so disposal is explicit and single-owner via the registry.
-  useEffect(() => () => disposeResource(bodyMaterial), [bodyMaterial]);
-
   useFrame((_, delta) => {
     const group = groupRef.current;
     if (!group) return;
@@ -148,8 +135,8 @@ export function GateModule({
     }
   });
 
-  // Center extrusions (they extrude along +Z from origin).
-  const centerOffset: [number, number, number] = [0, 0, -GATE_SIZE.depth / 2];
+  const labelAccent =
+    state === "snap-ok" ? STATE.teal : state === "snap-bad" || state === "invalid-flash" ? STATE.red : STATE.labelChip;
 
   return (
     <group
@@ -157,24 +144,24 @@ export function GateModule({
       name={`gate:${interactionId}`}
       userData={{ interactionKind: "component", interactionId, gateType }}
     >
-      <group position={centerOffset}>
-        <mesh geometry={geometry} material={bodyMaterial} />
-        {/* Input/output pins */}
-        {[-0.08, 0.08].map((y) => (
-          <mesh key={`in-${y}`} position={[-GATE_SIZE.width / 2 - 0.12, y, GATE_SIZE.depth / 2]}>
-            <boxGeometry args={[0.24, 0.06, 0.06]} />
-            <meshStandardMaterial color={PIN_COLOR} />
-          </mesh>
-        ))}
-        <mesh position={[GATE_SIZE.width / 2 + 0.02, 0, GATE_SIZE.depth / 2]}>
-          <boxGeometry args={[0.3, 0.06, 0.06]} />
-          <meshStandardMaterial color={PIN_COLOR} />
-        </mesh>
-        {/* Invisible oversized hitbox for touch/hand targeting (44px min) */}
-        <mesh position={[0, 0, GATE_SIZE.depth / 2]} visible={false}>
-          <boxGeometry args={[GATE_SIZE.width + 0.5, GATE_SIZE.height + 0.45, GATE_SIZE.depth + 0.4]} />
-        </mesh>
-      </group>
+      {skin ? <ModelSkinNode skin={skin} /> : <ProceduralDip />}
+
+      {/* Readable gate name above the chip (P0.04) — type never depends on
+          color/silhouette alone. */}
+      <TextLabel
+        text={GATE_LABEL[gateType]}
+        width={0.34}
+        position={[0, 0.26, 0]}
+        accent={labelAccent}
+      />
+
+      {/* Invisible oversized hitbox for touch/hand targeting (44px min) —
+          unchanged from the pre-skin geometry so drag/snap behavior is
+          identical with or without GLBs. */}
+      <mesh position={[0, 0, 0]} visible={false}>
+        <boxGeometry args={[GATE_SIZE.width + 0.5, GATE_SIZE.height + 0.45, GATE_SIZE.depth + 0.4]} />
+        <meshBasicMaterial />
+      </mesh>
     </group>
   );
 }
