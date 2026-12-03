@@ -22,7 +22,6 @@ import {
   type HitTestResult,
   type SceneEvent,
 } from "../interaction/SceneController";
-import type { SocketAnchor } from "../interaction/snap";
 import {
   SNAP_RADIUS,
   SOCKET_ANCHORS,
@@ -57,25 +56,33 @@ const DEFAULT_LOOK_AT: [number, number, number] = [...WORKSPACE_HOME];
 const DESK_ROTATION: [number, number, number] = [WORKSPACE_TILT_RAD, 0, 0];
 
 /**
- * Socket anchors transformed into WORLD space through the workspace root's
- * default pose. The controller compares drag positions (world) against
- * these anchors, so both must share one coordinate space.
+ * P0.02: BOARD-LOCAL is the single authoritative interaction space.
+ * The controller consumes board-local socket anchors (the same space the
+ * renderer uses for gates inside the workspace group), and drag mapping
+ * converts pointer rays into board-local via the LIVE board matrix. The old
+ * world-space anchors + fixed drag plane made dragged/placed gates render
+ * double-transformed (world position parented inside the group) and would
+ * desync entirely when the workspace moves.
  */
-const WORLD_SOCKET_ANCHORS: readonly SocketAnchor[] = (() => {
-  const rootMatrix = new THREE.Matrix4().compose(
-    new THREE.Vector3(...WORKSPACE_HOME),
-    new THREE.Quaternion().setFromEuler(new THREE.Euler(DESK_ROTATION[0], 0, 0)),
+
+/** Live board matrix (recomputed on workspace move/rotate) and its inverse. */
+function makeBoardMatrices(
+  position: readonly [number, number, number],
+  yaw: number
+): { board: THREE.Matrix4; boardInverse: THREE.Matrix4 } {
+  const euler = new THREE.Euler(DESK_ROTATION[0], yaw, 0, "YXZ");
+  const board = new THREE.Matrix4().compose(
+    new THREE.Vector3(...position),
+    new THREE.Quaternion().setFromEuler(euler),
     new THREE.Vector3(1, 1, 1)
   );
-  return SOCKET_ANCHORS.map((a) => {
-    const p = new THREE.Vector3(...a.position).applyMatrix4(rootMatrix);
-    return {
-      socketId: a.socketId,
-      position: [p.x, p.y, p.z] as [number, number, number],
-      allowedYaw: a.allowedYaw,
-    };
-  });
-})();
+  return { board, boardInverse: board.clone().invert() };
+}
+
+/** World-space height of the board socket row, from the live matrix. */
+function boardSocketWorldY(board: THREE.Matrix4): number {
+  return new THREE.Vector3(...SOCKET_ANCHORS[0].position).applyMatrix4(board).y;
+}
 
 export interface LabSceneProps {
   onPlacementOutcome?: (outcome: PlacementOutcome) => void;
@@ -107,6 +114,14 @@ export function LabScene({ onPlacementOutcome, handFrameEmitterRef, videoElement
   const [workspace, setWorkspace] = useState({ position: [...WORKSPACE_HOME] as [number, number, number], yaw: 0 });
   const [contextLost, setContextLost] = useState(false);
 
+  // P0.02: live board matrices — recompute whenever the workspace moves or
+  // rotates. The controller and drag mapping convert through boardInverse
+  // so interaction targets follow the rendered board.
+  const boardMatrices = useMemo(
+    () => makeBoardMatrices(workspace.position, workspace.yaw),
+    [workspace.position, workspace.yaw]
+  );
+
   const controllerRef = useRef<SceneController | null>(null);
   const spawnCounter = useRef(0);
   // Transient invalid-flash timeout per component; kept in a ref so event
@@ -115,10 +130,11 @@ export function LabScene({ onPlacementOutcome, handFrameEmitterRef, videoElement
 
   // --- SceneController wiring ---------------------------------------------
   // Stub deps; the in-canvas SceneBridge injects raycast-backed
-  // implementations once mounted (SceneController.setDeps).
+  // implementations once mounted (SceneController.setDeps). P0.02: the
+  // controller speaks BOARD-LOCAL (matching the renderer's group space).
   const controller =
     controllerRef.current ?? (controllerRef.current = new SceneController({
-      socketAnchors: WORLD_SOCKET_ANCHORS,
+      socketAnchors: SOCKET_ANCHORS,
       snapRadius: SNAP_RADIUS,
       hitTest: () => null,
       pointerToWorld: () => [0, 0, 0] as [number, number, number],
@@ -337,6 +353,7 @@ export function LabScene({ onPlacementOutcome, handFrameEmitterRef, videoElement
         </group>
         <SceneBridge
           controller={controller}
+          boardMatrices={boardMatrices}
           setHandleState={setHandleState}
           onCommand={handleCommand}
         />
@@ -392,10 +409,13 @@ function SceneLights() {
  */
 function SceneBridge({
   controller,
+  boardMatrices,
   setHandleState,
   onCommand,
 }: {
   controller: SceneController;
+  /** P0.02: live board matrices from LabScene (recomputed on move/rotate). */
+  boardMatrices: { board: THREE.Matrix4; boardInverse: THREE.Matrix4 };
   setHandleState: (s: HandleVisualState) => void;
   onCommand: (command: SceneCommand) => void;
 }) {
@@ -407,8 +427,6 @@ function SceneBridge({
 // Shared temp objects: no per-frame allocations in input handlers (SDD 7.5).
 const PLANE_UP_TMP = new THREE.Vector3();
 const BOARD_PLANE_TMP = new THREE.Plane();
-/** Board-plane anchor in world space (derived from the layout constant). */
-const WORKSPACE_HOME_WORLD = new THREE.Vector3(...WORKSPACE_HOME);
 
   // Refresh the interactive-object cache when the scene graph changes.
   const refreshCache = useCallback(() => {
@@ -451,35 +469,40 @@ const WORKSPACE_HOME_WORLD = new THREE.Vector3(...WORKSPACE_HOME);
     [camera, raycaster]
   );
 
-  // Drag mapping: the pointer ray intersects a HORIZONTAL plane at the
-  // socket-row world height. Well-conditioned geometry (the camera looks
-  // down at ~40°, so the ray always crosses a horizontal plane cleanly),
-  // and the gate position on that plane is what the snap check compares
-  // against socket anchors — release lands within snap range of the socket
-  // under the pointer. SDD 7.1 permits "another stable depth mapping
-  // selected during implementation".
+  // Drag mapping (P0.02): the pointer ray intersects a HORIZONTAL world
+  // plane at the live socket-row height (well-conditioned: the camera looks
+  // down at ~35–40°, so the ray always crosses a horizontal plane cleanly),
+  // then the world intersection is converted into BOARD-LOCAL coordinates
+  // via the inverse board matrix. The controller compares board-local gate
+  // positions against board-local socket anchors — one space, and when the
+  // workspace moves, the matrices recompute so the gate follows the pointer
+  // on screen and still snaps to the rendered socket.
   const pointerToWorld = useCallback(
     (pointer: { x: number; y: number }): [number, number, number] => {
       raycaster.setFromCamera(new THREE.Vector2(pointer.x, pointer.y), camera);
       const plane = BOARD_PLANE_TMP.set(
         PLANE_UP_TMP.set(0, 1, 0),
-        -WORLD_SOCKET_ANCHORS[0].position[1]
+        -boardSocketWorldY(boardMatrices.board)
       );
       const out = new THREE.Vector3();
       if (raycaster.ray.intersectPlane(plane, out)) {
+        out.applyMatrix4(boardMatrices.boardInverse);
         return [out.x, out.y, out.z];
       }
-      return [WORKSPACE_HOME_WORLD.x, WORKSPACE_HOME_WORLD.y, WORKSPACE_HOME_WORLD.z];
+      // Ray parallel to the plane: fall back to the board-local home of
+      // socket 1 (a real anchor, never a fabricated origin).
+      const anchor = SOCKET_ANCHORS[0].position;
+      return [anchor[0], anchor[1], anchor[2]];
     },
-    [camera, raycaster]
+    [camera, raycaster, boardMatrices]
   );
 
   // Patch the controller deps (contract: hitTest/pointerToWorld are the
   // canvas-owning implementations; the pure controller stays testable).
-  // socketAnchors stays the world-space set the controller was built with.
+  // P0.02: socketAnchors are board-local, matching the render group.
   useEffect(() => {
     controller.setDeps({
-      socketAnchors: WORLD_SOCKET_ANCHORS,
+      socketAnchors: SOCKET_ANCHORS,
       snapRadius: SNAP_RADIUS,
       hitTest,
       pointerToWorld,

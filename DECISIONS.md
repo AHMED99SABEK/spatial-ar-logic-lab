@@ -617,3 +617,30 @@ approval; Q011 documents it.
 sources emit [0,1]; pointer sources convert at emission). G-3 (fast-drag
 cancels) may share the G-2 root cause; retest after this fix lands.
 Suite: 564 tests passing (was 551).
+
+## D025 — 2026-12-03 — P0.02: board-local interaction space (live transform)
+
+**Decision:** BOARD-LOCAL coordinates are the single authoritative
+interaction space. The SceneController consumes board-local socket anchors
+(unchanged `SOCKET_ANCHORS` from boardLayout); the drag mapping raycasts a
+horizontal world plane at the LIVE socket height, then converts the world
+intersection into board-local via the inverse of a live board matrix
+(recomputed whenever the workspace moves or rotates). The old world-space
+anchor set (`WORLD_SOCKET_ANCHORS`) and the default-pose-baked drag plane
+are removed.
+
+**Reason:** The Member 2 plan v2.1 (P0.02) flagged the mixed-space risk:
+controller positions were world while the renderer parents gates inside the
+workspace group (board-local) — dragged/placed gates rendered
+double-transformed, and any workspace move would desync rendered sockets
+from interaction targets entirely. Verified in code before touching
+visuals, per the geometry-first sequencing.
+
+**Impact:** No contract changes (SocketId, InteractionFrame, placement
+outcomes, command channel unchanged). Gates render at their true
+controller positions; placed gates follow the board on move/rotate (group
+children); drag plane tracks the live socket height. Regression suite: 7
+new boardSpace tests (identity snap, world↔local round-trip, moved/rotated
+compensation, gate-attachment, live plane height) — 571 total passing.
+Browser-verified: full lesson (AND→XOR→tests→complete) places both gates
+on FIRST drag attempt (pre-fix, drags failed to place at all).
