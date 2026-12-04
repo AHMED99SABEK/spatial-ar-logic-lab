@@ -16,6 +16,7 @@ import * as THREE from "three";
 import {
   WebxrSurfacePrototype,
   xrBoardScale,
+  type XrFrameLike,
   type XrPrototypeStatus,
 } from "./WebxrSurfacePrototype";
 
@@ -142,7 +143,7 @@ export function XrSurfaceDemo() {
 
     // XR render loop: hit-test each frame, drive reticle visibility.
     s.renderer.setAnimationLoop((time, frame) => {
-      proto.onAnimationFrame(time, frame ? makeFrameAdapter(frame) : null);
+      proto.onAnimationFrame(time, frame ? frameAdapter(frame) : null);
       const hit = proto.currentHit;
       if (hit && !proto.isPlaced) {
         s.reticle.visible = true;
@@ -232,9 +233,13 @@ export function XrSurfaceDemo() {
   );
 }
 
-/** Adapt the browser XRFrame to the prototype's structural type. */
-function makeFrameAdapter(frame: XRFrame) {
+/** Adapt the browser XRFrame to the prototype's structural frame type
+ *  (real XRHitTestResult satisfies the prototype's getPose contract). */
+function frameAdapter(frame: XRFrame): XrFrameLike {
   return {
-    getHitTestResults: (source: XRHitTestSource) => frame.getHitTestResults(source),
+    getHitTestResults: (source: XRHitTestSource) =>
+      frame.getHitTestResults(source) as unknown as ReturnType<
+        XrFrameLike["getHitTestResults"]
+      >,
   };
 }

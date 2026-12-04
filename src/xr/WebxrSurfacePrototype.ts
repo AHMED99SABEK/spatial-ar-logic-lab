@@ -1,22 +1,35 @@
 /**
- * WebXR surface-placement prototype — Member 2 (Q015 GO, time-boxed).
+ * WebXR surface-placement prototype — Member 2 (Q015 GO, review round 2).
  *
- * Isolated from the main lab: an explicit "Enter AR" user action requests
- * an immersive-ar session with hit-test support. A reticle follows real
- * surface hits; tap/select places a scale-model board at the hit pose; the
- * board stays anchored to the physical table as the phone moves (local
- * reference space — anchors are optional and not required here). Exit,
- * reposition and reset clean up every hit-test source, listener and
- * render-loop reference on all paths.
+ * Addresses XR-01..XR-10 from the independent review:
+ *  - XR-02/04/08: select input via Three.js' xr.getController(0) ("select"
+ *    event), ONE handler installed per session start and removed on exit;
+ *    DOM overlay controls are guarded by `beforexrselect` (preventDefault
+ *    stops overlay taps from becoming XR select input); a genuine fallback
+ *    is documented when domOverlay is unavailable.
+ *  - XR-03: session setup goes through `renderer.xr.setSession(session)`
+ *    (awaited, rejection handled) — Three.js owns the XR-compatible
+ *    context and render-layer initialization. No manual XRWebGLLayer.
+ *  - XR-05: generation-guarded async startup — concurrent Enter clicks,
+ *    exit during pending requestSession, unmount during initialization,
+ *    late session resolution, and system-initiated end all resolve through
+ *    one `isLive` check per continuation; the losing generation never
+ *    installs a session.
+ *  - XR-06/09/10: stale hit matrices are cleared every frame without a
+ *    valid pose; reposition requires a FRESH valid hit; placement taps
+ *    are ignored until the user explicitly repositions; hit orientation
+ *    is validated as near-horizontal (a vertical hit is reported, not
+ *    placed — no board on a wall).
+ *  - XR-07: exit cancels the hit-test source, stops the host animation
+ *    loop, removes the controller/listener set, and releases session/
+ *    reference spaces. Unmount cleanup mirrors exit.
  *
  * Interaction is touch/select ONLY: an immersive-ar session owns the
- * camera; MediaPipe hand tracking does NOT run during XR (no second
- * camera stream — Q015 item 4). The prototype proves placement, not
- * gestures.
+ * camera; MediaPipe does NOT run during XR (no second camera stream).
+ * The prototype proves placement, not gestures.
  *
- * Physical scale: the lab board is 2.8×1.8 scene units. A plausible desk
- * footprint is ~0.56 m wide, so the prototype scales the board group to
- * SCALE = 0.2 (2.8·0.2 = 0.56 m).
+ * Physical scale: the lab board is 2.8×1.8 scene units; footprint
+ * 2.8·0.2 = 0.56 m at SCALE = 0.2.
  */
 
 import * as THREE from "three";
@@ -26,9 +39,22 @@ import { BOARD } from "../scene/boardLayout";
 export const XR_PROTOTYPE_SCALE = 0.2;
 
 /** Local reference space (viewer-anchored) — placement is stable because
- *  the pose is set once at placement time; an anchor could be added later
- *  (Q015: optional, never mandatory). */
+ *  the pose is set once at placement time; anchors optional (Q015). */
 export const XR_REFERENCE_SPACE_TYPE: XRReferenceSpaceType = "local";
+
+/** A hit counts as "tabletop" when its up vector is within this tolerance
+ *  of vertical (cos of the tilt angle). 0.9 ≈ ≤ 25.8° tilt. */
+export const HORIZONTAL_UP_MIN = 0.9;
+
+export type XrPrototypeStatus =
+  | "unsupported"
+  | "ready"
+  | "starting"
+  | "scanning"
+  | "surface-invalid"
+  | "placed"
+  | "ended"
+  | "error";
 
 export interface XrPrototypeCallbacks {
   onStatus: (status: XrPrototypeStatus, detail?: string) => void;
@@ -36,59 +62,75 @@ export interface XrPrototypeCallbacks {
   onSessionActive: (active: boolean) => void;
 }
 
-/** Injectable XRWebGLLayer factory — production default constructs the
- *  real layer; tests inject a stub (the browser binds XRWebGLLayer to a
- *  real XRSession, which fakes cannot satisfy). */
-export type XrLayerFactory = (
-  session: XrSessionLike,
-  gl: WebGL2RenderingContext | WebGLRenderingContext
-) => unknown;
+/** Structural subset of THREE.WebGLRenderer used by the prototype. */
+export interface GlRendererLike {
+  xr: {
+    enabled: boolean;
+    isPresenting: boolean;
+    /** Three.js promise API — awaited; rejection handled (XR-03). */
+    setSession(session: unknown | null): Promise<void>;
+    setReferenceSpaceType(type: XRReferenceSpaceType): void;
+    getController(index: number): XrTargetRaySpaceLike;
+    getSession(): unknown;
+  };
+  setAnimationLoop(
+    cb: ((time: DOMHighResTimeStamp, frame?: unknown) => void) | null
+  ): void;
+  dispose(): void;
+}
 
-export type XrPrototypeStatus =
-  | "unsupported"
-  | "ready"
-  | "starting"
-  | "placed"
-  | "scanning"
-  | "ended"
-  | "error";
+/** Structural subset of THREE.XRTargetRaySpace (EventDispatcher). */
+export interface XrTargetRaySpaceLike {
+  addEventListener(type: "select", fn: (e: { data?: unknown }) => void): void;
+  removeEventListener(type: "select", fn: (e: { data?: unknown }) => void): void;
+}
 
-interface XrFrameLike {
-  getHitTestResults(source: XRHitTestSource): XRHitTestResult[];
+/** Structural XRFrame subset the prototype consumes (XRFrame satisfies
+ *  it; test fakes build the same shape). */
+export interface XrFrameLike {
+  getHitTestResults(source: XRHitTestSource): XrHitTestResultLike[];
+}
+
+interface XrHitTestResultLike {
+  /** Structural: the real XRHitTestResult.getPose matches (XRPose has
+   *  transform.matrix/orientation); fakes return the same shape. */
+  getPose(space: XRReferenceSpace): {
+    transform: {
+      matrix: Float32Array | number[];
+      orientation: Float32Array | number[];
+    };
+  } | null;
 }
 
 interface XrSessionLike {
   requestReferenceSpace(type: XRReferenceSpaceType): Promise<XRReferenceSpace>;
-  requestHitTestSource?(options: { space: XRReferenceSpace }): Promise<XRHitTestSource | undefined>;
+  requestHitTestSource?(options: {
+    space: XRReferenceSpace;
+  }): Promise<XRHitTestSource | undefined>;
   end(): Promise<void>;
   addEventListener(type: "end", listener: () => void): void;
   removeEventListener(type: "end", listener: () => void): void;
-  updateRenderState(options: { baseLayer?: XRWebGLLayer }): Promise<void>;
-}
-
-/** Structural subset of THREE.WebGLRenderer used by the prototype. */
-interface GlRendererLike {
-  getContext(): WebGL2RenderingContext | WebGLRenderingContext;
-  xr: {
-    enabled: boolean;
-    setSession(session: XrSessionLike | null, spaceType: XRReferenceSpaceType): void;
-    setReferenceSpaceType(type: XRReferenceSpaceType): void;
-  };
+  readonly domOverlayState?: { type: string } | undefined;
 }
 
 export class WebxrSurfacePrototype {
+  private generation = 0;
   private session: XrSessionLike | null = null;
+  private sessionEndListener: (() => void) | null = null;
   private refSpace: XRReferenceSpace | null = null;
   private viewerSpace: XRReferenceSpace | null = null;
   private hitTestSource: XRHitTestSource | null = null;
   private renderer: GlRendererLike | null = null;
-  private frameCb: XRFrameRequestCallback | null = null;
-  private lastHitMatrix: THREE.Matrix4 | null = null;
-  private placedPose: THREE.Matrix4 | null = null;
-  private ended = false;
+  private controller: XrTargetRaySpaceLike | null = null;
+  private selectListener: ((e: { data?: unknown }) => void) | null = null;
+  private beforeSelectHandler: ((e: { preventDefault(): void }) => void) | null = null;
+  private lastHit: { matrix: THREE.Matrix4; upY: number } | null = null;
+  private placedPose: { position: [number, number, number]; yaw: number } | null = null;
   private cb: XrPrototypeCallbacks | null = null;
-  private layerFactory: XrLayerFactory = (session, gl) =>
-    new XRWebGLLayer(session as unknown as XRSession, gl as WebGL2RenderingContext);
+  private overlayRoot: HTMLElement | null = null;
+  /** XR-04: whether the session granted dom-overlay (host reads this to
+   *  decide between overlay controls and the documented fallback). */
+  domOverlayAvailable = false;
 
   static async isSupported(): Promise<boolean> {
     if (typeof navigator === "undefined" || !("xr" in navigator)) return false;
@@ -101,20 +143,29 @@ export class WebxrSurfacePrototype {
     }
   }
 
+  /** Register the DOM overlay root BEFORE enter() (XR-04). */
+  setOverlayRoot(root: HTMLElement | null): void {
+    this.overlayRoot = root;
+  }
+  private resolveOverlayRoot(): HTMLElement | null {
+    return this.overlayRoot;
+  }
+
   /**
-   * Enter AR. MUST be called from a user gesture (button handler). Requests
-   * hit-test support; unsupported/denied/rejected sessions land in
-   * onStatus("error"/"unsupported") with the session never left dangling.
+   * Enter AR. MUST be called from a user gesture. Generation-guarded
+   * (XR-05): concurrent calls bump the generation — only the newest
+   * continues; a session resolving late (after exit/supersession) is
+   * ended immediately and never installed.
    */
-  async enter(
-    renderer: GlRendererLike,
-    cb: XrPrototypeCallbacks,
-    layerFactory?: XrLayerFactory
-  ): Promise<void> {
-    if (layerFactory) this.layerFactory = layerFactory;
-    if (this.session) return; // idempotent: one session at a time
+  async enter(renderer: GlRendererLike, cb: XrPrototypeCallbacks): Promise<void> {
+    const generation = ++this.generation;
+    const isLive = () => this.generation === generation;
+
+    if (renderer.xr.getSession()) {
+      cb.onStatus("error", "a session is already active");
+      return;
+    }
     this.cb = cb;
-    this.ended = false;
 
     const xr = (navigator as Navigator & { xr: XRSystem }).xr;
     if (!xr) {
@@ -128,146 +179,266 @@ export class WebxrSurfacePrototype {
       session = (await xr.requestSession("immersive-ar", {
         requiredFeatures: ["hit-test"],
         optionalFeatures: ["dom-overlay"],
+        // XR-04: host registers its control panel as the overlay root.
+        domOverlay: this.resolveOverlayRoot()
+          ? ({ root: this.resolveOverlayRoot() } as XRDOMOverlayInit)
+          : undefined,
       })) as unknown as XrSessionLike;
     } catch (err) {
+      if (!isLive()) return; // superseded while requesting
       cb.onStatus("error", `session rejected: ${String(err)}`);
+      return;
+    }
+    if (!isLive()) {
+      // Exit/entry raced the request: end the orphaned session (XR-05).
+      try {
+        void session.end();
+      } catch {
+        // Already ended.
+      }
       return;
     }
 
     this.session = session;
     this.renderer = renderer;
+    this.domOverlayAvailable = !!session.domOverlayState?.type;
+    const overlayRoot = this.resolveOverlayRoot();
+    if (this.domOverlayAvailable && overlayRoot) {
+      // XR-04: overlay taps must NOT become XR select input.
+      this.beforeSelectHandler = (e) => e.preventDefault();
+      overlayRoot.addEventListener(
+        "beforexrselect",
+        this.beforeSelectHandler as EventListener
+      );
+    }
+
+    this.sessionEndListener = () => {
+      // System-initiated end (XR-05): same cleanup as explicit exit.
+      this.handleEnded(generation);
+    };
+    session.addEventListener("end", this.sessionEndListener);
+
+    // XR-03: Three.js owns XR context/layer init; await, handle failure.
     renderer.xr.enabled = true;
     renderer.xr.setReferenceSpaceType(XR_REFERENCE_SPACE_TYPE);
+    try {
+      await renderer.xr.setSession(session as unknown);
+    } catch (err) {
+      if (!isLive()) return;
+      cb.onStatus("error", `renderer session setup failed: ${String(err)}`);
+      this.cleanupSession(generation);
+      return;
+    }
+    if (!isLive()) {
+      this.cleanupSession(generation);
+      return;
+    }
 
     try {
-      const gl = renderer.getContext();
-      await session.updateRenderState({
-        baseLayer: this.layerFactory(session, gl) as XRWebGLLayer,
-      });
       this.refSpace = await session.requestReferenceSpace(XR_REFERENCE_SPACE_TYPE);
       this.viewerSpace = await session.requestReferenceSpace("viewer");
       if (session.requestHitTestSource) {
         this.hitTestSource =
-          (await session.requestHitTestSource({ space: this.viewerSpace! })) ?? null;
+          (await session.requestHitTestSource({ space: this.viewerSpace })) ?? null;
       }
     } catch (err) {
-      cb.onStatus("error", `session setup failed: ${String(err)}`);
+      if (!isLive()) return;
+      cb.onStatus("error", `hit-test setup failed: ${String(err)}`);
       void this.exit();
       return;
     }
-
-    session.addEventListener("end", this.handleSessionEnd);
-    renderer.xr.setSession(session, XR_REFERENCE_SPACE_TYPE);
-    cb.onSessionActive(true);
-    cb.onStatus("scanning");
-
-    // Per-frame hit testing. Runs on Three's XR-managed loop via
-    // setAnimationLoop installed by the host; this callback computes the
-    // latest hit pose each frame.
-    this.frameCb = (_time: DOMHighResTimeStamp, frame: XRFrame) => {
-      this.processFrame(frame as unknown as XrFrameLike);
-    };
-  }
-
-  /** The per-frame callback to install on the host's XR render loop
-   *  (Three's setAnimationLoop passes (time, frame) in XR sessions). */
-  get frameCallback(): XRFrameRequestCallback | null {
-    return this.frameCb;
-  }
-
-  /** Called by the host's animation loop with the XRFrame (null in non-XR). */
-  onAnimationFrame(_time: DOMHighResTimeStamp, frame: XrFrameLike | null): void {
-    if (frame) this.processFrame(frame);
-  }
-
-  private processFrame(frame: XrFrameLike): void {
-    if (!this.refSpace || !this.hitTestSource || this.ended) return;
-    const results = frame.getHitTestResults(this.hitTestSource);
-    if (results.length === 0) {
-      this.lastHitMatrix = null;
+    if (!isLive()) {
+      this.cleanupSession(generation);
       return;
     }
-    const pose = results[0].getPose(this.refSpace);
-    if (!pose) return;
-    this.lastHitMatrix = new THREE.Matrix4().fromArray(
-      pose.transform.matrix as unknown as number[]
-    );
-    if (!this.placedPose && this.cb) this.cb.onStatus("scanning");
-  }
 
-  /** The latest surface hit pose (world/local space), or null while scanning. */
-  get currentHit(): THREE.Matrix4 | null {
-    return this.lastHitMatrix;
-  }
-
-  /** True when a valid surface hit is available for reticle display. */
-  get hasValidHit(): boolean {
-    return this.lastHitMatrix !== null;
+    cb.onSessionActive(true);
+    cb.onStatus("scanning");
   }
 
   /**
-   * Place the board at the latest hit pose. Returns the placement matrix
-   * (position + yaw extracted by the host), or null when no valid hit
-   * exists (Q015: tap with no surface does nothing, never guesses).
+   * Install the select handler on Three's controller 0 (XR-02). One
+   * listener per session; removed on exit (XR-08). Placement is gated by
+   * place()'s conditions (XR-06/09/10).
    */
-  place(): { position: [number, number, number]; yaw: number } | null {
-    if (!this.lastHitMatrix || !this.cb) return null;
-    this.placedPose = this.lastHitMatrix.clone();
-    const pos = new THREE.Vector3().setFromMatrixPosition(this.placedPose);
-    // Yaw from the hit orientation's forward projection onto the plane.
-    const forward = new THREE.Vector3(0, 0, -1)
-      .transformDirection(this.placedPose)
-      .setY(0)
-      .normalize();
-    const yaw = Math.atan2(-forward.x, -forward.z);
-    this.cb.onStatus("placed", `${pos.x.toFixed(2)}, ${pos.y.toFixed(2)}, ${pos.z.toFixed(2)}`);
-    return { position: [pos.x, pos.y, pos.z], yaw };
+  attachSelect(renderer: GlRendererLike, onPlaced: () => void): void {
+    if (this.selectListener && this.controller) {
+      // XR-08: never accumulate — drop any previous registration first.
+      this.controller.removeEventListener("select", this.selectListener);
+    }
+    const controller = renderer.xr.getController(0);
+    this.controller = controller;
+    this.selectListener = () => {
+      const result = this.place();
+      if (result) onPlaced();
+    };
+    controller.addEventListener("select", this.selectListener);
   }
 
-  /** Reposition: clear the placement, return to scanning. */
-  reposition(): void {
-    this.placedPose = null;
-    this.cb?.onStatus("scanning");
+  private handleEnded(generation: number): void {
+    // Stale end events from orphaned sessions are ignored (XR-05).
+    if (generation !== this.generation) return;
+    const cb = this.cb;
+    this.cleanupSession(generation);
+    cb?.onSessionActive(false);
+    cb?.onStatus("ended");
+  }
+
+  /** Release session-scoped resources (XR-07). Idempotent. */
+  private cleanupSession(generation: number): void {
+    void generation;
+    if (this.hitTestSource) {
+      // XR-07: explicitly cancel the hit-test subscription.
+      const src = this.hitTestSource as unknown as { cancel?: () => void };
+      try {
+        src.cancel?.();
+      } catch {
+        // Some implementations release the source with the session.
+      }
+    }
+    this.hitTestSource = null;
+    this.refSpace = null;
+    this.viewerSpace = null;
+    const overlayRoot = this.resolveOverlayRoot();
+    if (this.beforeSelectHandler && overlayRoot) {
+      overlayRoot.removeEventListener(
+        "beforexrselect",
+        this.beforeSelectHandler as EventListener
+      );
+    }
+    this.beforeSelectHandler = null;
+    if (this.session) {
+      if (this.sessionEndListener) {
+        this.session.removeEventListener("end", this.sessionEndListener);
+        this.sessionEndListener = null;
+      }
+      try {
+        void this.session.end();
+      } catch {
+        // Already ended.
+      }
+      this.session = null;
+    }
+    if (this.renderer) {
+      this.renderer.xr.enabled = false;
+      // Symmetry with setSession(session): Three.js teardown (XR-03).
+      void (this.renderer.xr as { setSession(s: null): Promise<void> }).setSession(null);
+      // XR-01/07: the host also stops its own loop; this guarantees the
+      // XR loop is not left running after cleanup.
+      this.renderer.setAnimationLoop(null);
+      this.renderer = null;
+    }
+    if (this.controller && this.selectListener) {
+      // XR-08: remove the exact listener installed for this session.
+      this.controller.removeEventListener("select", this.selectListener);
+    }
+    this.controller = null;
+    this.selectListener = null;
+    this.lastHit = null;
+  }
+
+  /** Called by the host's animation loop with the XRFrame (null outside XR). */
+  onAnimationFrame(_time: DOMHighResTimeStamp, frame: XrFrameLike | null): void {
+    if (!frame || !this.refSpace || !this.hitTestSource) return;
+    const results = frame.getHitTestResults(this.hitTestSource);
+    if (results.length === 0) {
+      // XR-06: no valid pose this frame → stale hit must not linger.
+      this.lastHit = null;
+      return;
+    }
+    const pose = results[0].getPose(this.refSpace);
+    if (!pose) {
+      this.lastHit = null;
+      return;
+    }
+    const o = pose.transform.orientation;
+    const orientation = new THREE.Quaternion(
+      o[0] as number,
+      o[1] as number,
+      o[2] as number,
+      o[3] as number
+    );
+    // XR-10: hit surface must be near-horizontal (tabletop), not a wall.
+    const up = new THREE.Vector3(0, 1, 0).applyQuaternion(orientation);
+    this.lastHit = {
+      matrix: new THREE.Matrix4().fromArray(pose.transform.matrix as unknown as number[]),
+      upY: up.y,
+    };
+  }
+
+  /** A fresh, near-horizontal hit exists this frame (reticle condition). */
+  get hasValidHit(): boolean {
+    return this.lastHit !== null && this.lastHit.upY >= HORIZONTAL_UP_MIN;
+  }
+
+  /** Latest hit exists but is NOT horizontal (e.g. a wall) — surfacing
+   *  state so the host can message instead of silently failing (XR-10). */
+  get hitIsNonHorizontal(): boolean {
+    return this.lastHit !== null && this.lastHit.upY < HORIZONTAL_UP_MIN;
+  }
+
+  get currentHit(): THREE.Matrix4 | null {
+    return this.hasValidHit ? this.lastHit!.matrix : null;
   }
 
   get isPlaced(): boolean {
     return this.placedPose !== null;
   }
 
-  /** Exit and clean up every resource on all paths. Idempotent. */
-  async exit(): Promise<void> {
-    if (this.ended) return;
-    this.ended = true;
-    this.frameCb = null;
-    this.lastHitMatrix = null;
-    this.placedPose = null;
-    const session = this.session;
-    this.session = null;
-    this.hitTestSource = null;
-    this.refSpace = null;
-    this.viewerSpace = null;
-    if (this.renderer) {
-      this.renderer.xr.enabled = false;
-      this.renderer.xr.setSession(null, XR_REFERENCE_SPACE_TYPE);
-      this.renderer = null;
-    }
-    if (session) {
-      session.removeEventListener("end", this.handleSessionEnd);
-      try {
-        await session.end();
-      } catch {
-        // Already ended; nothing to release.
-      }
-    }
-    this.cb?.onSessionActive(false);
-    this.cb?.onStatus("ended");
+  get domOverlayGranted(): boolean {
+    return this.domOverlayAvailable;
   }
 
-  private handleSessionEnd = (): void => {
-    // System-initiated end (user closes app, system reclaims camera):
-    // run the same cleanup as explicit exit.
-    void this.exit();
-  };
+  /**
+   * Place at the latest valid hit. Conditions (XR-06/09/10): a fresh
+   * near-horizontal hit exists, and we are not already placed (unless
+   * reposition() cleared it). Returns the pose or null.
+   */
+  place(): { position: [number, number, number]; yaw: number } | null {
+    if (!this.hasValidHit) {
+      if (this.lastHit && this.lastHit.upY < HORIZONTAL_UP_MIN) {
+        this.cb?.onStatus("surface-invalid", "surface is not horizontal");
+      }
+      return null;
+    }
+    if (this.placedPose) return null; // XR-09: ignore taps while placed
+    const m = this.lastHit!.matrix;
+    const pos = new THREE.Vector3().setFromMatrixPosition(m);
+    const forward = new THREE.Vector3(0, 0, -1).transformDirection(m).setY(0).normalize();
+    const yaw = Math.atan2(-forward.x, -forward.z);
+    this.placedPose = { position: [pos.x, pos.y, pos.z], yaw };
+    this.cb?.onStatus("placed", `${pos.x.toFixed(2)}, ${pos.y.toFixed(2)}, ${pos.z.toFixed(2)}`);
+    return { ...this.placedPose };
+  }
+
+  /** Reposition: clear placement AND the current hit — a fresh valid hit
+   *  is required before the next placement (XR-06). */
+  reposition(): void {
+    this.placedPose = null;
+    this.lastHit = null;
+    this.cb?.onStatus("scanning");
+  }
+
+  /** Exit: bump the generation (kills all pending continuations), then
+   *  cancel hit-test, remove listeners, stop the loop, end the session.
+   *  Idempotent (XR-05/07). */
+  async exit(): Promise<void> {
+    const hadSession = this.session !== null || this.renderer !== null;
+    const generation = ++this.generation;
+    if (hadSession) {
+      this.cleanupSession(generation);
+      this.cb?.onSessionActive(false);
+      this.cb?.onStatus("ended");
+    }
+    this.placedPose = null;
+  }
+
+  /** Unmount cleanup (XR-07): identical to exit, plus callback drop. */
+  async dispose(): Promise<void> {
+    await this.exit();
+    this.cb = null;
+    this.overlayRoot = null;
+  }
 }
 
 /** Board group scale for XR (physical footprint ~0.56 m). */
