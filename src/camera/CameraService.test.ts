@@ -523,6 +523,38 @@ describe("CameraService (P0.02 generation/lifecycle regressions)", () => {
     expect(cam.getFacing()).toBe("user");
   });
 
+  it("Batch A: getActualFacing distinguishes unknown hardware from the requested preference", async () => {
+    // The mirror resolver's "auto" mode must be able to tell "the browser
+    // said nothing" apart from a genuine front/rear report. getFacing()
+    // falls back to the requested preference; getActualFacing() must not.
+    const { next } = fakeGetUserMedia();
+    const track = makeTrack() as MockTrack; // NO facingMode in settings
+    mockSettings(track, {});
+    const stream = makeStream(track);
+    const cam = freshService();
+    const startPromise = cam.start();
+    next().resolve(stream);
+    await startPromise;
+    expect(cam.getActualFacing()).toBeNull(); // unknown, NOT "environment"
+    expect(cam.getFacing()).toBe("environment"); // conflating legacy view
+
+    // With hardware knowledge: actual is the report, independent of the ask.
+    const { next: next2 } = fakeGetUserMedia();
+    const track2 = makeTrack() as MockTrack;
+    mockSettings(track2, { facingMode: "user" });
+    const stream2 = makeStream(track2);
+    const cam2 = freshService();
+    const p2 = cam2.start();
+    next2().resolve(stream2);
+    await p2;
+    expect(cam2.getActualFacing()).toBe("user");
+    expect(cam2.getFacing()).toBe("user");
+
+    // After stop, no live stream → actual is unknown again.
+    await cam2.stop();
+    expect(cam2.getActualFacing()).toBeNull();
+  });
+
   it("invalidation during internal startup is silent (no leading idle churn)", async () => {
     const { gum, next } = fakeGetUserMedia();
     const stream = makeStream();

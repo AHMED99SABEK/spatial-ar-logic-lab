@@ -123,6 +123,8 @@ interface Recorder {
   frames: InteractionFrame[];
   attached: { video: unknown; stream: unknown }[];
   detached: unknown[];
+  /** Batch A A01: actual-facing announcements (null included). */
+  facings: (("user" | "environment" | null) | undefined)[];
 }
 
 /** Camera fake: deferred start, status emission hooks. Mirrors the real
@@ -131,9 +133,12 @@ interface Recorder {
 function makeCamera(opts?: {
   start?: Deferred<MediaStream>;
   failureOnReject?: string;
+  /** Batch A A01: actual hardware facing to expose via getActualFacing. */
+  actualFacing?: "user" | "environment" | null;
 }) {
   const startDeferred = opts?.start ?? deferred<MediaStream>();
   const camera: ManagerCamera = {
+    getActualFacing: opts?.actualFacing === undefined ? undefined : () => opts.actualFacing!,
     setCallbacks: vi.fn((cb) => {
       (camera as unknown as { emit: (s: string) => void }).emit = (s) =>
         cb!.onStatus(s as never);
@@ -204,6 +209,8 @@ function makeHarness(opts?: {
   trackerStart?: Deferred<boolean>;
   video?: HTMLVideoElement;
   deferredReleaseMs?: number;
+  /** Batch A A01: actual hardware facing for the camera fake. */
+  actualFacing?: "user" | "environment" | null;
 }): Harness {
   const recorder: Recorder = {
     phases: [],
@@ -213,8 +220,9 @@ function makeHarness(opts?: {
     frames: [],
     attached: [],
     detached: [],
+    facings: [],
   };
-  const camera = makeCamera({ start: opts?.cameraStart });
+  const camera = makeCamera({ start: opts?.cameraStart, actualFacing: opts?.actualFacing });
   const tracker = makeTracker({ start: opts?.trackerStart });
   const video = opts?.video ?? makeVideo();
 
@@ -224,6 +232,7 @@ function makeHarness(opts?: {
     onCameraStatus: (s) => recorder.cameraStatuses.push(s),
     onTrackingStatus: (s) => recorder.trackingStatuses.push(s),
     onVideoElement: (v) => recorder.videos.push(v),
+    onCameraFacing: (f) => recorder.facings.push(f),
     onHandFrame: (f) => recorder.frames.push(f),
     attachPreview: async (v, stream) => {
       v.srcObject = stream;
@@ -458,6 +467,7 @@ describe("Q017 P0-1: lease lifecycle", () => {
       trackingStatuses: [],
       videos: [],
       frames: [],
+      facings: [],
       attached: [],
       detached: [],
     };
@@ -492,5 +502,46 @@ describe("Q017 P0-1: lease lifecycle", () => {
       (p) => p === "tracking"
     );
     expect(stalePhases).toHaveLength(0);
+  });
+});
+
+describe("Batch A A01: actual-facing announcements", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("announces the ACTUAL hardware facing once the camera is active", async () => {
+    const h = makeHarness({ actualFacing: "user" }); // laptop front webcam
+    h.setIntents(true, false);
+    h.camera.startDeferred.resolve(makeStream());
+    await vi.advanceTimersByTimeAsync(10);
+
+    expect(h.recorder.facings).toEqual(["user"]);
+  });
+
+  it("unknown hardware surfaces as null, NOT the requested preference (review check 1)", async () => {
+    // A fake with NO getActualFacing (Firefox-desktop-like): the manager
+    // must report null so the bridge's resolver falls back to the
+    // requested preference instead of misclassifying unknown hardware.
+    const h = makeHarness({ actualFacing: null });
+    // Redefine the camera's getActualFacing to be absent entirely.
+    delete (h.camera.camera as Partial<ManagerCamera>).getActualFacing;
+    h.setIntents(true, false);
+    h.camera.startDeferred.resolve(makeStream());
+    await vi.advanceTimersByTimeAsync(10);
+
+    expect(h.recorder.facings).toEqual([null]);
+  });
+
+  it("a camera reporting environment (rear) announces environment", async () => {
+    const h = makeHarness({ actualFacing: "environment" });
+    h.setIntents(true, false);
+    h.camera.startDeferred.resolve(makeStream());
+    await vi.advanceTimersByTimeAsync(10);
+
+    expect(h.recorder.facings).toEqual(["environment"]);
   });
 });

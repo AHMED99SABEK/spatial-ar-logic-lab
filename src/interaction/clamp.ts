@@ -2,7 +2,21 @@
  * Transform clamping — Member 2. Pure functions keeping the camera-relative
  * workspace inside the usable range (SDD 7.1 Gesture 3: the board must not
  * disappear behind the camera or outside the viewport).
+ *
+ * Batch A (A02 requirement 8): the bounds below are derived from the
+ * DEFAULT_CAMERA projection (0, 4.4, 0.5 looking at the workspace home, fov
+ * 50) — the board's usable content (sockets, staging, switches, LED) must
+ * stay inside the viewport at the narrowest phone portrait aspect (~0.42)
+ * for EVERY pose reachable by repositioning. Origin-only clamping was
+ * insufficient: the old generous range let a repositioned board drift far
+ * enough that a third of the content sat off-screen. The reposition range
+ * is deliberately modest: the fixed camera pose means moving the board
+ * sideways trades board visibility for view angle, so ±0.15 / ±0.15 /
+ * ±0.1 (x/z/yaw) keeps the full usable content visible while still
+ * allowing deliberate adjustment around home.
  */
+
+import { BOARD } from "../scene/boardLayout";
 
 export interface WorkspaceClampBounds {
   /** Camera-relative bounds for the board root origin. */
@@ -14,10 +28,10 @@ export interface WorkspaceClampBounds {
 }
 
 export const WORKSPACE_CLAMP_BOUNDS: WorkspaceClampBounds = {
-  x: [-2.5, 2.5],
-  y: [-1.5, 0.8],
-  z: [-6.0, -2.0],
-  yaw: [-Math.PI / 3, Math.PI / 3],
+  x: [-0.15, 0.15],
+  y: [-0.9, -0.7],
+  z: [-4.15, -3.85],
+  yaw: [-Math.PI / 24, Math.PI / 24],
 };
 
 export interface WorkspaceTransform {
@@ -41,6 +55,36 @@ export function clampWorkspaceTransform(
     ],
     yaw: clamp(transform.yaw, bounds.yaw[0], bounds.yaw[1]),
   };
+}
+
+/** Half-extents of the board INCLUDING the perimeter handle ring
+ *  (WorkspaceHandle: board size + 0.35 margin + corner zones). */
+export const BOARD_HALF_EXTENT = {
+  x: (BOARD.width + 0.35) / 2,
+  z: (BOARD.height + 0.35) / 2,
+} as const;
+
+/** Vertical NDC band the projected board must stay inside to remain usable
+ *  on screen (HUD bands cover the margins above/below). */
+export const VISIBLE_NDC_BAND: readonly [min: number, max: number] = [-0.92, 0.92];
+
+/**
+ * True when the workspace's ORIGIN is already inside the clamp bounds —
+ * i.e. `clampWorkspaceTransform` is the identity for it. Hosts use this to
+ * decide whether a scene-reported transform needs normalization (A02
+ * requirement 7: the renderer's eased state may transiently overshoot).
+ */
+export function workspaceWithinBounds(
+  transform: WorkspaceTransform,
+  bounds: WorkspaceClampBounds = WORKSPACE_CLAMP_BOUNDS
+): boolean {
+  const clamped = clampWorkspaceTransform(transform, bounds);
+  return (
+    clamped.position[0] === transform.position[0] &&
+    clamped.position[1] === transform.position[1] &&
+    clamped.position[2] === transform.position[2] &&
+    clamped.yaw === transform.yaw
+  );
 }
 
 /** Constrain a dragged component to a generous envelope around the board

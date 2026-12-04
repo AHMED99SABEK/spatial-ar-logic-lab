@@ -25,8 +25,13 @@ describe("clampWorkspaceTransform (SDD 7.1 Gesture 3)", () => {
   });
 
   it("leaves in-range transforms untouched", () => {
-    const input = { position: [0.5, -0.5, -4] as [number, number, number], yaw: 0.2 };
+    const input = { position: [0.1, -0.8, -4] as [number, number, number], yaw: 0.05 };
     expect(clampWorkspaceTransform(input)).toEqual(input);
+  });
+
+  it("Batch A: home stays inside the clamp range (reset-to-home is a no-op)", () => {
+    const home = { position: [0, -0.8, -4] as [number, number, number], yaw: 0 };
+    expect(clampWorkspaceTransform(home)).toEqual(home);
   });
 
   it("keeps the board in front of the camera (z never positive)", () => {

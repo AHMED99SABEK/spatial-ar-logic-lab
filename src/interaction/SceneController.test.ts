@@ -65,8 +65,14 @@ describe("SceneController — grab/drag/release (SDD 7.2)", () => {
 
   it("spawns a gate, grabs it, drags it, and snaps it into its socket", () => {
     const deps = makeDeps();
+    // Batch A: grab offsets are preserved, so the drag position follows the
+    // GRAB-TIME offset between pointer and component. Map the grab pointer
+    // straight onto socket 1 (what a real on-screen grab does).
+    deps.pointerToWorld = vi.fn(
+      (): [number, number, number] => [0, 0, 0]
+    );
     const controller = new SceneController(deps);
-    controller.spawnGate("AND", [3, 0, 1], "gate-AND-0");
+    controller.spawnGate("AND", [0, 0, 0], "gate-AND-0");
     const { events } = collect(controller);
 
     controller.handleFrame(frame(0.5, 0.5, true, 100), EMPTY); // grab
@@ -163,9 +169,10 @@ describe("SceneController — grab/drag/release (SDD 7.2)", () => {
     expect(controller.getState().activeDrag?.target.kind).toBe("component");
   });
 
-  it("workspace handle drag moves and clamps the board root", () => {
+  it("workspace handle drag moves and clamps the board root (reposition mode)", () => {
     const deps = makeDeps();
     const controller = new SceneController(deps);
+    controller.setRepositionEnabled(true); // Batch A: locked by default
     const { events } = collect(controller);
 
     controller.handleFrame(frame(0.7, 0.7, true, 100), EMPTY); // grab handle
@@ -175,8 +182,17 @@ describe("SceneController — grab/drag/release (SDD 7.2)", () => {
     expect(transform).toBeDefined();
     const ws = controller.getState().workspace;
     expect(ws.position[0]).toBeGreaterThan(0);
-    // Clamped into the usable range
-    expect(ws.position[0]).toBeLessThanOrEqual(2.5);
+    // Clamped into the usable range (tighter Batch A projection bounds)
+    expect(ws.position[0]).toBeLessThanOrEqual(0.15);
+  });
+
+  it("Batch A: the handle drag is refused while the board is locked (default)", () => {
+    const deps = makeDeps();
+    const controller = new SceneController(deps);
+    controller.handleFrame(frame(0.7, 0.7, true, 100), EMPTY); // grab handle
+    controller.handleFrame(frame(0.9, 0.5, true, 110), EMPTY); // drag right
+    expect(controller.getState().activeDrag).toBeNull();
+    expect(controller.getState().workspace.position).toEqual([0, -0.8, -4]);
   });
 
   it("cancels the active drag after the tracking-loss grace window", () => {
@@ -290,7 +306,7 @@ describe("SceneController — grab/drag/release (SDD 7.2)", () => {
     vi.useRealTimers();
   });
 
-  it("applies wrist (palm quaternion) yaw delta to the held component", () => {
+  it("Batch A: wrist (palm quaternion) yaw does NOT rotate a held component (A03)", () => {
     const deps = makeDeps();
     const controller = new SceneController(deps);
     controller.spawnGate("AND", [3, 0, 1], "gate-AND-0");
@@ -300,6 +316,20 @@ describe("SceneController — grab/drag/release (SDD 7.2)", () => {
 
     controller.handleFrame(frame(0.5, 0.5, true, 100, palmStart), EMPTY);
     controller.handleFrame(frame(0.5, 0.5, true, 110, palmRotated), EMPTY);
+
+    const component = controller.getState().components[0];
+    // Ordinary drags preserve the socket-compatible grabbed orientation;
+    // rotation is deliberate (rotateHeldComponent), never wrist-driven.
+    expect(component.yaw).toBe(0);
+  });
+
+  it("Batch A: explicit bounded rotation rotates a held component around the grabbed pose", () => {
+    const deps = makeDeps();
+    const controller = new SceneController(deps);
+    controller.spawnGate("AND", [3, 0, 1], "gate-AND-0");
+
+    controller.handleFrame(frame(0.5, 0.5, true, 100), EMPTY);
+    controller.rotateHeldComponent(Math.PI / 6, EMPTY);
 
     const component = controller.getState().components[0];
     expect(component.yaw).toBeCloseTo(Math.PI / 6, 5);

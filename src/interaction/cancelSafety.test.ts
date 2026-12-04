@@ -138,10 +138,13 @@ describe("Q014: cancellation cannot commit a placement", () => {
   });
 
   it("release within grace but AT the socket with the correct gate DOES place (control case)", () => {
-    const staging: [number, number, number] = [1.1, 0.35, 1.3];
+    // Batch A grab-offset semantics: the release position is the grab-time
+    // mapping minus the preserved offset — spawn the gate AT the anchor so
+    // the stub's fixed mapping (always the anchor) keeps it on the socket.
     const anchor = SOCKET_ANCHORS[0].position;
-    const controller = controllerFor({ id: "g1", position: [...anchor] });
-    controller.spawnGate("AND", staging, "g1");
+    const atSocket: [number, number, number] = [...anchor] as [number, number, number];
+    const controller = controllerFor({ id: "g1", position: atSocket });
+    controller.spawnGate("AND", atSocket, "g1");
     const events: { type: string; outcome?: { kind: string; socketId?: string } }[] = [];
     controller.subscribe((e) => events.push(e as never));
 
@@ -198,9 +201,11 @@ describe("Q017 round 3: loss-release and frames-stop cancellation", () => {
 
   it("genuine release (confidence > 0) within grace over a socket DOES place (control case)", () => {
     // The confidence-0 guard must not break real releases: a confident
-    // release over the socket places normally.
-    const staging: [number, number, number] = [1.1, 0.35, 1.3];
+    // release over the socket places normally. Batch A grab-offset
+    // semantics: the gate is grabbed AT the anchor (offset 0), so the
+    // fixed mapping keeps it on the socket through the release.
     const anchor = SOCKET_ANCHORS[0].position;
+    const atSocket: [number, number, number] = [...anchor] as [number, number, number];
     const controller = new SceneController({
       socketAnchors: SOCKET_ANCHORS,
       snapRadius: SNAP_RADIUS,
@@ -210,7 +215,7 @@ describe("Q017 round 3: loss-release and frames-stop cancellation", () => {
       }),
       pointerToWorld: () => [...anchor] as [number, number, number],
     });
-    controller.spawnGate("AND", staging, "g1");
+    controller.spawnGate("AND", atSocket, "g1");
     const events: { type: string; outcome?: { kind: string; socketId?: string } }[] = [];
     controller.subscribe((e) => events.push(e as never));
 

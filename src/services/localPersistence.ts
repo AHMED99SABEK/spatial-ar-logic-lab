@@ -14,6 +14,8 @@ export interface StoredPreferences {
   fontSize: "small" | "default" | "large";
   interaction: "hand" | "touch" | "auto";
   cameraFacing: "environment" | "user";
+  /** Video mirroring override (Batch A A01); missing on old payloads → "auto". */
+  mirrorMode: "auto" | "mirrored" | "unmirrored";
 }
 
 export interface LessonRecord {
@@ -53,6 +55,7 @@ const PREFERENCE_LANGUAGES = new Set(["en", "ms"]);
 const PREFERENCE_FONT_SIZES = new Set(["small", "default", "large"]);
 const PREFERENCE_INTERACTIONS = new Set(["hand", "touch", "auto"]);
 const PREFERENCE_CAMERA_FACINGS = new Set(["environment", "user"]);
+const PREFERENCE_MIRROR_MODES = new Set(["auto", "mirrored", "unmirrored"]);
 
 const isPrefs = (v: unknown): v is StoredPreferences =>
   typeof v === "object" && v !== null &&
@@ -63,10 +66,29 @@ const isPrefs = (v: unknown): v is StoredPreferences =>
   typeof (v as StoredPreferences).interaction === "string" &&
   PREFERENCE_INTERACTIONS.has((v as StoredPreferences).interaction) &&
   typeof (v as StoredPreferences).cameraFacing === "string" &&
-  PREFERENCE_CAMERA_FACINGS.has((v as StoredPreferences).cameraFacing);
+  PREFERENCE_CAMERA_FACINGS.has((v as StoredPreferences).cameraFacing) &&
+  typeof (v as StoredPreferences).mirrorMode === "string" &&
+  PREFERENCE_MIRROR_MODES.has((v as StoredPreferences).mirrorMode);
 
 export function loadPreferences(): StoredPreferences | null {
-  return read<StoredPreferences | null>("preferences", null, (v): v is StoredPreferences | null => v === null || isPrefs(v));
+  // mirrorMode is optional on legacy payloads: an otherwise-valid stored
+  // preference without it reads back with the "auto" default.
+  const legacy = read<Partial<StoredPreferences> | null>("preferences", null, (v): v is Partial<StoredPreferences> | null =>
+    v === null || (typeof v === "object" && v !== null && typeof (v as StoredPreferences).cameraFacing === "string")
+  );
+  if (legacy === null) return null;
+  if (isPrefs(legacy)) return legacy;
+  if (
+    typeof legacy.language === "string" && PREFERENCE_LANGUAGES.has(legacy.language) &&
+    typeof legacy.fontSize === "string" && PREFERENCE_FONT_SIZES.has(legacy.fontSize) &&
+    typeof legacy.interaction === "string" && PREFERENCE_INTERACTIONS.has(legacy.interaction) &&
+    typeof legacy.cameraFacing === "string" && PREFERENCE_CAMERA_FACINGS.has(legacy.cameraFacing) &&
+    (legacy.mirrorMode === undefined ||
+      (typeof legacy.mirrorMode === "string" && PREFERENCE_MIRROR_MODES.has(legacy.mirrorMode)))
+  ) {
+    return { ...legacy, mirrorMode: legacy.mirrorMode ?? "auto" } as StoredPreferences;
+  }
+  return null;
 }
 
 export function savePreferences(p: StoredPreferences): void {

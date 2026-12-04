@@ -52,6 +52,7 @@ const DEFAULT_SETTINGS: AppSettings = {
   fontSize: "default",
   interaction: "auto",
   cameraFacing: "environment",
+  mirrorMode: "auto",
 };
 
 const DEFAULT_SOCKETS: SocketOccupancy = {

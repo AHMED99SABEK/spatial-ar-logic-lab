@@ -154,6 +154,18 @@ export class CameraService {
     return this.actualFacing ?? this.facing;
   }
 
+  /**
+   * Batch A (A01): the ACTUAL hardware facing reported by the live track's
+   * settings — null when the browser provides no facingMode or no live
+   * stream is owned. Unlike getFacing(), this NEVER falls back to the
+   * requested preference, so callers can distinguish "unknown hardware"
+   * (null → resolver falls back to the requested preference, or the manual
+   * override applies) from a genuine front/rear report.
+   */
+  getActualFacing(): CameraFacing | null {
+    return this.actualFacing;
+  }
+
   isActive(): boolean {
     return (
       this.stream !== null &&

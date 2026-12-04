@@ -1,8 +1,8 @@
-import { ArrowLeft, Moon, Sun, Type } from "lucide-react";
+import { ArrowLeft, Camera, Moon, Sun, Type } from "lucide-react";
 import { useT } from "../../i18n";
 import { useAppStore } from "../../store/useAppStore";
 import { getThemeChoice, setThemeChoice } from "../../app/AppShell";
-import type { FontSizePreference, Language } from "../../types/app";
+import type { FontSizePreference, Language, MirrorMode } from "../../types/app";
 import { IconButton } from "../ui";
 import { BrandMark } from "./brand";
 
@@ -68,11 +68,10 @@ function SegmentedControl<T extends string>({
 }
 
 /**
- * Settings and preferences. Language and font size persist through the
- * shared store's setSettings (session memory — no persistence contract
- * exists yet, flagged in the Phase 4B report); theme uses the AppShell's
- * app-theme CustomEvent because the frozen AppSettings contract has no
- * theme field.
+ * Settings and preferences. Language, font size and video mirroring
+ * persist through the shared store's setSettings; theme uses the
+ * AppShell's app-theme CustomEvent because the frozen AppSettings
+ * contract has no theme field.
  */
 export function SettingsView({ onBack }: { onBack: () => void }) {
   const t = useT();
@@ -167,6 +166,31 @@ export function SettingsView({ onBack }: { onBack: () => void }) {
                   { value: "ms", label: "Bahasa Melayu" },
                 ]}
                 onChange={(language) => setSettings({ language })}
+              />
+            </SettingRow>
+          </div>
+        </section>
+
+        {/* Group: Camera */}
+        <section aria-label={t("settings.groups.camera")}>
+          <p className="mb-2 px-1 text-technical font-semibold uppercase tracking-[0.14em]
+            text-text-secondary">
+            {t("settings.groups.camera")}
+          </p>
+          <div className="flex flex-col gap-3">
+            <SettingRow
+              icon={<Camera className="size-5" aria-hidden />}
+              label={t("settings.mirror.label")}
+              description={t("settings.mirror.description")}
+            >
+              <SegmentedControl<MirrorMode>
+                value={settings.mirrorMode}
+                options={[
+                  { value: "auto", label: t("settings.mirror.auto") },
+                  { value: "mirrored", label: t("settings.mirror.mirrored") },
+                  { value: "unmirrored", label: t("settings.mirror.unmirrored") },
+                ]}
+                onChange={(mirrorMode) => setSettings({ mirrorMode })}
               />
             </SettingRow>
           </div>

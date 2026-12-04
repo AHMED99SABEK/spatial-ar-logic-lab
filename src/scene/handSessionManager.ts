@@ -52,12 +52,16 @@ const CAMERA_FAILURE_STATUSES: ReadonlySet<CameraStatus> = new Set([
   "interrupted",
 ]);
 
-/** Structural subset of CameraService the manager uses (test-injectable). */
-export interface ManagerCamera {
-  setCallbacks(cb: { onStatus: (s: CameraStatus) => void } | null): void;
-  start(): Promise<MediaStream>;
-  stop(): Promise<void> | void;
-}
+  /** Structural subset of CameraService the manager uses (test-injectable). */
+  export interface ManagerCamera {
+    setCallbacks(cb: { onStatus: (s: CameraStatus) => void } | null): void;
+    start(): Promise<MediaStream>;
+    stop(): Promise<void> | void;
+    /** Batch A A01: actual hardware facing of the owned live stream (null
+     *  when unknown / no live stream). Structural, not instanceof-based.
+     *  getActualFacing never falls back to a requested preference. */
+    getActualFacing?(): "user" | "environment" | null;
+  }
 
 /** Structural subset of HandTrackerService the manager uses. */
 export interface ManagerTracker {
@@ -80,6 +84,11 @@ export interface ManagerCallbacks {
   onTrackingStatus(status: TrackingStatus): void;
   onVideoElement(video: HTMLVideoElement | null): void;
   onHandFrame(frame: InteractionFrame): void;
+  /** Batch A A01: the ACTUAL hardware facing of the live camera, reported
+   *  whenever it becomes known or changes (camera start/replacement).
+   *  Hosts combine it with the mirror override to build the one
+   *  authoritative mirror configuration. */
+  onCameraFacing?(facing: "user" | "environment" | null): void;
   /** Attach stream + attempt playback; MUST NOT swallow play() rejection —
    *  the manager gates readiness on the outcome. */
   attachPreview(video: HTMLVideoElement, stream: MediaStream): Promise<void>;
@@ -233,6 +242,7 @@ export class HandSessionManager {
       onTrackingStatus: (s) => live() && cb.onTrackingStatus(s),
       onVideoElement: (v) => live() && cb.onVideoElement(v),
       onHandFrame: (f) => live() && cb.onHandFrame(f),
+      onCameraFacing: (f) => live() && cb.onCameraFacing?.(f),
       attachPreview: (v, s) => cb.attachPreview(v, s),
       detachPreview: (v) => cb.detachPreview(v),
       createVideo: () => cb.createVideo(),
@@ -403,6 +413,11 @@ export class HandSessionManager {
       anyStatusSeen = true;
       this.lastCameraStatus = "active";
       this.cb?.onCameraStatus("active");
+      // Batch A A01: publish the ACTUAL hardware facing now that the live
+      // stream is playing (the track settings are readable). Fakes without
+      // getActualFacing report null — hosts treat that as "unknown" and
+      // the resolver falls back to the requested preference.
+      this.cb?.onCameraFacing?.(this.readFacing(camera) ?? null);
       this.setPhase("camera-only");
     } catch (err) {
       if (!isLive()) {
@@ -428,6 +443,26 @@ export class HandSessionManager {
       }
       this.cb?.onTrackingStatus("unavailable");
       this.setPhase("touch-only");
+    }
+  }
+
+  /** Actual facing reader tolerant of structural fakes (A01). Returns the
+   *  ACTUAL hardware facing only — null when the browser provides none or
+   *  no live stream is owned. Prefers getActualFacing() (which never falls
+   *  back to a requested preference); a fake exposing only the conflating
+   *  getFacing() (which conflates unknown with the requested preference)
+   *  cannot prove hardware knowledge, so it is NOT trusted as an
+   *  actual-facing source. The resolver's "auto" mode then falls back
+   *  to the requested preference or the manual override. */
+  private readFacing(camera: ManagerCamera): "user" | "environment" | null {
+    try {
+      const actual = (
+        camera as { getActualFacing?: () => "user" | "environment" | null }
+      ).getActualFacing?.();
+      if (actual === "user" || actual === "environment") return actual;
+      return null;
+    } catch {
+      return null;
     }
   }
 

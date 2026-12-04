@@ -4,6 +4,11 @@
  * unified input path: pointer/touch events and hand-interaction frames are
  * normalized to the SAME InteractionFrame contract and feed the same
  * SceneController. Touch-first is the guaranteed path (SDD Day-3 gate).
+ *
+ * Batch A: `mirrored` is the bridge's AUTHORITATIVE mirror flag (actual
+ * camera facing + user override) — used by the video presentation, and
+ * by the hand viewport mapping. `repositionMode` gates board movement
+ * (A02/A03); mode and session changes cancel active drags (A05).
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -24,6 +29,7 @@ import {
   type HitTestResult,
   type SceneEvent,
 } from "../interaction/SceneController";
+import { clampWorkspaceTransform } from "../interaction/clamp";
 import {
   SNAP_RADIUS,
   SOCKET_ANCHORS,
@@ -38,6 +44,7 @@ import { bindContextLossRecovery } from "./sceneResources";
 import {
   handFrameToViewport,
   hasValidDimensions,
+  isWithinViewport,
   viewportToNdc,
   type ViewportMapping,
 } from "./handViewport";
@@ -101,19 +108,40 @@ export interface LabSceneProps {
    *  (no camera / denied / touch-only), the scene renders over the dark
    *  fallback background instead — composition boundary per SDD 6.1. */
   videoElement?: HTMLVideoElement | null;
+  /** A01: the bridge's AUTHORITATIVE resolved mirror flag (actual camera
+   *  facing + user override) — the video presentation and the hand
+   *  viewport mapping use the SAME value, so the reticle, the interaction
+   *  ray and the video can never disagree. */
+  mirrored?: boolean;
+  /** A02: board reposition mode — the perimeter handle may move/rotate the
+   *  board only while this is intentionally enabled; locked otherwise. */
+  repositionMode?: boolean;
+  /**
+   * A05: receives the scene's hand-source cancel function (for the host to
+   * call when the bridge reports a mirror/camera/session change that must
+   * invalidate hand-side interaction). Registered once per scene; the host
+   * stores it in a ref. Unregistering on unmount is the host's cleanup.
+   */
+  onHandCancelRegister?: (cancel: (() => void) | null) => void;
 }
 
-export function LabScene({ onPlacementOutcome, handFrameEmitterRef, videoElement }: LabSceneProps) {
+export function LabScene({
+  onPlacementOutcome,
+  handFrameEmitterRef,
+  videoElement,
+  mirrored = false,
+  repositionMode = false,
+  onHandCancelRegister,
+}: LabSceneProps) {
   // Q012 P0: the hand mapping must be built from LIVE state at emit time.
   // The emitter closure below only re-subscribes when its dependencies
   // change, so reading props/store inside it went stale (old camera
   // facing / detached video element after the camera starts or switches).
   // Refs keep the closure correct without re-creating it.
-  const cameraFacing = useAppStore((s) => s.settings.cameraFacing);
   const videoElementRef = useRef<HTMLVideoElement | null>(videoElement ?? null);
   videoElementRef.current = videoElement ?? null;
-  const cameraFacingRef = useRef(cameraFacing === "user");
-  cameraFacingRef.current = cameraFacing === "user";
+  const mirroredRef = useRef(mirrored);
+  mirroredRef.current = mirrored;
   /** Canvas element registered by SceneBridge once mounted — the mapping's
    *  viewport dimensions come from THIS element's bounds, which is the
    *  actual interactive area (not window.innerWidth/Height, which differs
@@ -125,13 +153,14 @@ export function LabScene({ onPlacementOutcome, handFrameEmitterRef, videoElement
    * when geometry is unknown (video metadata not loaded / canvas not laid
    * out) — callers must not send coordinates in that case. The viewport is
    * the canvas's bounding rect; the video intrinsic size is read live.
+   * A01: `mirrored` is the bridge's authoritative flag.
    */
   const getHandViewportMapping = useCallback((): ViewportMapping | null => {
     const video = videoElementRef.current;
     const canvasEl = canvasElRef.current;
     const rect = canvasEl?.getBoundingClientRect();
     const mapping: ViewportMapping = {
-      mirrored: cameraFacingRef.current,
+      mirrored: mirroredRef.current,
       videoWidth: video?.videoWidth ?? 0,
       videoHeight: video?.videoHeight ?? 0,
       viewportWidth: rect?.width ?? 0,
@@ -168,6 +197,9 @@ export function LabScene({ onPlacementOutcome, handFrameEmitterRef, videoElement
 
   const controllerRef = useRef<SceneController | null>(null);
   const spawnCounter = useRef(0);
+  // A04: scene-graph change announcer (set by SceneBridge once the canvas
+  // exists) — spawn fires it to refresh the interactive-object cache.
+  const canvasAnnounceRef = useRef<(() => void) | null>(null);
   // Transient invalid-flash timeout per component; kept in a ref so event
   // handling never re-creates the subscription.
   const flashTimers = useRef(new Map<string, ReturnType<typeof setTimeout>>());
@@ -183,6 +215,22 @@ export function LabScene({ onPlacementOutcome, handFrameEmitterRef, videoElement
       hitTest: () => null,
       pointerToWorld: () => [0, 0, 0] as [number, number, number],
     }));
+
+  // A02 requirements 3–6: the board is locked by default; movement is
+  // permitted only while reposition mode is intentionally enabled. Mode
+  // changes during an active handle drag cancel safely (controller-side).
+  useEffect(() => {
+    controller.setRepositionEnabled(repositionMode);
+  }, [controller, repositionMode]);
+
+  // A05 requirement 9: expose the hand-source cancel so the host can disarm
+  // hand interaction when the mirror config, camera session or tracking
+  // intent changes (the bridge reports those). Pointer input is untouched.
+  useEffect(() => {
+    const cancel = () => controller.cancelSource("hand", "tracking-lost");
+    onHandCancelRegister?.(cancel);
+    return () => onHandCancelRegister?.(null);
+  }, [controller, onHandCancelRegister]);
 
   useEffect(() => {
     const clearFlash = (id: string) => {
@@ -230,7 +278,14 @@ export function LabScene({ onPlacementOutcome, handFrameEmitterRef, videoElement
             )
           );
         } else if (cmd.position) {
-          setWorkspace({ position: cmd.position as [number, number, number], yaw: cmd.quaternion ? yawFromQuaternion(cmd.quaternion) : workspace.yaw });
+          // A02 req. 8: clamp the incoming board transform so the projected
+          // board stays usable inside the viewport (identical inputs produce
+          // identical poses; the clamp is pure and frame-rate independent).
+          const clamped = clampWorkspaceTransform({
+            position: cmd.position as [number, number, number],
+            yaw: cmd.quaternion ? yawFromQuaternion(cmd.quaternion) : workspace.yaw,
+          });
+          setWorkspace(clamped);
         }
       }
       if (event.type === "snap-preview") {
@@ -296,22 +351,32 @@ export function LabScene({ onPlacementOutcome, handFrameEmitterRef, videoElement
           ...cs,
           { id, gateType: command.gateType, position: staging, yaw: 0, state: "idle", dragging: false },
         ]);
+        // A04 requirement 6: the cache refresh is triggered by the
+        // components-keyed effect BELOW (post-commit), not here — an
+        // announce in this handler would traverse a scene that does not
+        // contain the gate yet (setComponents commits on the NEXT render).
       }
       if (command.type === "reset-workspace") {
+        controller.resetWorkspace();
         setWorkspace({ position: [...WORKSPACE_HOME] as [number, number, number], yaw: 0 });
       }
     },
     [controller]
   );
 
+  // A04 requirement 6: newly spawned gates must be selectable IMMEDIATELY.
+  // This effect is keyed on the components list and runs AFTER React has
+  // mounted the new GateModule group into the three.js scene graph — the
+  // announce is therefore strictly post-mount (a pre-mount announce would
+  // refresh the cache against a scene that lacks the gate). The bridge's
+  // 1 s sweep remains as a backstop.
+  useEffect(() => {
+    canvasAnnounceRef.current?.();
+  }, [components]);
+
   // Expose the command channel + hand-frame entry point to the outside.
   useEffect(() => {
-    if (handFrameEmitterRef) {
-      handFrameEmitterRef.current = (frame: InteractionFrame) => {
-        // G-2 fix (GUI_UX_REPORT): the InteractionFrame contract documents
-        // normalizedPointer as [0,1] origin top-left OF THE VIDEO FRAME —
-        // which is what the recognizer emits (MediaPipe landmark
-        // convention). The controller consumes NDC [-1,1] y-up in VIEWPORT
+    if (handFrameEmitterRef) {      handFrameEmitterRef.current = (frame: InteractionFrame) => {
         // G-2 fix (GUI_UX_REPORT): the InteractionFrame contract documents
         // normalizedPointer as [0,1] origin top-left OF THE VIDEO FRAME —
         // which is what the recognizer emits (MediaPipe landmark
@@ -320,6 +385,9 @@ export function LabScene({ onPlacementOutcome, handFrameEmitterRef, videoElement
         // source). Q012 P0: the mapping is resolved at emit time via
         // getHandViewportMapping (live video metadata + canvas rect), and
         // frames are dropped while geometry is unknown — never guessed.
+        // A01 req. 5/9: a mapped position OUTSIDE the viewport (hand over
+        // the cropped-off band of the video, or an invalid geometry) never
+        // acquires objects or commits placements — drop the frame.
         // Pointer frames already arrive as viewport NDC and pass through.
         let ndcPoint = frame.normalizedPointer;
         if (frame.source === "hand") {
@@ -329,6 +397,7 @@ export function LabScene({ onPlacementOutcome, handFrameEmitterRef, videoElement
             frame.normalizedPointer,
             mapping
           );
+          if (!isWithinViewport(viewportPoint)) return;
           ndcPoint = viewportToNdc(viewportPoint);
         }
         const ndcFrame: InteractionFrame = { ...frame, normalizedPointer: ndcPoint };
@@ -346,9 +415,11 @@ export function LabScene({ onPlacementOutcome, handFrameEmitterRef, videoElement
           feed sits UNDER a fully transparent canvas. When no camera is
           available, the neutral lab-bench surface shows through instead —
           Q012 P1: warm-white bench tones (no dark error-state look), fully
-          unobstructed behind the transparent canvas. */}
+          unobstructed behind the transparent canvas. A01: `mirrored` is
+          the bridge's resolved flag (actual facing + override) — the SAME
+          flag the hand mapping applies, so preview and ray stay aligned. */}
       {videoElement ? (
-        <VideoBackdrop videoElement={videoElement} mirrored={cameraFacing === "user"} />
+        <VideoBackdrop videoElement={videoElement} mirrored={mirrored} />
       ) : (
         <div
           className="absolute inset-0"
@@ -413,6 +484,8 @@ export function LabScene({ onPlacementOutcome, handFrameEmitterRef, videoElement
           setHandleState={setHandleState}
           onCommand={handleCommand}
           canvasElRef={canvasElRef}
+          canvasAnnounceRef={canvasAnnounceRef}
+          repositionMode={repositionMode}
         />
       </Canvas>
       {contextLost && (
@@ -501,6 +574,8 @@ function SceneBridge({
   setHandleState,
   onCommand,
   canvasElRef,
+  canvasAnnounceRef,
+  repositionMode,
 }: {
   controller: SceneController;
   /** P0.02: live board matrices from LabScene (recomputed on move/rotate). */
@@ -510,6 +585,10 @@ function SceneBridge({
   /** Q012 P0: registers this canvas so LabScene's hand mapping uses the
    *  real interactive-area bounds instead of window dimensions. */
   canvasElRef: React.MutableRefObject<HTMLCanvasElement | null>;
+  /** A04: spawn-driven cache-refresh announcer (fires the canvas event). */
+  canvasAnnounceRef: React.MutableRefObject<(() => void) | null>;
+  /** A04: hover/handle visuals track the reposition affordance. */
+  repositionMode: boolean;
 }) {
   const { camera, scene, gl } = useThree();
   // Q017 P0-3: drive the controller's time-based cancellation every frame —
@@ -535,15 +614,16 @@ function SceneBridge({
 const PLANE_UP_TMP = new THREE.Vector3();
 const BOARD_PLANE_TMP = new THREE.Plane();
 
-  // Refresh the interactive-object cache when the scene graph changes.
+  // Refresh the interactive-object cache. A04 requirement 6: newly spawned
+  // gates must be selectable IMMEDIATELY — the scene graph announces
+  // changes ("lab-scene-graph-changed" on the canvas, fired on spawn),
+  // and a periodic sweep (1 s) remains as a backstop for anything the
+  // event channel misses.
   const refreshCache = useCallback(() => {
     const found: THREE.Object3D[] = [];
     scene.traverse((obj) => {
       const kind = obj.userData?.interactionKind;
-      if (kind === "workspace-handle") {
-        found.push(obj);
-      } else if (kind === "component") {
-        // Use the gate group itself; the hidden hitbox child widens the target.
+      if (kind === "workspace-handle" || kind === "component") {
         found.push(obj);
       }
     });
@@ -553,8 +633,18 @@ const BOARD_PLANE_TMP = new THREE.Plane();
   useEffect(() => {
     const id = window.setInterval(refreshCache, 1000);
     refreshCache();
-    return () => window.clearInterval(id);
-  }, [refreshCache]);
+    const canvasEl = gl.domElement;
+    const onGraphChanged = () => refreshCache();
+    canvasEl.addEventListener("lab-scene-graph-changed", onGraphChanged);
+    canvasAnnounceRef.current = () => {
+      canvasEl.dispatchEvent(new CustomEvent("lab-scene-graph-changed"));
+    };
+    return () => {
+      window.clearInterval(id);
+      canvasEl.removeEventListener("lab-scene-graph-changed", onGraphChanged);
+      if (canvasAnnounceRef.current) canvasAnnounceRef.current = null;
+    };
+  }, [refreshCache, gl, canvasAnnounceRef]);
 
   const hitTest = useCallback(
     (pointer: { x: number; y: number }): HitTestResult | null => {
@@ -631,8 +721,17 @@ const BOARD_PLANE_TMP = new THREE.Plane();
   // pointer controller for mouse/touch/stylus). An R3F mesh-based listener
   // would only fire when the pointer ray intersects that specific mesh,
   // which is not guaranteed for drags across empty space.
+  // Batch A review check 4: pointer ID ownership. The pointer that BEGAN
+  // the interaction owns it — frames from any other pointer (a second
+  // finger) are ignored for grab/release so a second touch can never move
+  // or finish the first touch's drag; lostpointercapture cancels, never
+  // commits.
   useEffect(() => {
     const canvasEl = gl.domElement;
+    /** Pointer id whose down started the current/last interaction
+     *  (null = none). Mouse (persistent id) behaves as before. */
+    let activePointerId: number | null = null;
+    let pointerDown = false;
 
     const toNormalized = (e: PointerEvent): { x: number; y: number } => {
       const rect = canvasEl.getBoundingClientRect();
@@ -643,19 +742,35 @@ const BOARD_PLANE_TMP = new THREE.Plane();
     };
 
     const onPointerDown = (e: PointerEvent) => {
+      if (activePointerId !== null && e.pointerId !== activePointerId) {
+        // A second touch while another pointer owns the interaction: it
+        // must not start a competing grab (the controller's grab logic is
+        // per-SOURCE, not per-pointer — the bridge enforces per-pointer
+        // ownership here). Swallow it entirely.
+        return;
+      }
       const normalized = toNormalized(e);
       lastPointer.current = normalized;
+      activePointerId = e.pointerId;
+      pointerDown = true;
       canvasEl.setPointerCapture(e.pointerId);
       controller.handleFrame(toFrame(normalized, true), useAppStore.getState().sockets);
       const hit = hitTest(normalized);
-      setHandleState(hit?.target.kind === "workspace-handle" ? "grabbed" : "idle");
+      setHandleState(
+        hit?.target.kind === "workspace-handle" && repositionMode ? "grabbed" : "idle"
+      );
     };
     const onPointerMove = (e: PointerEvent) => {
+      if (pointerDown && e.pointerId !== activePointerId) return; // foreign pointer
       const normalized = toNormalized(e);
       lastPointer.current = normalized;
       if (!controller.getState().activeDrag) {
         const hit = hitTest(normalized);
-        setHandleState(hit?.target.kind === "workspace-handle" ? "hover" : "idle");
+        // A04: the handle advertises hover ONLY in reposition mode —
+        // otherwise the perimeter must not invite grabs it will refuse.
+        setHandleState(
+          hit?.target.kind === "workspace-handle" && repositionMode ? "hover" : "idle"
+        );
       }
       controller.handleFrame(
         toFrame(normalized, isDragging(controller)),
@@ -663,17 +778,36 @@ const BOARD_PLANE_TMP = new THREE.Plane();
       );
     };
     const onPointerUp = (e: PointerEvent) => {
+      if (e.pointerId !== activePointerId) return; // foreign pointer up: never releases the owner's drag
       if (canvasEl.hasPointerCapture(e.pointerId)) {
         canvasEl.releasePointerCapture(e.pointerId);
       }
+      activePointerId = null;
+      pointerDown = false;
       controller.handleFrame(toFrame(toNormalized(e), false), useAppStore.getState().sockets);
       setHandleState("idle");
     };
     const onPointerCancel = (e: PointerEvent) => {
+      if (e.pointerId !== activePointerId) return;
       if (canvasEl.hasPointerCapture(e.pointerId)) {
         canvasEl.releasePointerCapture(e.pointerId);
       }
-      controller.handleFrame(toFrame(toNormalized(e), false), useAppStore.getState().sockets);
+      activePointerId = null;
+      pointerDown = false;
+      // A05 req. 7: pointercancel / lost capture CANCELS the drag — never
+      // commits a placement. The controller's release path is skipped by
+      // sending a source-owned cancel instead of a release frame.
+      controller.cancelSource("pointer", "user");
+      setHandleState("idle");
+    };
+    const onLostPointerCapture = (e: PointerEvent) => {
+      if (e.pointerId !== activePointerId) return;
+      // Review check 4: implicit capture loss (element removal, browser
+      // takeover) must cancel the owner's drag — never place. Same
+      // semantics as pointercancel.
+      activePointerId = null;
+      pointerDown = false;
+      controller.cancelSource("pointer", "user");
       setHandleState("idle");
     };
 
@@ -681,13 +815,15 @@ const BOARD_PLANE_TMP = new THREE.Plane();
     canvasEl.addEventListener("pointermove", onPointerMove);
     canvasEl.addEventListener("pointerup", onPointerUp);
     canvasEl.addEventListener("pointercancel", onPointerCancel);
+    canvasEl.addEventListener("lostpointercapture", onLostPointerCapture);
     return () => {
       canvasEl.removeEventListener("pointerdown", onPointerDown);
       canvasEl.removeEventListener("pointermove", onPointerMove);
       canvasEl.removeEventListener("pointerup", onPointerUp);
       canvasEl.removeEventListener("pointercancel", onPointerCancel);
+      canvasEl.removeEventListener("lostpointercapture", onLostPointerCapture);
     };
-  }, [controller, gl, hitTest]);
+  }, [controller, gl, hitTest, repositionMode]);
 
   // Expose commands upward via canvas events (custom DOM event channel).
   useEffect(() => {

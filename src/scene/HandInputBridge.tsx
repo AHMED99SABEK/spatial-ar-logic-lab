@@ -22,6 +22,15 @@
  *  - "active" is honest: the manager reports camera "active" only after the
  *    preview is playing with live tracks and nonzero, advancing frames.
  *
+ * Batch A (A01): the bridge owns the ONE authoritative mirror
+ * configuration. It resolves the mirrored flag from the camera's ACTUAL
+ * hardware facing (announced by the manager on camera start/replacement)
+ * plus the user's Auto/Mirrored/Unmirrored override, and hands the SAME
+ * resolved flag to the reticle AND to the scene (onMirrorChange) so the
+ * video presentation, reticle, interaction ray and viewport mapping can
+ * never diverge. A mirror or camera change cancels hand-side interaction
+ * (via onHandInputCancel) and requires fresh engagement.
+ *
  * The bridge never starts the camera without the host's explicit action
  * (SDD §2.3). It deliberately does NOT render lesson UI; Member 1 hosts it.
  */
@@ -29,6 +38,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useAppStore } from "../store/useAppStore";
 import type { InteractionFrame } from "../types/interaction";
+import { resolveMirrored, type ActualFacing } from "../camera/mirrorMode";
 import { HandReticle } from "./HandReticle";
 import { handSessionManager, type SessionPhase } from "./handSessionManager";
 import type { ViewportMapping } from "./handViewport";
@@ -49,6 +59,19 @@ export interface HandInputBridgeProps {
   /** Tracking intent (Q016): MediaPipe inference on top of an enabled
    *  camera. true with cameraEnabled=false does NOT start the camera. */
   trackingEnabled: boolean;
+  /**
+   * Batch A A01: the authoritative resolved mirror flag — same value for
+   * the video presentation, reticle, interaction ray and viewport mapping.
+   * Fires on mount and whenever the underlying camera or override changes.
+   */
+  onMirrorChange?: (mirrored: boolean) => void;
+  /**
+   * Batch A A05: the camera or mirror configuration changed (or the
+   * session ended) while hand input was live — hosts cancel hand-side
+   * interaction and require fresh engagement. Pointer/touch interaction
+   * is NOT affected.
+   */
+  onHandInputCancel?: () => void;
   /** Optional reactive notification when the manager creates/replaces/
    *  clears the preview element (P0-2: hosts adopt it without polling). */
   onVideoElementChange?: (video: HTMLVideoElement | null) => void;
@@ -64,6 +87,8 @@ export function HandInputBridge({
   active,
   cameraEnabled,
   trackingEnabled,
+  onMirrorChange,
+  onHandInputCancel,
   onVideoElementChange,
   onPhaseChange,
   children,
@@ -78,10 +103,40 @@ export function HandInputBridge({
   onFrameRef.current = onFrame;
   const onPhaseChangeRef = useRef(onPhaseChange);
   onPhaseChangeRef.current = onPhaseChange;
+  const onMirrorChangeRef = useRef(onMirrorChange);
+  onMirrorChangeRef.current = onMirrorChange;
+  const onHandInputCancelRef = useRef(onHandInputCancel);
+  onHandInputCancelRef.current = onHandInputCancel;
   const videoRefStable = useRef(videoRef);
   videoRefStable.current = videoRef;
   const latestFrameRef = useRef<InteractionFrame | null>(null);
   const [reticleTick, setReticleTick] = useState(0);
+
+  // Batch A A01: authoritative mirror state. actualFacing is whatever the
+  // manager last announced from the live hardware; mirrorMode is the user
+  // override from settings. Both resolve through resolveMirrored into the
+  // single `mirrored` flag consumed by the reticle and reported upward.
+  const actualFacingRef = useRef<ActualFacing>(null);
+  const [actualFacingTick, setActualFacingTick] = useState(0);
+  const cameraFacing = useAppStore((s) => s.settings.cameraFacing);
+  const mirrorMode = useAppStore((s) => s.settings.mirrorMode);
+
+  const mirrored = resolveMirrored(mirrorMode, actualFacingRef.current, cameraFacing);
+  const mirroredRef = useRef(mirrored);
+  const setMirror = useCallback((next: boolean) => {
+    if (mirroredRef.current === next) return;
+    mirroredRef.current = next;
+    // Mirror changes invalidate the viewport coordinate mapping: cancel
+    // hand-side interaction; fresh engagement re-acquires (A01 req. 10).
+    onHandInputCancelRef.current?.();
+    onMirrorChangeRef.current?.(next);
+  }, []);
+  // Publish the resolved flag (idempotent via mirroredRef guard).
+  useEffect(() => {
+    setMirror(mirrored);
+    // Report initial value too when the host mounted before any camera.
+    if (mirroredRef.current === mirrored) onMirrorChangeRef.current?.(mirrored);
+  }, [mirrored, setMirror]);
 
   // D027: one shared video→viewport mapping (mirror + cover crop) for BOTH
   // the reticle position and the interaction ray. Rebuilt each reticle
@@ -95,7 +150,6 @@ export function HandInputBridge({
 
   const setCameraStatus = useAppStore((s) => s.setCameraStatus);
   const setTrackingStatus = useAppStore((s) => s.setTrackingStatus);
-  const cameraFacing = useAppStore((s) => s.settings.cameraFacing);
 
   const setPhase = useCallback(
     (next: BridgePhase) => {
@@ -135,6 +189,11 @@ export function HandInputBridge({
       onCameraStatus: (s) => setCameraStatus(s),
       onTrackingStatus: (s) => setTrackingStatus(s),
       onVideoElement: (video) => publishVideo(video),
+      // A01: hardware-facing announcements (camera start/replacement).
+      onCameraFacing: (facing) => {
+        actualFacingRef.current = facing;
+        setActualFacingTick((n) => n + 1);
+      },
       onHandFrame: (frame) => {
         onFrameRef.current(frame);
         latestFrameRef.current = frame;
@@ -164,6 +223,9 @@ export function HandInputBridge({
     // Release on unmount: the manager defers full teardown so a remount
     // (StrictMode, page navigation) reuses the live bundle.
     return () => {
+      // Leaving the screen with a live hand interaction: cancel it (A05
+      // req. 9 — session replacement cancels applicable gestures).
+      onHandInputCancelRef.current?.();
       lease.release();
       leaseRef.current = null;
       latestFrameRef.current = null;
@@ -171,6 +233,15 @@ export function HandInputBridge({
     // Stable setters/refs only — this effect runs once per mount.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [setCameraStatus, setTrackingStatus, setPhase, publishVideo]);
+
+  // A05 requirement 9: camera-off / tracking-off cancels hand-side input
+  // (the controller-side drag is owned by whichever source began it; the
+  // hand source is explicitly disarmed here). Pointer input is untouched.
+  useEffect(() => {
+    if (!cameraIntent || !trackingIntent) {
+      onHandInputCancelRef.current?.();
+    }
+  }, [cameraIntent, trackingIntent]);
 
   // Intent reconciliation (P0-1): keyed ONLY on the intent booleans —
   // never on camera status. Toggling tracking reconciles through the
@@ -191,6 +262,7 @@ export function HandInputBridge({
   void reticleTick;
   void mappingTick;
   void videoTick;
+  void actualFacingTick;
 
   useEffect(() => {
     if (phase !== "tracking") return;
@@ -207,7 +279,9 @@ export function HandInputBridge({
       if (!video.videoWidth || !video.videoHeight) return;
       if (rect.width <= 0 || rect.height <= 0) return;
       setMapping({
-        mirrored: cameraFacing === "user",
+        // A01: the AUTHORITATIVE resolved mirror flag (actual facing +
+        // override), never the bare requested preference.
+        mirrored: mirroredRef.current,
         videoWidth: video.videoWidth,
         videoHeight: video.videoHeight,
         viewportWidth: rect.width,
@@ -215,13 +289,17 @@ export function HandInputBridge({
       });
     };
     update();
+    // A01 req. 7: rebuild on camera replacement (loadedmetadata),
+    // orientation change / viewport resize, and mirror changes.
     window.addEventListener("resize", update);
+    window.addEventListener("orientationchange", update);
     video.addEventListener("loadedmetadata", update);
     return () => {
       window.removeEventListener("resize", update);
+      window.removeEventListener("orientationchange", update);
       video.removeEventListener("loadedmetadata", update);
     };
-  }, [phase, cameraFacing, reticleTick, setMapping]);
+  }, [phase, mirrorMode, cameraFacing, actualFacingTick, reticleTick, setMapping]);
 
   const mapping = viewportMappingRef.current;
 

@@ -13,6 +13,33 @@
  *  - no target hit on grab start → no drag begins
  *  - one pinch/release sequence produces exactly one interaction result
  *  - release must occur before another grab can begin
+ *
+ * Batch A interaction-stability rules (demo/professor-prototype):
+ *  - INPUT OWNERSHIP (A05): an active drag is owned by the source that began
+ *    it. Frames from the other source never move, re-target or release it:
+ *    they are ignored while a drag is live (no accidental completion, no
+ *    cross-source hijack). Ownership clears only when the drag ends
+ *    (release, cancel, timeout or explicit source teardown).
+ *  - SOURCE-LOCAL FRESH ENGAGEMENT (A04/A05): a pinch/press that started over
+ *    empty space (no target hit) ARMS that source: it may not acquire a
+ *    target by later moving over one while still held. Only a fresh
+ *    grabActive rising edge from that source can begin a new grab, and the
+ *    source must release first after a completed or cancelled interaction
+ *    (SDD 7.2 "release before another grab").
+ *  - ZERO-CONFIDENCE HAND FRAMES (A05): never begin a grab, never move or
+ *    rotate anything, never commit a placement, and never refresh a live
+ *    drag (they cannot extend a stale one).
+ *  - BOARD LOCK + REPOSITION (A02/A03): the workspace handle moves the board
+ *    only while reposition mode is intentionally enabled; the drag applies
+ *    the pointer delta to the workspace transform CAPTURED AT GRAB START
+ *    (identical pointer → identical pose; frame-rate independent; a
+ *    stationary hand cannot accumulate motion). Palm/wrist rotation applies
+ *    only to reposition drags and stays within the clamp bounds.
+ *  - GRAB OFFSETS (A04): a component drag keeps the pointer's board-local
+ *    offset from the component's position at grab time, so picking a gate by
+ *    its edge never jumps it under the pointer. Component orientation during
+ *    an ordinary drag keeps its socket-compatible yaw (no wrist spin);
+ *    explicit `rotateComponent` turns a held gate by a bounded step.
  */
 
 import type {
@@ -22,7 +49,11 @@ import type {
   TransformCommand,
 } from "../types/interaction";
 import { findSnapCandidate, type SocketAnchor, type SnapCandidate } from "./snap";
-import { clampComponentPosition, clampWorkspaceTransform, type WorkspaceTransform } from "./clamp";
+import {
+  clampComponentPosition,
+  clampWorkspaceTransform,
+  type WorkspaceTransform,
+} from "./clamp";
 import type { GateType, SocketOccupancy } from "../types/circuit";
 
 /**
@@ -32,6 +63,11 @@ import type { GateType, SocketOccupancy } from "../types/circuit";
  * (15–20 FPS) can also have 60ms+ gaps; 350ms cancelled healthy drags.
  */
 export const TRACKING_LOSS_GRACE_MS = 1200;
+
+/** Hand frames must carry at least this confidence to act (A05). The
+ *  recognizer gates acceptance at minConfidence (≥ 0.4) itself; a frame at
+ *  or below 0 is its synthetic tracking-loss shape. */
+export const HAND_MIN_CONFIDENCE = 0.0001;
 
 export interface ComponentEntity {
   id: string;
@@ -65,6 +101,8 @@ export interface SceneState {
   workspace: WorkspaceTransform;
   activeDrag: {
     target: InteractionTarget;
+    /** Source that began the drag — the only source that can drive it. */
+    source: "hand" | "pointer";
     grabPointer: { x: number; y: number };
     grabbedYaw: number;
     grabbedPalmYaw: number | null;
@@ -75,9 +113,24 @@ export interface SceneState {
      *  Recomputing it from the moving position each frame makes the plane
      *  jitter and drags diverge from the pointer. */
     grabPlaneY: number;
+    /** A02: workspace transform captured at grab start — the pointer delta
+     *  is applied to THIS, never to the (moving) current pose. */
+    grabWorkspace: WorkspaceTransform;
+    /** A04: pointer's board-local offset from the component's grab-time
+     *  position, preserved through the drag so the gate never jumps. */
+    grabOffset: [number, number, number];
   } | null;
   hoverTarget: InteractionTarget | null;
   snapPreview: SnapCandidate | null;
+}
+
+/** Per-source engagement bookkeeping (A04/A05). */
+interface SourceEngagement {
+  /** Source is currently sending grabActive=true frames. */
+  pressed: boolean;
+  /** A press over empty space (or a refused/locked target): this press may
+   *  not acquire a target later while still held. */
+  blocked: boolean;
 }
 
 export type SceneEvent =
@@ -99,10 +152,19 @@ export type SceneEvent =
       reason: string;
     };
 
+/** Vertical NDC band re-exported for hosts that normalize scene transforms
+ *  (definition in clamp.ts). */
+export { VISIBLE_NDC_BAND } from "./clamp";
+
+/** Pointer-drag sensitivity for board repositioning (NDC per full drag). */
+export const REPOSITION_SENSITIVITY = { x: 4, y: 2 } as const;
+
 export class SceneController {
   private state: SceneState;
   private deps: SceneControllerDeps;
   private listeners: ((event: SceneEvent) => void)[] = [];
+  /** Whether the workspace may be moved/rotated via the perimeter handle. */
+  private repositionEnabled = false;
 
   constructor(deps: SceneControllerDeps, initial?: Partial<SceneState>) {
     this.deps = deps;
@@ -134,6 +196,46 @@ export class SceneController {
 
   getState(): Readonly<SceneState> {
     return this.state;
+  }
+
+  isRepositionEnabled(): boolean {
+    return this.repositionEnabled;
+  }
+
+  /**
+   * A02 requirement 3–6: enable/disable the board's reposition mode. The
+   * board is locked (default) during normal Build/Test interaction; only an
+   * intentionally enabled reposition mode permits handle drags. Changing the
+   * mode during an active handle drag cancels it safely.
+   */
+  setRepositionEnabled(enabled: boolean): void {
+    if (this.repositionEnabled === enabled) return;
+    this.repositionEnabled = enabled;
+    const drag = this.state.activeDrag;
+    if (!enabled && drag && drag.target.kind === "workspace-handle") {
+      // Leaving reposition mode mid-drag: cancel, never commit — the
+      // workspace keeps its current clamped transform (no snap-back jumps).
+      this.clearDrag();
+    }
+  }
+
+  /** A02 requirement 7: reset the board to its home transform. */
+  resetWorkspace(): void {
+    this.setRepositionEnabled(false);
+    const home: WorkspaceTransform = {
+      position: [0, -0.8, -4],
+      yaw: 0,
+    };
+    this.state = { ...this.state, workspace: home };
+    this.emit({
+      type: "transform",
+      command: {
+        target: { kind: "workspace-handle", id: "workspace-perimeter" },
+        position: home.position,
+        quaternion: yawToQuaternion(home.yaw),
+        phase: "move",
+      },
+    });
   }
 
   /** Spawn a new gate instance in staging (SDD 6.4). */
@@ -171,37 +273,49 @@ export class SceneController {
       return;
     }
 
-    if (frame.grabActive && drag && drag.target.kind === "component") {
-      this.dragComponent(frame, occupancy);
-      return;
-    }
-    if (frame.grabActive && drag && drag.target.kind === "workspace-handle") {
-      this.dragWorkspace(frame);
-      return;
-    }
+    // A05: a zero-confidence hand frame never acts — it cannot grab, move,
+    // rotate, commit, or refresh a live drag.
+    const deadHand = frame.source === "hand" && !this.handFrameActionable(frame);
 
-    if (frame.grabActive && !drag) {
-      this.beginGrab(frame, occupancy);
-      return;
-    }
-
-    if (!frame.grabActive && drag) {
-      // Q017 P0-3: a hand release with confidence 0 is the recognizer's
-      // SYNTHETIC tracking-loss frame (pointer at 0.5,0.5, frozen hand
-      // drop) — never a genuine deliberate release. Genuine releases pass
-      // the recognizer's minConfidence gate (≥ 0.5); pointer frames carry
-      // confidence 1. A loss must never commit a placement: cancel.
-      if (frame.source === "hand" && frame.confidence <= 0) {
+    if (drag) {
+      if (frame.source === drag.source && deadHand && !frame.grabActive) {
+        // The recognizer's synthetic loss-release (Q017 P0-3): a hand
+        // release with confidence 0 is tracking loss, never a deliberate
+        // release — cancel, never commit.
         this.cancelActiveDrag("tracking-lost");
+        return;
+      }
+      if (drag.source !== frame.source || deadHand) {
+        // A05 ownership: only the owning source drives the live drag; other
+        // sources and inert hand frames are ignored here. The frame also
+        // never counts as engagement for the other source.
+        this.trackEngagement(frame, deadHand);
+        return;
+      }
+      if (frame.grabActive) {
+        if (drag.target.kind === "component") this.dragComponent(frame, occupancy);
+        else this.dragWorkspace(frame);
         return;
       }
       this.releaseDrag(occupancy);
       return;
     }
 
-    // Idle: update hover highlight only.
-    const hit = this.deps.hitTest(frame.normalizedPointer);
-    this.state = { ...this.state, hoverTarget: hit ? hit.target : null, snapPreview: null };
+    if (!drag) {
+      if (frame.grabActive) {
+        if (deadHand) {
+          this.trackEngagement(frame, true);
+          return; // A05: zero-confidence cannot begin a grab.
+        }
+        this.tryBeginGrab(frame, occupancy);
+        return;
+      }
+      // Idle: update hover highlight only.
+      this.trackEngagement(frame, false);
+      if (frame.source === "hand" && !this.handFrameActionable(frame)) return;
+      const hit = this.deps.hitTest(frame.normalizedPointer);
+      this.state = { ...this.state, hoverTarget: hit ? hit.target : null, snapPreview: null };
+    }
   }
 
   /**
@@ -238,44 +352,163 @@ export class SceneController {
         component.position = [...component.stagingPosition] as [number, number, number];
       }
     }
-    this.state = { ...this.state, activeDrag: null, snapPreview: null };
+    this.clearDrag();
     void reason;
   }
 
-  private beginGrab(frame: InteractionFrame, occupancy: SocketOccupancy): void {
+  /**
+   * A05 requirement 9: cancel input state for one source (tracking
+   * disabled, camera interruption, mirror change, session replacement).
+   * Cancels a drag owned by that source; blocks its held grab; clears its
+   * hover contribution. The other source's interaction is untouched.
+   */
+  cancelSource(source: "hand" | "pointer", reason: "user" | "tracking-lost" = "tracking-lost"): void {
+    const drag = this.state.activeDrag;
+    if (drag && drag.source === source) {
+      this.cancelActiveDrag(reason);
+    }
+    this.engagement.set(source, { pressed: false, blocked: false });
+  }
+
+  /**
+   * A04 requirement 5: explicit bounded rotation for a HELD component (the
+   * deliberate replacement for wrist-driven spin). Applies yaw around the
+   * grabbed pose, keeps socket-compatible orientation via the normal snap
+   * validation, and refreshes the live snap preview.
+   */
+  rotateHeldComponent(deltaYaw: number, occupancy: SocketOccupancy): void {
+    const drag = this.state.activeDrag;
+    if (!drag || drag.target.kind !== "component") return;
+    const component = this.findComponent(drag.target.id);
+    if (!component || component.locked) return;
+    component.yaw = drag.grabbedYaw + deltaYaw;
+    drag.moved = true;
+    this.refreshSnapPreviewFor(drag, component, occupancy);
+    this.emit({
+      type: "transform",
+      command: {
+        target: drag.target,
+        position: component.position,
+        quaternion: yawToQuaternion(component.yaw),
+        phase: "move",
+      },
+    });
+  }
+
+  private engagement = new Map<"hand" | "pointer", SourceEngagement>([
+    ["hand", { pressed: false, blocked: false }],
+    ["pointer", { pressed: false, blocked: false }],
+  ]);
+
+  /** True when a hand frame is allowed to act at all (A05). */
+  private handFrameActionable(frame: InteractionFrame): boolean {
+    return frame.confidence > HAND_MIN_CONFIDENCE;
+  }
+
+  /**
+   * Track per-source engagement state (A04/A05). A press that began over
+   * empty space / a refused target marks the source BLOCKED for the rest of
+   * the press; only a fresh rising edge (release → press) can grab again.
+   */
+  private trackEngagement(frame: InteractionFrame, dead: boolean): void {
+    const e = this.engagement.get(frame.source)!;
+    if (frame.grabActive) {
+      if (!e.pressed) {
+        // Rising edge: a fresh press starts unblocked unless the frame
+        // itself is inert (zero-confidence).
+        e.pressed = true;
+        e.blocked = dead;
+      }
+    } else {
+      e.pressed = false;
+      e.blocked = false;
+    }
+  }
+
+  /**
+   * Grab attempt on a grabActive rising edge (A04). A pinch started over
+   * empty space (a previously blocked press) must not acquire a target by
+   * moving over it while held.
+   */
+  private tryBeginGrab(frame: InteractionFrame, occupancy: SocketOccupancy): void {
+    this.trackEngagement(frame, false);
+    const e = this.engagement.get(frame.source)!;
+    if (e.blocked) {
+      return; // this press began with nothing (or was dead): it cannot grab
+    }
+
     const hit = this.deps.hitTest(frame.normalizedPointer);
-    if (!hit) return; // SDD 7.2.4: no target → no drag begins.
+    if (!hit) {
+      // SDD 7.2.4: no target → no drag begins. The press stays blocked
+      // until release (A04 requirement 2).
+      e.blocked = true;
+      return;
+    }
 
     if (hit.target.kind === "component") {
       const component = this.findComponent(hit.target.id);
-      if (!component || component.locked) return;
+      if (!component || component.locked) {
+        e.blocked = true;
+        return;
+      }
       // A gate occupying a socket is locked in place for the lesson; the
       // socket occupancy is the authority the UI reports.
       const placedInSocket = (Object.values(occupancy) as string[]).some(
         (gate) => gate === component.gateType
       );
-      if (placedInSocket) return;
+      if (placedInSocket) {
+        e.blocked = true;
+        return;
+      }
+    } else {
+      // Workspace handle: only in reposition mode (A02/A03). Locked → the
+      // press is blocked, so a later move over a gate cannot grab it either.
+      if (!this.repositionEnabled) {
+        e.blocked = true;
+        return;
+      }
     }
 
     const palmYaw = frame.palmQuaternion ? yawFromQuaternion(frame.palmQuaternion) : null;
-    const grabbedYaw =
-      hit.target.kind === "component"
-        ? (this.findComponent(hit.target.id)?.yaw ?? 0)
-        : this.state.workspace.yaw;
+    const component = hit.target.kind === "component" ? this.findComponent(hit.target.id) : undefined;
+    const grabbedYaw = component ? component.yaw : this.state.workspace.yaw;
+    // A04 requirement 7/8: the drag plane is the SOCKET-ROW height
+    // (boardSocketWorldY semantics — the production SceneBridge converts
+    // through the inverse board matrix), so drag coordinates, socket
+    // anchors and the render group agree in board-local space. The
+    // grab-plane Y is captured at grab time from the component's position.
+    const grabPlaneY = component ? component.position[1] : 0;
+    const world = component
+      ? this.deps.pointerToWorld(frame.normalizedPointer, grabPlaneY)
+      : [0, 0, 0];
+    // A04 review check 3: the offset is HORIZONTAL ONLY. The plane-vs-gate
+    // height difference would otherwise put a y component (~0.34) into the
+    // offset, lifting the held gate above the board and consuming most of
+    // the snap radius in the vertical axis — a drop visually centered on
+    // the socket could miss. Horizontal pick-up accuracy is preserved;
+    // vertical placement stays at the plane/anchor height by construction.
+    const grabOffset: [number, number, number] = component
+      ? [world[0] - component.position[0], 0, world[2] - component.position[2]]
+      : [0, 0, 0];
 
     this.state = {
       ...this.state,
+      hoverTarget: null,
+      snapPreview: null,
       activeDrag: {
         target: hit.target,
+        source: frame.source,
         grabPointer: { ...frame.normalizedPointer },
         grabbedYaw,
         grabbedPalmYaw: palmYaw,
         lastFrameTime: frame.timestamp,
         moved: false,
-        grabPlaneY:
-          hit.target.kind === "component"
-            ? (this.findComponent(hit.target.id)?.position[1] ?? 0)
-            : 0,
+        grabPlaneY,
+        grabWorkspace: {
+          position: [...this.state.workspace.position] as [number, number, number],
+          yaw: this.state.workspace.yaw,
+        },
+        grabOffset,
       },
     };
     this.emit({
@@ -294,37 +527,28 @@ export class SceneController {
 
     const planeY = drag.grabPlaneY;
     const world = this.deps.pointerToWorld(frame.normalizedPointer, planeY);
-    const clamped = clampComponentPosition(world, planeY);
+    // Horizontal offset only (see tryBeginGrab): the held gate tracks the
+    // pointer in x/z and stays at the drag-plane height in y — the same
+    // height as the socket anchors, so the full snap radius is available
+    // in the plane where placement is decided.
+    const target: [number, number, number] = [
+      world[0] - drag.grabOffset[0],
+      world[1],
+      world[2] - drag.grabOffset[2],
+    ];
+    const clamped = clampComponentPosition(target, planeY);
 
-    let yaw = component.yaw;
-    if (frame.palmQuaternion) {
-      const palmYaw = yawFromQuaternion(frame.palmQuaternion);
-      const base = drag.grabbedPalmYaw ?? palmYaw;
-      yaw = drag.grabbedYaw + (palmYaw - base);
-    }
+    // A03 requirements 1/4: an ordinary drag NEVER applies wrist/palm yaw —
+    // the component keeps its grabbed (socket-compatible) orientation.
+    // Deliberate rotation is rotateHeldComponent's job, not the wrist's.
+    const yaw = drag.grabbedYaw;
 
     component.position = clamped;
     component.yaw = yaw;
     drag.lastFrameTime = frame.timestamp;
     drag.moved = true;
 
-    const preview = findSnapCandidate(
-      yaw,
-      clamped,
-      this.deps.socketAnchors,
-      occupancy,
-      component.gateType,
-      this.deps.snapRadius
-    );
-    this.state = { ...this.state, snapPreview: preview };
-
-    this.emit({
-      type: "snap-preview",
-      targetId: drag.target.id,
-      preview: preview
-        ? { socketId: preview.socketId, compatible: preview.compatible }
-        : null,
-    });
+    this.refreshSnapPreviewFor(drag, component, occupancy);
 
     this.emit({
       type: "transform",
@@ -337,12 +561,47 @@ export class SceneController {
     });
   }
 
+  private refreshSnapPreviewFor(
+    drag: NonNullable<SceneState["activeDrag"]>,
+    component: ComponentEntity,
+    occupancy: SocketOccupancy
+  ): void {
+    const preview = findSnapCandidate(
+      component.yaw,
+      component.position,
+      this.deps.socketAnchors,
+      occupancy,
+      component.gateType,
+      this.deps.snapRadius
+    );
+    this.state = { ...this.state, snapPreview: preview };
+    this.emit({
+      type: "snap-preview",
+      targetId: drag.target.id,
+      preview: preview
+        ? { socketId: preview.socketId, compatible: preview.compatible }
+        : null,
+    });
+  }
+
   private dragWorkspace(frame: InteractionFrame): void {
     const drag = this.state.activeDrag!;
+    // A02: only reposition mode moves the board; a mode change during the
+    // drag cancels it, so this guard is defense in depth.
+    if (!this.repositionEnabled) {
+      this.clearDrag();
+      return;
+    }
+    // A02 root fix: apply the pointer delta to the transform captured at
+    // GRAB START. Identical pointer → identical pose; no per-frame
+    // accumulation; frame-rate independent.
     const dx = frame.normalizedPointer.x - drag.grabPointer.x;
     const dy = frame.normalizedPointer.y - drag.grabPointer.y;
-    const base = this.state.workspace;
+    const base = drag.grabWorkspace;
 
+    // A03 requirements 2/3: rotation is intentional and bounded — palm yaw
+    // drives the board ONLY in reposition mode, around the grabbed pose,
+    // clamped by clampWorkspaceTransform.
     let yaw = base.yaw;
     if (frame.palmQuaternion) {
       const palmYaw = yawFromQuaternion(frame.palmQuaternion);
@@ -352,8 +611,8 @@ export class SceneController {
 
     const candidate: WorkspaceTransform = {
       position: [
-        base.position[0] + dx * 4,
-        base.position[1] - dy * 2,
+        base.position[0] + dx * REPOSITION_SENSITIVITY.x,
+        base.position[1] - dy * REPOSITION_SENSITIVITY.y,
         base.position[2],
       ],
       yaw,
@@ -379,18 +638,20 @@ export class SceneController {
     const drag = this.state.activeDrag!;
     const target = drag.target;
 
+    this.engagement.set(drag.source, { pressed: false, blocked: false });
+
     if (drag.target.kind === "component") {
       this.emit({ type: "snap-preview", targetId: drag.target.id, preview: null });
     }
 
     if (target.kind === "workspace-handle") {
       this.emit({ type: "transform", command: { target, phase: "release" } });
-      this.state = { ...this.state, activeDrag: null, snapPreview: null };
+      this.clearDrag();
       return;
     }
 
     const component = this.findComponent(target.id);
-    this.state = { ...this.state, activeDrag: null, snapPreview: null };
+    this.clearDrag();
     if (!component) return;
 
     const candidate = findSnapCandidate(
@@ -405,12 +666,7 @@ export class SceneController {
     // Release outside every socket zone is a cancellation, not a failure
     // (SDD 6.5), and it returns the part to staging.
     if (candidate === null) {
-      component.position = [...component.stagingPosition] as [number, number, number];
-      component.yaw = 0;
-      this.emit({
-        type: "transform",
-        command: { target, position: component.stagingPosition, phase: "release" },
-      });
+      this.returnToStaging(component, target, "release");
       this.emit({ type: "placement", outcome: { kind: "cancelled" } });
       return;
     }
@@ -462,6 +718,25 @@ export class SceneController {
         gateType: component.gateType,
       },
     });
+  }
+
+  /** Return an unlocked component to staging (cancel/empty-space path). */
+  private returnToStaging(
+    component: ComponentEntity,
+    target: InteractionTarget,
+    phase: "cancel" | "release"
+  ): void {
+    if (component.locked) return;
+    component.position = [...component.stagingPosition] as [number, number, number];
+    component.yaw = 0;
+    this.emit({
+      type: "transform",
+      command: { target, position: component.stagingPosition, phase },
+    });
+  }
+
+  private clearDrag(): void {
+    this.state = { ...this.state, activeDrag: null, snapPreview: null };
   }
 
   private findComponent(id: string): ComponentEntity | undefined {

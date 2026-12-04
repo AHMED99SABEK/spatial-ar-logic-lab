@@ -11,11 +11,21 @@ export type InteractionPreference = "hand" | "touch" | "auto";
 
 export type CameraFacing = "environment" | "user";
 
+/**
+ * Video mirroring override (Batch A A01). "auto" mirrors from the camera's
+ * ACTUAL hardware facing (a laptop's front webcam mirrors even when the
+ * requested preference is "environment"); "mirrored"/"unmirrored" force the
+ * presentation regardless of hardware. One authoritative choice shared by
+ * the video preview, hand reticle, interaction ray and viewport mapping.
+ */
+export type MirrorMode = "auto" | "mirrored" | "unmirrored";
+
 export interface AppSettings {
   language: Language;
   fontSize: FontSizePreference;
   interaction: InteractionPreference;
   cameraFacing: CameraFacing;
+  mirrorMode: MirrorMode;
 }
 
 export type CameraStatus =

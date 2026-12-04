@@ -54,6 +54,20 @@ export function WorkspaceView({ onExit }: { onExit: () => void }) {
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const handFrameEmitterRef = useRef<((frame: InteractionFrame) => void) | null>(null);
   const [handActive, setHandActive] = useState(false);
+  // Batch A A02: board reposition mode — locked by default during normal
+  // Build/Test interaction; enabled only through the explicit toolbar
+  // Reposition/Lock control. Re-enabling the lock cancels an active
+  // handle drag safely (controller-side).
+  const [repositionMode, setRepositionMode] = useState(false);
+  // Batch A A01: the bridge's authoritative resolved mirror flag (actual
+  // camera facing + user override) — the video presentation AND the hand
+  // viewport mapping consume the same value.
+  const [mirrored, setMirrored] = useState(false);
+  // Batch A A05: hand-source input cancellation (mirror change, camera
+  // interruption, tracking toggle-off, unmount). Pointer/touch input is
+  // untouched — the bridge forwards hand frames into the emitter slot,
+  // which routes to the controller; we disarm the hand side here.
+  const handCancelRef = useRef<(() => void) | null>(null);
   // P0-2: the bridge publishes the manager's live <video> element the
   // moment it exists or is replaced; this tick re-renders LabScene so
   // VideoBackdrop adopts it — reactive, never status-driven.
@@ -240,6 +254,8 @@ export function WorkspaceView({ onExit }: { onExit: () => void }) {
         onFrame={(frame) => handFrameEmitterRef.current?.(frame)}
         cameraEnabled={handActive}
         trackingEnabled={handActive}
+        onMirrorChange={setMirrored}
+        onHandInputCancel={() => handCancelRef.current?.()}
         onVideoElementChange={() => setVideoTick((n) => n + 1)}
         onPhaseChange={(phase) => {
           if (phase === "idle") setVideoTick((n) => n + 1);
@@ -250,16 +266,23 @@ export function WorkspaceView({ onExit }: { onExit: () => void }) {
             onPlacementOutcome={onPlacementOutcome}
             handFrameEmitterRef={handFrameEmitterRef}
             videoElement={videoRef.current}
+            mirrored={mirrored}
+            repositionMode={repositionMode}
+            onHandCancelRegister={(cancel) => {
+              handCancelRef.current = cancel;
+            }}
           />
         </div>
       </HandInputBridge>
 
-      {/* Compact floating toolbar: back + title + status pills + hand + reset */}
+      {/* Compact floating toolbar: back + title + status pills + hand + reposition + reset */}
       <WorkspaceToolbar
         onExit={exitLesson}
         onReset={restartSession}
         handActive={handActive}
         onToggleHand={() => setHandActive((on) => !on)}
+        repositionMode={repositionMode}
+        onToggleReposition={() => setRepositionMode((on) => !on)}
         statusPills={<StatusPills />}
       />
 

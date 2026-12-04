@@ -235,6 +235,8 @@ trackingOff: "Penjejakan tangan dimatikan — teruskan dengan Seterusnya, atau g
     },
     handTrackingOn: "Aktifkan penjejakan tangan",
     handTrackingOff: "Nyahaktifkan penjejakan tangan",
+    repositionUnlock: "Buka kunci kedudukan papan",
+    repositionLock: "Kunci kedudukan papan",
     testHeading: "Uji litar",
     testProgress: "{done} daripada 2 kes ujian disahkan",
     input: "Input",
@@ -350,6 +352,7 @@ trackingOff: "Penjejakan tangan dimatikan — teruskan dengan Seterusnya, atau g
     groups: {
       appearance: "Penampilan",
       language: "Bahasa & kebolehcapaian",
+      camera: "Kamera",
     },
     theme: {
       label: "Tema",
@@ -368,6 +371,14 @@ trackingOff: "Penjejakan tangan dimatikan — teruskan dengan Seterusnya, atau g
       small: "Kecil",
       default: "Lalai",
       large: "Besar",
+    },
+    mirror: {
+      label: "Cerminan video",
+      description:
+        "Auto mengikut kamera yang benar-benar digunakan (kamera hadapan komputer ribut dicerminkan; kamera belakang telefon tidak). Paksa jika pratonton terasa songsang.",
+      auto: "Auto",
+      mirrored: "Dicerminkan",
+      unmirrored: "Tidak dicerminkan",
     },
   },
   states: {
