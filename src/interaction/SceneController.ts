@@ -186,6 +186,15 @@ export class SceneController {
     }
 
     if (!frame.grabActive && drag) {
+      // Q017 P0-3: a hand release with confidence 0 is the recognizer's
+      // SYNTHETIC tracking-loss frame (pointer at 0.5,0.5, frozen hand
+      // drop) — never a genuine deliberate release. Genuine releases pass
+      // the recognizer's minConfidence gate (≥ 0.5); pointer frames carry
+      // confidence 1. A loss must never commit a placement: cancel.
+      if (frame.source === "hand" && frame.confidence <= 0) {
+        this.cancelActiveDrag("tracking-lost");
+        return;
+      }
       this.releaseDrag(occupancy);
       return;
     }
@@ -193,6 +202,20 @@ export class SceneController {
     // Idle: update hover highlight only.
     const hit = this.deps.hitTest(frame.normalizedPointer);
     this.state = { ...this.state, hoverTarget: hit ? hit.target : null, snapPreview: null };
+  }
+
+  /**
+   * Time driver for total-silence cancellation (Q017 P0-3): frames may stop
+   * ALTOGETHER (camera covered, recognizer stall, tab throttling) — no
+   * next frame would ever trigger the grace check above. The host's render
+   * loop calls this; an active drag whose last frame is older than the
+   * grace window is cancelled without any frame arriving.
+   */
+  tick(now: number): void {
+    const drag = this.state.activeDrag;
+    if (drag && now - drag.lastFrameTime > TRACKING_LOSS_GRACE_MS) {
+      this.cancelActiveDrag("tracking-lost");
+    }
   }
 
   /** Explicit cancel (camera interrupted, tracking lost, UI request). */

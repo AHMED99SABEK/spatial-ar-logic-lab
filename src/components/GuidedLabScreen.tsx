@@ -29,6 +29,9 @@ export function GuidedLabScreen() {
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const handFrameEmitterRef = useRef<((frame: InteractionFrame) => void) | null>(null);
   const [handActive, setHandActive] = useState(false);
+  // P0-2: re-render when the bridge publishes the live <video> element so
+  // LabScene's VideoBackdrop adopts it (reactive, not status-driven).
+  const [, setVideoTick] = useState(0);
 
   const pushLog = useCallback((line: string) => {
     setLog((l) => [...l.slice(-5), line]);
@@ -96,6 +99,7 @@ export function GuidedLabScreen() {
         onFrame={(frame) => handFrameEmitterRef.current?.(frame)}
         cameraEnabled={handActive}
         trackingEnabled={handActive}
+        onVideoElementChange={() => setVideoTick((n) => n + 1)}
       >
         <div ref={canvasHostRef} className="absolute inset-0">
           <LabScene

@@ -155,15 +155,13 @@ describe("Q014: cancellation cannot commit a placement", () => {
   });
 });
 
-describe("Q014 round 2: loss-release and frames-stop cancellation", () => {
-  it("synthetic loss-release arriving BEFORE the timeout but positioned over a valid socket is treated by the recognizer's release semantics — controller never places from a lost-drag frame", () => {
-    // Scenario the review calls out: the recognizer's beyond-grace release
-    // frame (grabActive=false at 0.5,0.5) arrives while the drag plane maps
-    // 0.5,0.5 onto a socket anchor. Even then, the controller must only
-    // place if the frame is a GENUINE user release — the synthetic frame is
-    // indistinguishable at controller level, so the protection is that the
-    // recognizer does not emit a placement-capable frame after loss. What
-    // the controller guarantees: after grace, ANY frame cancels first.
+describe("Q017 round 3: loss-release and frames-stop cancellation", () => {
+  it("synthetic loss-release (confidence 0) BEFORE the timeout, over a valid socket, CANCELS — never places", () => {
+    // The recognizer's beyond-grace release frame (grabActive=false,
+    // pointer 0.5,0.5, confidence 0) is SYNTHETIC — a genuine release
+    // always passes the recognizer's minConfidence gate. Q017 P0-3: even
+    // when the pointer maps over a socket, a confidence-0 hand release
+    // must CANCEL, never commit.
     const staging: [number, number, number] = [1.1, 0.35, 1.3];
     const anchor = SOCKET_ANCHORS[0].position;
     // pointerToWorld maps the release pointer AT the socket.
@@ -185,24 +183,47 @@ describe("Q014 round 2: loss-release and frames-stop cancellation", () => {
       { ...frame(true, 1100), normalizedPointer: { x: anchor[0], y: anchor[1] } },
       EMPTY
     );
-    // Frames stop (hand lost); synthetic release arrives just before the
-    // grace deadline: the release path runs, but the pointer position maps
-    // to the socket — placement IS legitimate if this were a user release.
-    // The Q014 guarantee under test: cancellation on timeout happens for
-    // the NEXT frame regardless of grabActive.
-    const lateTs = 1100 + TRACKING_LOSS_GRACE_MS - 10;
-    controller.handleFrame(frame(false, lateTs, { x: 0.5, y: 0.5 }), EMPTY);
+    // Synthetic release frame (confidence 0) arrives BEFORE the grace
+    // deadline, with its pointer mapping over the socket.
+    const releaseTs = 1100 + TRACKING_LOSS_GRACE_MS - 10;
+    controller.handleFrame(
+      { ...frame(false, releaseTs, { x: 0.5, y: 0.5 }), confidence: 0 },
+      EMPTY
+    );
     const releaseOutcome = events.find((e) => e.type === "placement")?.outcome?.kind;
-    // The synthetic release maps over the socket — the controller places.
-    // This documents WHY the recognizer must never emit such a frame
-    // post-loss (Member 3's Q013 item 2 coordination point).
-    expect(releaseOutcome).toBe("placed");
+    expect(releaseOutcome).toBeUndefined(); // cancelled, nothing committed
+    expect(controller.getState().components[0].position).toEqual([...staging]);
+    expect(controller.getState().activeDrag).toBeNull();
+  });
 
-    // But a frame arriving AFTER the grace deadline cancels — even a
-    // grabActive=false release frame cannot commit.
-    controller.handleFrame(frame(false, 1100 + TRACKING_LOSS_GRACE_MS + 5), EMPTY);
-    const afterTimeout = events.filter((e) => e.type === "placement");
-    expect(afterTimeout).toHaveLength(1); // no second (cancelled-frame) placement
+  it("genuine release (confidence > 0) within grace over a socket DOES place (control case)", () => {
+    // The confidence-0 guard must not break real releases: a confident
+    // release over the socket places normally.
+    const staging: [number, number, number] = [1.1, 0.35, 1.3];
+    const anchor = SOCKET_ANCHORS[0].position;
+    const controller = new SceneController({
+      socketAnchors: SOCKET_ANCHORS,
+      snapRadius: SNAP_RADIUS,
+      hitTest: (): HitTestResult | null => ({
+        target: { kind: "component", id: "g1" },
+        depth: 1,
+      }),
+      pointerToWorld: () => [...anchor] as [number, number, number],
+    });
+    controller.spawnGate("AND", staging, "g1");
+    const events: { type: string; outcome?: { kind: string; socketId?: string } }[] = [];
+    controller.subscribe((e) => events.push(e as never));
+
+    controller.handleFrame(frame(true, 1000), EMPTY);
+    controller.handleFrame(frame(true, 1100), EMPTY);
+    // Genuine release: confidence 0.9 (as every real release carries).
+    controller.handleFrame(
+      { ...frame(false, 1200, { x: 0.5, y: 0.5 }), confidence: 0.9 },
+      EMPTY
+    );
+    const releaseOutcome = events.find((e) => e.type === "placement")?.outcome;
+    expect(releaseOutcome?.kind).toBe("placed");
+    expect(releaseOutcome?.socketId).toBe("gate_slot_1");
   });
 
   it("frames stop completely: the next contact after the grace window cancels to staging with no placement event", () => {
@@ -223,5 +244,42 @@ describe("Q014 round 2: loss-release and frames-stop cancellation", () => {
     expect(placement?.outcome?.kind).toBeUndefined();
     expect(controller.getState().components[0].position).toEqual([...staging]);
     expect(controller.getState().activeDrag).toBeNull();
+  });
+
+  it("total silence with NO further frame: tick() alone cancels the abandoned drag (Q017 P0-3)", () => {
+    // Frames stop ALTOGETHER (covered camera, throttled tab) — no next
+    // frame ever arrives, so handleFrame's grace check never runs. The
+    // host's render loop drives controller.tick(now); the drag cancels.
+    const staging: [number, number, number] = [1.1, 0.35, 1.3];
+    const controller = controllerFor({ id: "g1", position: [...staging] });
+    controller.spawnGate("AND", staging, "g1");
+    const events: { type: string; outcome?: { kind: string } }[] = [];
+    controller.subscribe((e) => events.push(e as never));
+
+    controller.handleFrame(frame(true, 1000), EMPTY);
+    controller.handleFrame(frame(true, 1050), EMPTY);
+    // No frames at all. Time passes via tick() only.
+    controller.tick(1050 + TRACKING_LOSS_GRACE_MS + 100);
+
+    const placement = events.find((e) => e.type === "placement");
+    expect(placement?.outcome?.kind).toBeUndefined(); // nothing committed
+    expect(controller.getState().components[0].position).toEqual([...staging]);
+    expect(controller.getState().activeDrag).toBeNull();
+    // A tracking-lost-cancel event was emitted (the renderer clears the
+    // snap preview from it).
+    expect(events.some((e) => e.type === "tracking-lost-cancel")).toBe(true);
+  });
+
+  it("tick() within the grace window does NOT cancel a live drag", () => {
+    const staging: [number, number, number] = [1.1, 0.35, 1.3];
+    const controller = controllerFor({ id: "g1", position: [...staging] });
+    controller.spawnGate("AND", staging, "g1");
+
+    controller.handleFrame(frame(true, 1000), EMPTY);
+    // R3F render ticks between recognizer frames must not cancel.
+    controller.tick(1000 + 200);
+    controller.tick(1000 + 400);
+    controller.tick(1000 + 800);
+    expect(controller.getState().activeDrag).not.toBeNull();
   });
 });

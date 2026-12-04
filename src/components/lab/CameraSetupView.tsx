@@ -60,35 +60,22 @@ export function CameraSetupView({
   const handFrameEmitterRef = useRef<((frame: InteractionFrame) => void) | null>(null);
   const [active, setActive] = useState(false);
   const [phase, setPhase] = useState<SetupPhaseAlias>("idle");
-  // Video element mounted into the preview container once created by the
-  // bridge (bridge sets videoRef.current asynchronously).
-  const [videoEl, setVideoEl] = useState<HTMLVideoElement | null>(null);
-  const pollRef = useRef<number | null>(null);
+  // P0-2: reactive preview adoption — the bridge fires onVideoElementChange
+  // the moment the manager creates/replaces/clears the element. No polling,
+  // no one-time ref callbacks, no re-binding drift.
+  const [previewVideo, setPreviewVideo] = useState<HTMLVideoElement | null>(null);
   const [touchEscapeReady, setTouchEscapeReady] = useState(false);
 
   const enableCamera = useCallback(() => {
-    // Single user-initiated request (SDD §2.3): activate the bridge, then
-    // poll the video ref until the bridge creates it.
+    // Single user-initiated request (SDD §2.3): activate the bridge.
     setActive(true);
-    if (pollRef.current) window.clearInterval(pollRef.current);
-    pollRef.current = window.setInterval(() => {
-      if (videoRef.current) {
-        setVideoEl(videoRef.current);
-        if (pollRef.current) window.clearInterval(pollRef.current);
-        pollRef.current = null;
-      }
-    }, 120);
   }, []);
 
   const retry = useCallback(() => {
     // Full stop/start of the bridge lifecycle (idempotent per its contract).
     setActive(false);
-    setVideoEl(null);
+    setPreviewVideo(null);
     setTouchEscapeReady(false);
-    if (pollRef.current) {
-      window.clearInterval(pollRef.current);
-      pollRef.current = null;
-    }
     window.setTimeout(() => enableCamera(), 250);
   }, [enableCamera]);
 
@@ -118,10 +105,10 @@ export function CameraSetupView({
     return () => window.clearTimeout(id);
   }, [stuckWaiting]);
 
-  // Cleanup on unmount (the retry path clears its own timers above).
+  // Cleanup on unmount (the retry path clears its own state above).
   useEffect(
     () => () => {
-      if (pollRef.current) window.clearInterval(pollRef.current);
+      // Nothing to clear: the interval is owned by the effect above.
     },
     []
   );
@@ -158,19 +145,11 @@ export function CameraSetupView({
         {/* B. Camera preview area — large, framed like an AR viewfinder */}
         <div className="overflow-hidden rounded-lg border border-border bg-surface">
           <div className="relative aspect-[4/3] w-full">
-            {videoEl ? (
-              <video
-                ref={(node) => {
-                  if (node && videoEl.srcObject) {
-                    node.srcObject = videoEl.srcObject;
-                    void node.play().catch(() => undefined);
-                  }
-                }}
-                className="h-full w-full object-cover"
-                playsInline
-                muted
-                aria-label={t("cameraSetup.previewLabel")}
-              />
+            {previewVideo ? (
+              /* The manager's LIVE element, adopted reactively (P0-2): the
+                 stream is already attached and playing — mounting the
+                 element itself shows the real footage. */
+              <PreviewHost video={previewVideo} />
             ) : (
               /* Pre-permission viewfinder: scanning frame with AR corner
                   brackets — the "point at your workspace" invitation */
@@ -197,7 +176,7 @@ export function CameraSetupView({
               </div>
             )}
             {/* Tracking status overlay */}
-            {videoEl && (
+            {previewVideo && (
               <div
                 className="pointer-events-none absolute left-2.5 top-2.5 flex items-center gap-1.5 rounded-full border border-overlay-border bg-overlay-surface px-2.5 py-1 text-caption font-medium text-overlay-text shadow-elevation-1 backdrop-blur-md"
                 role="status"
@@ -333,18 +312,45 @@ export function CameraSetupView({
         )}
       </div>
 
-      {/* Hidden bridge host: owns camera + tracker lifecycle (Member 2/3) */}
+      {/* Hidden bridge host: owns camera + tracker lifecycle (Member 2/3).
+          onVideoElementChange adopts the manager's live preview element
+          reactively (P0-2). */}
       <HandInputBridge
         videoRef={videoRef}
         onFrame={(frame) => handFrameEmitterRef.current?.(frame)}
         cameraEnabled={active}
         trackingEnabled={active}
+        onVideoElementChange={setPreviewVideo}
         onPhaseChange={setPhase}
       >
         <span aria-hidden />
       </HandInputBridge>
     </div>
   );
+}
+
+/** Mounts the manager's LIVE video element into the viewfinder (P0-2).
+ *  The element already carries the playing stream — no srcObject copy, no
+ *  second play() that could reject silently. Mirroring follows the
+ *  SELECTED facing (store setting) — the geometry is not guessed before
+ *  metadata; only the CSS mirror, which the mapping in handViewport.ts
+ *  compensates for. Unmounting only removes it from the DOM (the manager
+ *  owns its lifecycle). */
+function PreviewHost({ video }: { video: HTMLVideoElement }) {
+  const hostRef = useRef<HTMLDivElement | null>(null);
+  const cameraFacing = useAppStore((s) => s.settings.cameraFacing);
+  useEffect(() => {
+    const host = hostRef.current;
+    if (!host) return;
+    video.className = "absolute inset-0 h-full w-full object-cover";
+    if (cameraFacing === "user") video.style.transform = "scaleX(-1)";
+    else video.style.transform = "";
+    host.appendChild(video);
+    return () => {
+      if (video.parentElement === host) host.removeChild(video);
+    };
+  }, [video, cameraFacing]);
+  return <div ref={hostRef} className="absolute inset-0" />;
 }
 
 function ReadinessRow({

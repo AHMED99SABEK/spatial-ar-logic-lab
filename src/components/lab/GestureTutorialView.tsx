@@ -41,6 +41,15 @@ export function GestureTutorialView({
   const [completed, setCompleted] = useState<Set<Step>>(new Set());
   const [showCompletion, setShowCompletion] = useState(false);
 
+  // Q017 P0-1: EXPLICIT user intent only — the bridge's intents never
+  // derive from cameraStatus (status-driven startup restarts the camera
+  // on every status change). The user enables practice via the toggle;
+  // arriving from Page 03 with a warm camera keeps it warm (the manager
+  // reuses the live bundle), but the tutorial never turns anything on by
+  // itself.
+  const [practiceLive, setPracticeLive] = useState(false);
+  const cameraWarm = cameraStatus === "active";
+
   // Live tracking feedback (real frames only)
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const handFrameEmitterRef = useRef<((frame: InteractionFrame) => void) | null>(null);
@@ -228,7 +237,8 @@ export function GestureTutorialView({
                   {t(`tutorial.steps.${steps[step].key}.expected`)}
                 </p>
 
-                {/* Truthful recognition feedback */}
+                {/* Truthful recognition feedback + EXPLICIT practice toggle
+                    (the only way tracking starts here — never status churn) */}
                 <div className="mt-3 flex items-center gap-2" aria-live="polite">
                   {completed.has(step) ? (
                     <span className="flex items-center gap-1.5 rounded-full border border-success/40 bg-success-soft px-3 py-1 text-caption font-semibold text-success">
@@ -244,6 +254,18 @@ export function GestureTutorialView({
                       {t("tutorial.trackingOff")}
                     </span>
                   )}
+                  <button
+                    onClick={() => setPracticeLive((on) => !on)}
+                    className="flex items-center gap-1.5 rounded-full border border-border bg-surface-raised px-3 py-1 text-caption font-semibold text-primary transition-colors hover:bg-surface-soft focus-visible:outline-2 focus-visible:outline-primary"
+                    aria-pressed={practiceLive}
+                  >
+                    <Hand className="size-3.5" aria-hidden />
+                    {practiceLive
+                      ? t("tutorial.practiceOn")
+                      : cameraWarm
+                        ? t("tutorial.practiceResume")
+                        : t("tutorial.practiceStart")}
+                  </button>
                   <button
                     onClick={repeat}
                     className="ml-auto flex items-center gap-1.5 rounded-full px-3 py-1 text-caption font-semibold text-primary transition-colors hover:bg-surface-raised focus-visible:outline-2 focus-visible:outline-primary"
@@ -308,13 +330,14 @@ export function GestureTutorialView({
         )}
       </div>
 
-      {/* Camera/tracking lifecycle host (reuses the single bridge — the
-          camera stays warm from Page 03; frames are real or absent) */}
+      {/* Camera/tracking lifecycle host (reuses the single app-wide
+          session manager — a warm camera from Page 03 stays warm; the
+          user's practice toggle is the ONLY activation). */}
       <HandInputBridge
         videoRef={videoRef}
         onFrame={(frame) => handFrameEmitterRef.current?.(frame)}
-        cameraEnabled={cameraStatus === "active"}
-        trackingEnabled={cameraStatus === "active"}
+        cameraEnabled={practiceLive}
+        trackingEnabled={practiceLive}
         onPhaseChange={setPhase}
       >
         <span aria-hidden />
