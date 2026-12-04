@@ -104,6 +104,14 @@ function boardSocketWorldY(board: THREE.Matrix4): number {
 
 export interface LabSceneProps {
   onPlacementOutcome?: (outcome: PlacementOutcome) => void;
+  /**
+   * Batch C04: ONE authoritative input-toggle path. The scene emits the
+   * deliberate switch activation (pinch/touch/mouse on the 3D switches);
+   * the host applies the single input action that also serves the
+   * conventional A/B buttons — store update + lessonFlow.onTestCombination
+   * + test feedback, reading live state at commit time.
+   */
+  onInputToggle?: (switchId: "a" | "b") => void;
   /** Member 3's hand tracking will call this through a ref-registered
    *  emitter once the vision pipeline lands (contract in INTEGRATION_CONTRACTS.md). */
   handFrameEmitterRef?: React.MutableRefObject<((frame: InteractionFrame) => void) | null>;
@@ -130,6 +138,7 @@ export interface LabSceneProps {
 
 export function LabScene({
   onPlacementOutcome,
+  onInputToggle,
   handFrameEmitterRef,
   videoElement,
   mirrored = false,
@@ -202,6 +211,17 @@ export function LabScene({
   /** B05: the spawn command consumed a RESTORE (missing unplaced instance
    *  re-created) vs a REFUSAL (existing instance highlighted). */
   const [restoredNotice, setRestoredNotice] = useState<string | null>(null);
+  /**
+   * Batch C01: hover/engagement state of the interactive A/B switches,
+   * derived from the controller's live state. Hover changes arrive with
+   * idle frames (no controller event fires), so a lightweight interval
+   * mirrors the controller state into React at UI rate — the controller
+   * remains the authority; this is presentation-only (the reticle uses
+   * the same sampling pattern). */
+  const [switchVisual, setSwitchVisual] = useState<{
+    a: "idle" | "hover" | "engaged";
+    b: "idle" | "hover" | "engaged";
+  }>({ a: "idle", b: "idle" });
 
   // P0.02: live board matrices — recompute whenever the workspace moves or
   // rotates. The controller and drag mapping convert through boardInverse
@@ -266,12 +286,38 @@ export function LabScene({
 
   // A05 requirement 9: expose the hand-source cancel so the host can disarm
   // hand interaction when the mirror config, camera session or tracking
-  // intent changes (the bridge reports those). Pointer input is untouched.
+  // intent changes (the bridge reports those).
   useEffect(() => {
     const cancel = () => controller.cancelSource("hand", "tracking-lost");
     onHandCancelRegister?.(cancel);
     return () => onHandCancelRegister?.(null);
   }, [controller, onHandCancelRegister]);
+
+  // Batch C01: presentation-only mirror of the controller's switch
+  // hover/press state at UI rate (see switchVisual comment above).
+  useEffect(() => {
+    const sync = () => {
+      const s = controller.getState();
+      const next = {
+        a: s.activeSwitchPress?.target.id === "a"
+          ? "engaged"
+          : s.hoverSwitch?.id === "a"
+            ? "hover"
+            : "idle",
+        b: s.activeSwitchPress?.target.id === "b"
+          ? "engaged"
+          : s.hoverSwitch?.id === "b"
+            ? "hover"
+            : "idle",
+      } as typeof switchVisual;
+      setSwitchVisual((cur) =>
+        cur.a === next.a && cur.b === next.b ? cur : next
+      );
+    };
+    sync();
+    const id = window.setInterval(sync, 100);
+    return () => window.clearInterval(id);
+  }, [controller]);
 
   /**
    * B01/B07: ONE authoritative inventory synchronization — seeds the AND
@@ -343,6 +389,12 @@ export function LabScene({
           ));
         }
         onPlacementOutcome?.(event.outcome);
+      }
+      if (event.type === "input-toggle") {
+        // Batch C04: the single switch-activation exit point. No input
+        // value is computed here — the host's one authoritative action
+        // reads the live store at commit time.
+        onInputToggle?.(event.switchId);
       }
       if (event.type === "transform") {
         const cmd = event.command;
@@ -420,7 +472,7 @@ export function LabScene({
       for (const timer of flashTimers.current.values()) clearTimeout(timer);
       flashTimers.current.clear();
     };
-  }, [controller, onPlacementOutcome, setSocketGate, workspace.yaw]);
+  }, [controller, onPlacementOutcome, onInputToggle, setSocketGate, workspace.yaw]);
 
   // --- Command channel (spawn / reset) ------------------------------------
   /**
@@ -629,6 +681,10 @@ export function LabScene({
             finalOutput={finalOutput}
             highlightSocket={highlightSocket}
             snapHintSocket={snapHintSocket}
+            switchAState={switchVisual.a}
+            switchBState={switchVisual.b}
+            switchOnText={t("workspace.switchOn")}
+            switchOffText={t("workspace.switchOff")}
           />
           <InventoryTray
             layout={trayLayout}
@@ -823,7 +879,7 @@ const BOARD_PLANE_TMP = new THREE.Plane();
     const found: THREE.Object3D[] = [];
     scene.traverse((obj) => {
       const kind = obj.userData?.interactionKind;
-      if (kind === "workspace-handle" || kind === "component") {
+      if (kind === "workspace-handle" || kind === "component" || kind === "input-switch") {
         found.push(obj);
       }
     });
@@ -859,6 +915,14 @@ const BOARD_PLANE_TMP = new THREE.Plane();
         }
         if (obj.userData.interactionKind === "component") {
           return { target: { kind: "component", id: obj.userData.interactionId as string }, depth: hit.distance };
+        }
+        if (obj.userData.interactionKind === "input-switch") {
+          // Batch C: the scene-local switch target (id "a" | "b" — from
+          // userData, never trusted blindly; unknown ids hit nothing).
+          const switchId = obj.userData.switchId;
+          if (switchId === "a" || switchId === "b") {
+            return { target: { kind: "input-switch", id: switchId }, depth: hit.distance };
+          }
         }
       }
       return null;

@@ -188,6 +188,8 @@ trackingOff: "Penjejakan tangan dimatikan — teruskan dengan Seterusnya, atau g
     },
     inventory: "Komponen",
     trayLocked: "TERKUNCI — letakkan AND dahulu",
+    switchOn: "HIDUP",
+    switchOff: "MATI",
     spawnAnd: "Gerbang AND",
     spawnXor: "Gerbang XOR",
     gateExpression: { and: "A AND B", xor: "A XOR B" },

@@ -19,11 +19,18 @@ import {
   SOCKET_LABELS,
   SWITCH_A_POS,
   SWITCH_B_POS,
+  SWITCH_HITBOX,
 } from "./boardLayout";
 import { BREADBOARD, PCB, STATE, TRACE } from "./palette";
 import { registerResource } from "./sceneResources";
 import { TextLabel } from "./TextLabel";
 import { MODEL_URLS, cloneModelSkin, useModelSkin, type ModelSkin } from "./useModelSkin";
+
+/** Scene-local interaction kind for the A/B toggle switches (Batch C).
+ *  The FROZEN InteractionTarget union is untouched: the bridge's hit test
+ *  converts this userData kind into the scene-local switch target the
+ *  controller understands, exactly as it does for components. */
+export type SwitchId = "a" | "b";
 
 /** Breadboard top-face texture: hole grid + power rails, drawn on canvas
  * so the ivory board reads as real hardware at mobile distance. */
@@ -112,14 +119,26 @@ function SkinNode({ skin, rotation }: { skin: ModelSkin; rotation?: [number, num
   );
 }
 
+export type SwitchVisualState = "idle" | "hover" | "engaged";
+
 function InputSwitch({
   position,
   label,
   value,
+  visualState,
+  onText,
+  offText,
+  switchId,
 }: {
   position: readonly [number, number, number];
   label: string;
   value: 0 | 1;
+  visualState: SwitchVisualState;
+  /** i18n'd ON/OFF words (scene files stay i18n-free — passed in). */
+  onText: string;
+  offText: string;
+  /** "a" | "b" — the interaction id used by userData + hit testing. */
+  switchId: SwitchId;
 }) {
   const skin = useModelSkin(
     useMemo(() => ({ url: MODEL_URLS.toggleSwitch, targetWidth: 0.3 }), [])
@@ -134,12 +153,34 @@ function InputSwitch({
     bat.rotation.z += (target - bat.rotation.z) * Math.min(1, delta * 12);
   });
 
+  // Batch C engagement feedback — color + geometry, never color alone:
+  // hover/engagement brightens the pad outline AND adds a halo ring.
+  const accent =
+    visualState === "engaged"
+      ? STATE.amber
+      : visualState === "hover"
+        ? STATE.teal
+        : value
+          ? STATE.teal
+          : STATE.neutral;
+  const showHalo = visualState !== "idle";
+  const padMaterial = useMemo(
+    () =>
+      new THREE.MeshStandardMaterial({
+        color: new THREE.Color(BREADBOARD.sideColor),
+        emissive: new THREE.Color(accent),
+        emissiveIntensity: visualState === "idle" ? 0 : 0.35,
+        roughness: 0.7,
+        metalness: 0.1,
+      }),
+    [accent, visualState]
+  );
+
   return (
     <group position={position as [number, number, number]}>
-      {/* Mount pad on the board */}
-      <mesh position={[0, 0.01, 0]}>
+      {/* Mount pad on the board — emissive-tinged while hovered/engaged */}
+      <mesh position={[0, 0.01, 0]} material={padMaterial}>
         <boxGeometry args={[0.34, 0.04, 0.26]} />
-        <meshStandardMaterial color={BREADBOARD.sideColor} roughness={0.7} metalness={0.1} />
       </mesh>
       {skin ? (
         <group ref={batRef} position={[0, 0.03, 0]}>
@@ -158,7 +199,33 @@ function InputSwitch({
           </mesh>
         </group>
       )}
+      {showHalo && (
+        <mesh position={[0, 0.05, 0]} rotation={[-Math.PI / 2, 0, 0]}>
+          <ringGeometry args={[0.26, 0.36, 24]} />
+          <meshBasicMaterial color={accent} transparent opacity={0.55} toneMapped={false} />
+        </mesh>
+      )}
       <TextLabel text={label} width={0.22} position={[0, 0.42, 0]} accent={value ? STATE.teal : STATE.neutral} />
+      {/* Batch C01: current value as text (0/1 + ON/OFF) — never color alone */}
+      <TextLabel
+        text={`${label}=${value} ${value ? onText : offText}`}
+        width={0.44}
+        position={[0.02, -0.18, 0]}
+        accent={accent}
+      />
+      {/* Invisible hit area: one shared size for the procedural and GLB
+          model paths, generous for pinch/touch targeting (see
+          SWITCH_HITBOX in boardLayout — bounded height/depth so the two
+          tilted boxes split the screen cleanly), and disjoint from the
+          sockets, gates, perimeter handle and tray. */}
+      <mesh
+        position={[0, 0.15, 0]}
+        visible={false}
+        userData={{ interactionKind: "input-switch", switchId }}
+      >
+        <boxGeometry args={[SWITCH_HITBOX.width, SWITCH_HITBOX.height, SWITCH_HITBOX.depth]} />
+        <meshBasicMaterial />
+      </mesh>
     </group>
   );
 }
@@ -340,6 +407,12 @@ export interface CircuitBoardProps {
   highlightSocket?: SocketId | null;
   /** Socket a dragged gate is currently hovering near (snap preview). */
   snapHintSocket?: SocketId | null;
+  /** Batch C: hover/engagement state for the interactive A/B switches. */
+  switchAState?: SwitchVisualState;
+  switchBState?: SwitchVisualState;
+  /** Batch C: i18n'd ON/OFF words for the switch value labels. */
+  switchOnText?: string;
+  switchOffText?: string;
 }
 
 export function CircuitBoard({
@@ -350,6 +423,10 @@ export function CircuitBoard({
   finalOutput,
   highlightSocket = null,
   snapHintSocket = null,
+  switchAState = "idle",
+  switchBState = "idle",
+  switchOnText = "ON",
+  switchOffText = "OFF",
 }: CircuitBoardProps) {
   const socket1 = SOCKET_ANCHORS[0];
   const socket2 = SOCKET_ANCHORS[1];
@@ -408,8 +485,24 @@ export function CircuitBoard({
         active={finalOutput === 1}
       />
 
-      <InputSwitch position={SWITCH_A_POS} label="A" value={inputA} />
-      <InputSwitch position={SWITCH_B_POS} label="B" value={inputB} />
+      <InputSwitch
+        position={SWITCH_A_POS}
+        label="A"
+        value={inputA}
+        visualState={switchAState}
+        onText={switchOnText}
+        offText={switchOffText}
+        switchId="a"
+      />
+      <InputSwitch
+        position={SWITCH_B_POS}
+        label="B"
+        value={inputB}
+        visualState={switchBState}
+        onText={switchOnText}
+        offText={switchOffText}
+        switchId="b"
+      />
 
       <GateSocket
         socketId={socket1.socketId}

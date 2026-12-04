@@ -142,4 +142,3 @@ export function slotStateFor(
   if (gateType === "XOR" && sockets.gate_slot_1 === null) return "locked";
   return highlighted ? "highlighted" : "available";
 }
-

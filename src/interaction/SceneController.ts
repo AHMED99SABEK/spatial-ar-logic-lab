@@ -40,6 +40,23 @@
  *    its edge never jumps it under the pointer. Component orientation during
  *    an ordinary drag keeps its socket-compatible yaw (no wrist spin);
  *    explicit `rotateComponent` turns a held gate by a bounded step.
+ *
+ * Batch C interactive-switch rules (demo/professor-prototype):
+ *  - Input switches are TOGGLE targets (scene-local `input-switch` kind),
+ *    never draggable: a fresh confirmed pinch/press acquires the switch,
+ *    holding NEVER toggles, and exactly one `input-toggle` event fires on a
+ *    deliberate release over the SAME switch. Releasing elsewhere (including
+ *    over the other switch), pointercancel/lost-capture, tracking loss,
+ *    zero-confidence frames, camera/mirror changes (source teardown) and
+ *    workspace reset all CANCEL — never toggle.
+ *  - Switch presses reuse the Batch A rules verbatim: source ownership
+ *    (hand frames never complete a pointer's press and vice versa),
+ *    zero-confidence inertness, the tracking-loss grace window and
+ *    source-local fresh engagement (a pinch that began in empty space
+ *    cannot slide onto a switch and press it).
+ *  - The input VALUE lives in the authoritative store; the controller only
+ *    emits the toggle intent. One accepted interaction → one event → one
+ *    input change → one lesson-flow notification (C04).
  */
 
 import type {
@@ -79,8 +96,18 @@ export interface ComponentEntity {
   locked: boolean;
 }
 
+/**
+ * Batch C scene-local target for the interactive A/B input switches.
+ * The FROZEN shared InteractionTarget union is untouched: the R3F bridge's
+ * hit test converts the scene graph's `input-switch` userData into this
+ * shape. Switches are toggles, never draggable — no transform, no snap,
+ * no placement. Acquisition → deliberate release on the SAME switch →
+ * exactly one `input-toggle` event.
+ */
+export type SwitchTarget = { kind: "input-switch"; id: "a" | "b" };
+
 export interface HitTestResult {
-  target: InteractionTarget;
+  target: InteractionTarget | SwitchTarget;
   depth: number;
 }
 
@@ -122,6 +149,20 @@ export interface SceneState {
   } | null;
   hoverTarget: InteractionTarget | null;
   snapPreview: SnapCandidate | null;
+  /**
+   * Batch C02: a pinch/press acquired on an input switch and is being held.
+   * Nothing moves — the switch toggles ONLY on a deliberate release over
+   * the SAME switch; any other end (cancel, tracking loss, source teardown,
+   * release elsewhere) is a cancellation. Exactly like an activeDrag it is
+   * owned by the source that began it (A05 ownership rules).
+   */
+  activeSwitchPress: {
+    target: SwitchTarget;
+    source: "hand" | "pointer";
+    lastFrameTime: number;
+  } | null;
+  /** Batch C01: hovered input switch (visual feedback only). */
+  hoverSwitch: SwitchTarget | null;
 }
 
 /** Per-source engagement bookkeeping (A04/A05). */
@@ -158,6 +199,15 @@ export type SceneEvent =
       type: "component-locked";
       targetId: string;
       gateType: GateType;
+    }
+  | {
+      /** Batch C02: a deliberate pinch/press acquired on an input switch and
+       *  was released over the SAME switch — toggle that input exactly once.
+       *  Emitted only on the commit path; every other end is silent. The
+       *  value itself lives in the authoritative store; the UI applies the
+       *  single input-toggle action. */
+      type: "input-toggle";
+      switchId: "a" | "b";
     };
 
 /** Vertical NDC band re-exported for hosts that normalize scene transforms
@@ -182,6 +232,8 @@ export class SceneController {
       activeDrag: null,
       hoverTarget: null,
       snapPreview: null,
+      activeSwitchPress: null,
+      hoverSwitch: null,
       ...initial,
     };
   }
@@ -230,6 +282,9 @@ export class SceneController {
   /** A02 requirement 7: reset the board to its home transform. */
   resetWorkspace(): void {
     this.setRepositionEnabled(false);
+    // C02: reset cancels any held switch press (a stale press must never
+    // toggle after the board state it referenced is gone).
+    this.clearSwitchPress();
     const home: WorkspaceTransform = {
       position: [0, -0.8, -4],
       yaw: 0,
@@ -430,9 +485,17 @@ export class SceneController {
       this.cancelActiveDrag("tracking-lost");
       return;
     }
+    const press = this.state.activeSwitchPress;
+    if (press && now - press.lastFrameTime > TRACKING_LOSS_GRACE_MS) {
+      // Stale press (total silence past the grace window): cancel — the
+      // frame that arrives late must be inert for it (a late release can
+      // never toggle a press that tracking already lost).
+      this.clearSwitchPress();
+      return;
+    }
 
     // A05: a zero-confidence hand frame never acts — it cannot grab, move,
-    // rotate, commit, or refresh a live drag.
+    // rotate, commit, or refresh a live drag/press.
     const deadHand = frame.source === "hand" && !this.handFrameActionable(frame);
 
     if (drag) {
@@ -459,7 +522,37 @@ export class SceneController {
       return;
     }
 
-    if (!drag) {
+    if (press) {
+      // Batch C02: switch activation FSM — reuses the drag rules verbatim.
+      if (frame.source === press.source && deadHand && !frame.grabActive) {
+        // Synthetic loss-release: tracking loss, never a deliberate toggle.
+        this.clearSwitchPress();
+        return;
+      }
+      if (press.source !== frame.source || deadHand) {
+        // A05 ownership: only the owning source may drive or release the
+        // press; the other source's frames never count (also not as its
+        // own engagement — mirrored from the drag branch above).
+        this.trackEngagement(frame, deadHand);
+        return;
+      }
+      if (frame.grabActive) {
+        // Held: engagement maintained. NEVER toggles while held (C02).
+        press.lastFrameTime = frame.timestamp;
+        return;
+      }
+      // Deliberate release by the owning source: commit ONLY if the
+      // pointer is over the SAME switch that was acquired.
+      this.clearSwitchPress();
+      const hit = this.deps.hitTest(frame.normalizedPointer);
+      if (hit && hit.target.kind === "input-switch" && hit.target.id === press.target.id) {
+        this.emit({ type: "input-toggle", switchId: press.target.id });
+      }
+      // Release anywhere else (including over the other switch): cancel.
+      return;
+    }
+
+    if (!drag && !press) {
       if (frame.grabActive) {
         if (deadHand) {
           this.trackEngagement(frame, true);
@@ -472,7 +565,16 @@ export class SceneController {
       this.trackEngagement(frame, false);
       if (frame.source === "hand" && !this.handFrameActionable(frame)) return;
       const hit = this.deps.hitTest(frame.normalizedPointer);
-      this.state = { ...this.state, hoverTarget: hit ? hit.target : null, snapPreview: null };
+      const hoverSwitch =
+        hit && hit.target.kind === "input-switch" ? hit.target : null;
+      const hoverTarget: InteractionTarget | null =
+        hit && hit.target.kind !== "input-switch" ? hit.target : null;
+      this.state = {
+        ...this.state,
+        hoverTarget,
+        hoverSwitch,
+        snapPreview: null,
+      };
     }
   }
 
@@ -487,6 +589,12 @@ export class SceneController {
     const drag = this.state.activeDrag;
     if (drag && now - drag.lastFrameTime > TRACKING_LOSS_GRACE_MS) {
       this.cancelActiveDrag("tracking-lost");
+    }
+    // C02: total silence cancels a held switch press the same way — a
+    // stale press can never toggle on a late release.
+    const press = this.state.activeSwitchPress;
+    if (press && now - press.lastFrameTime > TRACKING_LOSS_GRACE_MS) {
+      this.clearSwitchPress();
     }
   }
 
@@ -524,6 +632,13 @@ export class SceneController {
     const drag = this.state.activeDrag;
     if (drag && drag.source === source) {
       this.cancelActiveDrag(reason);
+    }
+    // C02: a switch press owned by the cancelled source is disarmed the
+    // same way — cancel, never toggle (mirror/camera change, tracking
+    // toggle-off, pointercancel, lost capture, session replacement).
+    const press = this.state.activeSwitchPress;
+    if (press && press.source === source) {
+      this.clearSwitchPress();
     }
     this.engagement.set(source, { pressed: false, blocked: false });
   }
@@ -600,6 +715,25 @@ export class SceneController {
       // SDD 7.2.4: no target → no drag begins. The press stays blocked
       // until release (A04 requirement 2).
       e.blocked = true;
+      return;
+    }
+
+    // Batch C02: an input switch is a TOGGLE, not a drag target. A fresh
+    // confirmed pinch/press over a switch acquires the press (visual
+    // engagement); the toggle itself happens only on a deliberate release
+    // over the SAME switch. Switches never become drags (C07/C08).
+    if (hit.target.kind === "input-switch") {
+      this.state = {
+        ...this.state,
+        activeSwitchPress: {
+          target: hit.target,
+          source: frame.source,
+          lastFrameTime: frame.timestamp,
+        },
+        hoverTarget: null,
+        hoverSwitch: hit.target,
+        snapPreview: null,
+      };
       return;
     }
 
@@ -911,6 +1045,12 @@ export class SceneController {
 
   private clearDrag(): void {
     this.state = { ...this.state, activeDrag: null, snapPreview: null };
+  }
+
+  /** C02: end a held switch press WITHOUT toggling (cancellation path). */
+  private clearSwitchPress(): void {
+    if (!this.state.activeSwitchPress) return;
+    this.state = { ...this.state, activeSwitchPress: null };
   }
 
   private findComponent(id: string): ComponentEntity | undefined {

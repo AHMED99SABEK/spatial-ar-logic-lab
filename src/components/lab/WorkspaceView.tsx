@@ -40,8 +40,6 @@ export function WorkspaceView({ onExit }: { onExit: () => void }) {
   const t = useT();
   const inputA = useAppStore((s) => s.inputA);
   const inputB = useAppStore((s) => s.inputB);
-  const setInputA = useAppStore((s) => s.setInputA);
-  const setInputB = useAppStore((s) => s.setInputB);
   const lessonPhase = useAppStore((s) => s.lessonPhase);
   const labMode = useAppStore((s) => s.labMode);
   const trackingStatus = useAppStore((s) => s.trackingStatus);
@@ -171,16 +169,28 @@ export function WorkspaceView({ onExit }: { onExit: () => void }) {
         ? "cameraInterrupted"
         : null;
 
+  /**
+   * C04: ONE authoritative input-toggle action. Every control path — the
+   * conventional A/B screen buttons (onClick below) and the 3D switches
+   * through LabScene's onInputToggle — lands here. State is read from the
+   * store LIVE at commit time (zustand set is synchronous; a stale
+   * `inputA` closure could double-toggle when methods alternate rapidly),
+   * then the lesson flow is notified exactly once and the test feedback
+   * reflects the post-toggle state. No circuit evaluation is duplicated:
+   * outputs, traces, LED, tutor context and lesson progression all derive
+   * from the store + evaluateCircuit + LessonEngine as before.
+   */
   const toggleInput = useCallback(
     (which: "a" | "b") => {
-      if (which === "a") setInputA(inputA ? 0 : 1);
-      else setInputB(inputB ? 0 : 1);
+      const s = useAppStore.getState();
+      if (which === "a") s.setInputA(s.inputA ? 0 : 1);
+      else s.setInputB(s.inputB ? 0 : 1);
       lessonFlow.onTestCombination();
       // Read the store synchronously (zustand set is sync; props lag a render).
-      const s = useAppStore.getState();
-      setTestFeedback(describeTestResult(s.inputA, s.inputB));
+      const after = useAppStore.getState();
+      setTestFeedback(describeTestResult(after.inputA, after.inputB));
     },
-    [inputA, inputB, setInputA, setInputB, lessonFlow]
+    [lessonFlow]
   );
 
   const inTest = labMode === "test" && lessonPhase !== "complete";
@@ -264,6 +274,7 @@ export function WorkspaceView({ onExit }: { onExit: () => void }) {
         <div ref={cameraHostRef} className="absolute inset-0" key={sessionKey}>
           <LabScene
             onPlacementOutcome={onPlacementOutcome}
+            onInputToggle={toggleInput}
             handFrameEmitterRef={handFrameEmitterRef}
             videoElement={videoRef.current}
             mirrored={mirrored}

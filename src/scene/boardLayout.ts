@@ -55,6 +55,21 @@ export const SWITCH_A_POS: readonly [number, number, number] = [-1.15, 0, 0.35];
 export const SWITCH_B_POS: readonly [number, number, number] = [-1.15, 0, -0.35];
 export const LED_POS: readonly [number, number, number] = [1.25, 0, 0];
 
+/**
+ * Batch C: invisible hit area for each interactive input switch. Sits over
+ * the switch body (pad + bat + labels). The z depth and height are bounded
+ * so the two tilted hitboxes split the screen cleanly under the production
+ * camera's oblique projection: a ray in the overlap band always enters
+ * exactly one box first (nearest-depth winner), so every screen point maps
+ * to exactly ONE switch — no ambiguous shared region and no hit-area
+ * stealing between A and B. The x width is generous (≈100 px at phone
+ * portrait) for pinch/touch targeting while its left edge stays clear of
+ * the perimeter handle's strip, and the box stays clear of socket 1
+ * (x = -0.65) and the staging row (z ≥ 1.0). Projection-tested in the
+ * Batch C layout tests.
+ */
+export const SWITCH_HITBOX = { width: 0.75, height: 0.26, depth: 0.5 } as const;
+
 /** Staging area in front of the board (near edge, toward the camera). */
 export const STAGING_SLOTS: readonly [number, number, number][] = [
   [1.1, BOARD_PLANE_Y + 0.35, 1.3],
