@@ -54,9 +54,9 @@ export function WorkspaceView({ onExit }: { onExit: () => void }) {
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const handFrameEmitterRef = useRef<((frame: InteractionFrame) => void) | null>(null);
   const [handActive, setHandActive] = useState(false);
-  // The bridge creates the <video> async (after camera permission); LabScene
-  // must re-render to attach the backdrop. cameraStatus flips to "active"
-  // when the stream starts, which re-renders us — this tick mirrors that.
+  // P0-2: the bridge publishes the manager's live <video> element the
+  // moment it exists or is replaced; this tick re-renders LabScene so
+  // VideoBackdrop adopts it — reactive, never status-driven.
   const [, setVideoTick] = useState(0);
   const [testFeedback, setTestFeedback] = useState<"case1" | "case2" | "other" | null>(null);
   const [feedback, setFeedback] = useState<Feedback>(null);
@@ -238,7 +238,9 @@ export function WorkspaceView({ onExit }: { onExit: () => void }) {
       <HandInputBridge
         videoRef={videoRef}
         onFrame={(frame) => handFrameEmitterRef.current?.(frame)}
-        active={handActive}
+        cameraEnabled={handActive}
+        trackingEnabled={handActive}
+        onVideoElementChange={() => setVideoTick((n) => n + 1)}
         onPhaseChange={(phase) => {
           if (phase === "idle") setVideoTick((n) => n + 1);
         }}

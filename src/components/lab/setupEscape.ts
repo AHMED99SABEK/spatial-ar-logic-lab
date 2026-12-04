@@ -27,7 +27,15 @@ export type TrackingStatus =
   | "tracking"
   | "lost";
 
-export type SetupPhase = "idle" | "starting" | "tracking" | "touch-only";
+/** Q014: "camera-only" = preview live, tracker unavailable — counts as a
+ *  camera-ready terminal state (continue unlocks on honest tracker
+ *  unavailability, same as "touch-only"). */
+export type SetupPhase =
+  | "idle"
+  | "starting"
+  | "camera-only"
+  | "tracking"
+  | "touch-only";
 
 const CAMERA_UNAVAILABLE: ReadonlySet<string> = new Set([
   "denied",
@@ -44,7 +52,9 @@ export function canContinueFromSetup(
 ): boolean {
   const cameraGranted = cameraStatus === "active";
   const cameraUnavailable = CAMERA_UNAVAILABLE.has(cameraStatus);
-  const cameraReady = cameraGranted && (phase === "tracking" || phase === "touch-only");
+  const cameraReady =
+    cameraGranted &&
+    (phase === "tracking" || phase === "touch-only" || phase === "camera-only");
   const trackingReady = trackingStatus === "tracking";
   const trackingUnavailable = trackingStatus === "unavailable";
   return (cameraReady && (trackingReady || trackingUnavailable)) || cameraUnavailable;

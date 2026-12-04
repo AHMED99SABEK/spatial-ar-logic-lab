@@ -101,7 +101,10 @@ export const ms: TranslationKeys = {
     finish: "Selesaikan tutorial",
     repeat: "Ulangi",
     liveTracking: "Penjejakan langsung",
-    trackingOff: "Penjejakan tangan dimatikan — teruskan dengan Seterusnya, atau gunakan sentuhan dalam makmal",
+        practiceStart: "Berlatih dengan gerakan",
+    practiceResume: "Sambung latihan gerakan",
+    practiceOn: "Hentikan latihan gerakan",
+trackingOff: "Penjejakan tangan dimatikan — teruskan dengan Seterusnya, atau gunakan sentuhan dalam makmal",
     recognized: "Dikenali",
     completeTitle: "Tutorial selesai!",
     completeBody:

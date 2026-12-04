@@ -97,7 +97,10 @@ export const en = {
     finish: "Finish tutorial",
     repeat: "Repeat",
     liveTracking: "Live tracking",
-    trackingOff: "Hand tracking off — advance with Next, or use touch in the lab",
+        practiceStart: "Practice with gestures",
+    practiceResume: "Resume gesture practice",
+    practiceOn: "Stop gesture practice",
+trackingOff: "Hand tracking off — advance with Next, or use touch in the lab",
     recognized: "Recognized",
     completeTitle: "Tutorial complete!",
     completeBody:

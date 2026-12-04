@@ -783,3 +783,42 @@ follow-up workstreams.
 build succeeds. Real-device re-verification of the corrected mapping
 (reticle on finger, pinch grab/release, lost-hand cancel) is queued with
 Member 3 per Q013 item 4 and must precede the Dec 5 checkpoint claims.
+
+## D030 — 2026-12-04 — Q014 P0 camera-preview lifecycle repair (preview-first, generation sessions)
+
+**Context:** Member 4's Q014 diagnostic: camera permission granted and
+"active" reported, but the video element showed nothing (srcObject null,
+paused, readyState 0). Root cause: `video.srcObject` was attached only
+inside `HandTrackerService.start()` — i.e. only AFTER MediaPipe
+initialization — so tracker latency/failure/stranding left a connected
+video with no stream. "Camera active" had never meant live footage.
+
+**Decision:** rebuild the bridge lifecycle around two invariants:
+1. **Preview-first:** the stream attaches and plays immediately after
+   `camera.start()` resolves, before any MediaPipe work. Tracker failure
+   degrades to `camera-only` (preview live, touch lesson), never a dead
+   feed.
+2. **Generation-guarded sessions:** every start captures a monotonically
+   increasing session id; async continuations re-check it; superseded
+   sessions release only their own resources; stale callbacks are dropped;
+   teardown is idempotent and detaches srcObject + clears the video slot.
+   StrictMode replay is safe without disabling it.
+
+Orchestration extracted to `src/scene/handSession.ts` with injected
+service interfaces so all rules are unit-tested (handSession.test.ts,
+cancelSafety.test.ts). Phases are honest: idle/starting/camera-only/
+tracking/touch-only; `SetupPhase` gained `camera-only` and both consumer
+views treat it as camera-ready. Member 3's services required zero changes
+(their internal attach is now a redundant-but-harmless idempotent re-attach).
+
+Cancel-safety (Q014 item 6) is pinned by regression: a late grab frame or
+the synthetic loss-release arriving after the grace window cancels to
+staging — it can never commit a placement.
+
+Split-intent camera/tracking API proposed in Q016 (additive props
+`cameraEnabled`/`trackingEnabled` with a deprecated `active` alias);
+implementation waits for Member 1 + Member 3 sign-off.
+
+**Verification:** typecheck strict PASS; 610 tests / 25 files PASS;
+production build PASS. Device acceptance (Q014 items 1–5) pending the
+joint hardware session.

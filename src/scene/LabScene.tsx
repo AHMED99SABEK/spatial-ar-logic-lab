@@ -9,7 +9,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
-import { Canvas, useThree } from "@react-three/fiber";
+import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import { useAppStore } from "../store/useAppStore";
 import { SIMULATOR_SURFACE } from "./palette";
 import { evaluateCircuit, type SocketId } from "../types/circuit";
@@ -512,6 +512,14 @@ function SceneBridge({
   canvasElRef: React.MutableRefObject<HTMLCanvasElement | null>;
 }) {
   const { camera, scene, gl } = useThree();
+  // Q017 P0-3: drive the controller's time-based cancellation every frame —
+  // frames may stop ALTOGETHER (covered camera, throttled tab); without a
+  // frame, the grace check inside handleFrame would never run.
+  // performance.now() matches the recognizer's frame timestamps (both are
+  // page-uptime-based, NOT the R3F clock that restarts near 0).
+  useFrame(() => {
+    controller.tick(performance.now());
+  });
   // Q012 P0: expose the canvas element to LabScene's hand-mapping builder.
   useEffect(() => {
     canvasElRef.current = gl.domElement;
