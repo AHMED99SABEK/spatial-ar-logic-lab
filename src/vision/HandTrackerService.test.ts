@@ -2016,3 +2016,182 @@ describe("final correction 3 — unexpected startup failure releases everything"
     expect(h.video.pause).toHaveBeenCalledTimes(1); // only the earlier full stop
   });
 });
+
+
+// ---------------------------------------------------------------------------
+// Batch 3 — G05/G06 tracker-recognizer coordination
+// ---------------------------------------------------------------------------
+
+describe("Batch 3 G05: watchdog silence cancels a stale held pinch", () => {
+  it("complete frame silence during a held pinch emits the zero-confidence cancellation frame", async () => {
+    vi.useFakeTimers();
+    // Deterministic monotonic clock (see the final-correction-1 tests).
+    vi.stubGlobal("performance", { now: vi.fn(() => Date.now()) });
+    const h = await makeHarness();
+    const lm = makeLandmarker();
+    // Realistic hand: a valid 21-point pinch sequence from the fixtures.
+    const hand: Landmark[] = Array.from({ length: 21 }, (_, i) => ({
+      x: 0.4 + (i === 4 || i === 8 ? 0 : i * 0.002),
+      y: 0.5,
+      z: 0,
+    }));
+    // Make thumb tip and index tip coincide (a genuine pinch) at (0.4, 0.5).
+    hand[4] = { x: 0.4, y: 0.5, z: 0 };
+    hand[8] = { x: 0.4, y: 0.5, z: 0 };
+    // Palm geometry needs spread: wrist (0) to middle MCP (9).
+    hand[0] = { x: 0.4, y: 0.75, z: 0 };
+    hand[9] = { x: 0.4, y: 0.6, z: 0 };
+    lm.detectForVideo.mockReturnValue({
+      landmarks: [hand],
+      handednesses: [[{ score: 0.9, categoryName: "Right" }]],
+    });
+    const p = h.tracker.start(h.video as unknown as HTMLVideoElement, h.stream);
+    await tickFlush();
+    settleFileset(0);
+    await tickFlush();
+    settleDetector(0, lm);
+    await p;
+    // Confirm the pinch (3 confirmation frames) and hold it.
+    for (let i = 0; i < 6; i++) emitFrame(h.video, 0.1 + i * 0.01, 100 + i * 50);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(h.frames.filter((f) => f && (f as { grabActive: boolean }).grabActive).length).toBeGreaterThan(0);
+    // COMPLETE silence: no rVFC callback, no currentTime advance. The
+    // watchdog fires at the loss threshold and the recognizer's held
+    // gesture is invalidated with a zero-confidence CANCELLATION frame —
+    // never a confident release.
+    await vi.advanceTimersByTimeAsync(650);
+    // The silence cancellation is the LAST emitted frame: zero
+    // confidence, grab released by cancellation (not a confident release).
+    const last = h.frames[h.frames.length - 1] as
+      | { grabActive: boolean; confidence: number; normalizedPointer: { x: number } }
+      | null;
+    expect(last).not.toBeNull();
+    expect(last!.grabActive).toBe(false);
+    expect(last!.confidence).toBe(0);
+    // The pointer is the last valid position, not a fabricated center.
+    expect(last!.normalizedPointer.x).not.toBeCloseTo(0.5, 2);
+    // No synthetic CONFIDENT release ever came from the timer: after the
+    // hold began, the ONLY grabActive-false frame is the zero-confidence
+    // cancellation (pre-confirmation frames do not count as releases).
+    const firstHeld = h.frames.findIndex(
+      (f) => f && (f as { grabActive: boolean }).grabActive === true,
+    );
+    const postHold = h.frames.slice(firstHeld + 1) as Array<{
+      grabActive: boolean;
+      confidence: number;
+    }>;
+    const nonCancels = postHold.filter(
+      (f) => f.grabActive === false && f.confidence > 0,
+    );
+    expect(nonCancels.length).toBe(0);
+    const cancels = postHold.filter(
+      (f) => f.grabActive === false && f.confidence === 0,
+    );
+    expect(cancels.length).toBe(1);
+    vi.unstubAllGlobals();
+  });
+});
+
+describe("Batch 3 G06: usable-hand status agrees with the recognizer", () => {
+  it("a geometrically invalid hand does not refresh tracking status or the watchdog", async () => {
+    const h = await makeHarness();
+    const lm = makeLandmarker();
+    // 21 finite landmarks BUT degenerate palm geometry (middle MCP on the
+    // wrist): the recognizer rejects it — no frame, no status refresh.
+    const degenerate: Landmark[] = Array.from({ length: 21 }, () => ({
+      x: 0.3,
+      y: 0.6,
+      z: 0,
+    }));
+    degenerate[0] = { x: 0.4, y: 0.7, z: 0 };
+    degenerate[9] = { x: 0.4, y: 0.7, z: 0 }; // palm scale unusable
+    degenerate[4] = { x: 0.4, y: 0.5, z: 0 };
+    degenerate[8] = { x: 0.4, y: 0.5, z: 0 };
+    lm.detectForVideo.mockReturnValue({
+      landmarks: [degenerate],
+      handednesses: [[{ score: 0.95, categoryName: "Right" }]],
+    });
+    const p = h.tracker.start(h.video as unknown as HTMLVideoElement, h.stream);
+    await flush();
+    settleFileset(0);
+    await flush();
+    settleDetector(0, lm);
+    await p;
+    h.statuses.length = 0;
+    emitFrame(h.video, 0.1, 100);
+    emitFrame(h.video, 0.15, 150);
+    emitFrame(h.video, 0.2, 200);
+    // The rejected hand never produced "tracking" status.
+    expect(h.statuses).not.toContain("tracking");
+    // And no interaction frames were emitted for it.
+    expect(h.frames.filter(Boolean).length).toBe(0);
+  });
+
+  it("an accepted pinch produces grabActive frames and tracking status", async () => {
+    const h = await makeHarness();
+    const lm = makeLandmarker();
+    const hand: Landmark[] = Array.from({ length: 21 }, () => ({
+      x: 0.4,
+      y: 0.5,
+      z: 0,
+    }));
+    hand[4] = { x: 0.4, y: 0.5, z: 0 };
+    hand[8] = { x: 0.4, y: 0.5, z: 0 };
+    hand[0] = { x: 0.4, y: 0.75, z: 0 };
+    hand[9] = { x: 0.4, y: 0.6, z: 0 };
+    lm.detectForVideo.mockReturnValue({
+      landmarks: [hand],
+      handednesses: [[{ score: 0.9, categoryName: "Right" }]],
+    });
+    const p = h.tracker.start(h.video as unknown as HTMLVideoElement, h.stream);
+    await flush();
+    settleFileset(0);
+    await flush();
+    settleDetector(0, lm);
+    await p;
+    h.statuses.length = 0;
+    for (let i = 0; i < 6; i++) emitFrame(h.video, 0.1 + i * 0.01, 100 + i * 50);
+    expect(h.statuses).toContain("tracking");
+    const held = h.frames.find(
+      (f) => f && (f as { grabActive: boolean }).grabActive === true,
+    );
+    expect(held).toBeDefined();
+  });
+});
+
+describe("Batch 3 G07: reset on shutdown clears recognizer gesture state", () => {
+  it("stopLoopOnly resets a held pinch; a stale callback cannot emit frames afterwards", async () => {
+    const h = await makeHarness();
+    const lm = makeLandmarker();
+    const hand: Landmark[] = Array.from({ length: 21 }, () => ({ x: 0.4, y: 0.5, z: 0 }));
+    hand[0] = { x: 0.4, y: 0.75, z: 0 };
+    hand[9] = { x: 0.4, y: 0.6, z: 0 };
+    lm.detectForVideo.mockReturnValue({
+      landmarks: [hand],
+      handednesses: [[{ score: 0.9, categoryName: "Right" }]],
+    });
+    const p = h.tracker.start(h.video as unknown as HTMLVideoElement, h.stream);
+    await flush();
+    settleFileset(0);
+    await flush();
+    settleDetector(0, lm);
+    await p;
+    for (let i = 0; i < 6; i++) emitFrame(h.video, 0.1 + i * 0.01, 100 + i * 50);
+    const heldBefore = h.frames.some(
+      (f) => f && (f as { grabActive: boolean }).grabActive === true,
+    );
+    expect(heldBefore).toBe(true);
+    const stale = h.video.rvfcQueue.shift();
+    // Tracking shutdown: the recognizer's gesture state is reset with the
+    // loop (teardownSync calls recognizer.reset()).
+    await h.tracker.stopLoopOnly();
+    expect(h.tracker.getRecognizer().snapshot().grabActive).toBe(false);
+    // A stale rVFC callback delivered after shutdown emits nothing.
+    const framesBefore = h.frames.length;
+    stale?.callback(1000, { mediaTime: 1.5, expectedDisplayTime: 1000 });
+    expect(h.frames.length).toBe(framesBefore);
+    // Camera and preview untouched.
+    expect(h.cameraStop).not.toHaveBeenCalled();
+    expect(h.video.srcObject).toBe(h.stream);
+  });
+});

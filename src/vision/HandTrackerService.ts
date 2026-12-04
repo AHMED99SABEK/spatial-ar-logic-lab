@@ -834,6 +834,25 @@ export class HandTrackerService {
         this.reportStatus("searching");
         // R2-03: recheck ownership AFTER the external status callback —
         // if it stopped or superseded tracking, do nothing further.
+        if (generation !== this.generation || !this.loopRunning) return;
+        // G05 (Batch 3): coordinate recognizer state with the watchdog —
+        // a stale held pinch (total frame silence) is invalidated with the
+        // same safe zero-confidence cancellation semantics. Never a
+        // confident release; re-arming stays required in the recognizer.
+        // Final check (2): the expire timestamp must share the
+        // recognizer's clock domain and must not double-count elapsed
+        // time. The recognizer's silence clock is lastUsableAt (the
+        // inference-callback timestamp of the last ACCEPTED observation),
+        // which equals this.lastSeenHandAt — NOT lastInferenceTime, which
+        // advances on every attempt INCLUDING rejected observations. The
+        // monotonic elapsed since the wall stamp is added to that accepted
+        // base, giving exactly the recognizer's own deadline.
+        const silenceFrame = this.recognizer.expire(
+          (this.lastSeenHandAt ?? 0) + elapsed,
+        );
+        if (silenceFrame !== null && generation === this.generation && this.loopRunning) {
+          this.callbacks?.onFrame(silenceFrame);
+        }
         return;
       }
       // Ordinary timer tolerance: the last detection moved while the timer
@@ -877,27 +896,32 @@ export class HandTrackerService {
     if (generation !== this.generation) return;
     this.consecutiveInferenceErrors = 0;
 
-    // HT-C09: landmark validity — 21 finite landmarks required. Malformed
-    // or incomplete results are treated as "no hand": they can never
-    // produce "tracking" status or unsafe interaction frames.
+    // HT-C09 + G02/G06 (Batch 3): landmark validity — 21 finite landmarks
+    // required. Malformed or incomplete results are treated as "no hand":
+    // they can never produce "tracking" status or unsafe interaction frames.
     const lm = result.landmarks?.[0] as Landmark[] | undefined;
     const validHand = isValidHand(lm);
 
-    // TEMPORARY CONFIDENCE POLICY (HT-C09, documented; Batch 3 will
-    // revisit): the recognizer's third argument is MediaPipe's handedness
-    // classification score ("this looks like a Left/Right hand"), NOT a
-    // calibrated hand-tracking confidence. It only gates against
-    // half-formed detections and is surfaced to the UI as the frame's
-    // `confidence`. Loss honesty comes from landmark validity plus the
-    // HAND_LOSS_REPORT_MS logic; gesture threshold tuning and
-    // loss-release redesign stay in Batch 3.
+    // CONFIDENCE POLICY (G06, Batch 3 — replaces the temporary HT-C09
+    // note): MediaPipe's handedness score is a LABEL classification
+    // confidence, NOT calibrated hand-detection or tracking confidence —
+    // the pinned tasks-vision API exposes no per-hand tracking confidence.
+    // The recognizer's local validity policy (valid landmarks + usable
+    // pinch geometry + in-viewport pointer, gated by minConfidence)
+    // decides acceptance; accepted frames carry the handedness score as
+    // the documented `confidence`, rejected observations behave exactly
+    // like a missing hand (no frame, no drag refresh, no status refresh).
     const confidence = validHand ? result.handednesses?.[0]?.[0]?.score ?? 0 : 0;
     const frame = this.recognizer.process(validHand ? lm : null, confidence, now);
 
-    // Status honesty (GUI_UX_REPORT G-1): the chip must reflect what the
-    // pipeline actually sees — a hand present AND valid means "tracking";
-    // loss is reported after the threshold.
-    if (validHand) {
+    // Status honesty (GUI_UX_REPORT G-1) + G06 coordination: only a
+    // USABLE-AND-ACCEPTED observation refreshes tracking status and the
+    // watchdog. The recognizer's acceptance is authoritative — a hand
+    // with valid landmarks but degenerate geometry or a rejected pointer
+    // must not keep claiming "tracking" (the frame comes back null and
+    // the recognizer counts it toward loss).
+    const acceptedHand = frame !== null && frame.confidence > 0;
+    if (acceptedHand) {
       this.lastSeenHandAt = now;
       // R2-07 (final correction 1): monotonic stamp for the frame-loss
       // watchdog (performance.now()), independent of the inference
@@ -909,7 +933,7 @@ export class HandTrackerService {
         this.armWatchdog(generation);
       }
     }
-    const status = nextTrackingStatus(validHand, now, this.lastSeenHandAt);
+    const status = nextTrackingStatus(acceptedHand, now, this.lastSeenHandAt);
     if (status !== null) this.reportStatus(status);
     // R2-03: recheck ownership AFTER the external status callback — if it
     // cancelled or superseded tracking, no stale frame may be emitted.

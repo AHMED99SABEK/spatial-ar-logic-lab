@@ -27,31 +27,93 @@ export function distance2D(a: Landmark, b: Landmark): number {
   return Math.hypot(a.x - b.x, a.y - b.y);
 }
 
-/** Stable palm-size estimate used to normalize pinch distance across hand distances. */
-export function palmScale(landmarks: Landmark[]): number {
-  const wrist = landmarks[LM.WRIST];
-  const middleMcp = landmarks[LM.MIDDLE_MCP];
-  if (!wrist || !middleMcp) return 0;
-  const d = distance2D(wrist, middleMcp);
-  return d > 1e-6 ? d : 1e-6;
+/**
+ * G02: true when all 21 landmarks are present with finite coordinates.
+ * Malformed or non-finite sets are unusable for any gesture decision.
+ */
+export function isValidLandmarkSet(landmarks: Landmark[] | undefined | null): landmarks is Landmark[] {
+  if (!landmarks || landmarks.length !== 21) return false;
+  for (const lm of landmarks) {
+    if (lm === null || typeof lm !== "object") return false;
+    if (!Number.isFinite(lm.x) || !Number.isFinite(lm.y)) return false;
+    if (lm.z !== undefined && !Number.isFinite(lm.z)) return false;
+  }
+  return true;
 }
 
 /**
- * Normalized pinch metric: thumb-tip/index-tip distance divided by palm scale.
- * ~0 when pinched, ~1 or more when open.
+ * G02: usable palm scale — the wrist→middle-MCP distance is only a valid
+ * pinch normalizer above a minimum spread. Degenerate (near-zero) hands
+ * are unusable rather than silently clamped.
  */
-export function pinchMetric(landmarks: Landmark[]): number {
-  const thumb = landmarks[LM.THUMB_TIP];
-  const index = landmarks[LM.INDEX_TIP];
-  if (!thumb || !index) return 1;
-  return distance2D(thumb, index) / palmScale(landmarks);
+export const MIN_USABLE_PALM_SCALE = 1e-3;
+
+/**
+ * Stable palm-size estimate used to normalize pinch distance across hand
+ * distances. Returns null when the geometry is unusable (G02) — callers
+ * must reject the observation, never substitute a fake scale.
+ */
+export function palmScale(landmarks: Landmark[]): number | null {
+  const wrist = landmarks[LM.WRIST];
+  const middleMcp = landmarks[LM.MIDDLE_MCP];
+  if (!wrist || !middleMcp) return null;
+  const d = distance2D(wrist, middleMcp);
+  if (!Number.isFinite(d)) return null;
+  return d >= MIN_USABLE_PALM_SCALE ? d : null;
 }
 
-export function pinchMidpoint(landmarks: Landmark[]): { x: number; y: number } {
+/**
+ * Normalized pinch metric: thumb-tip/index-tip distance divided by palm
+ * scale. ~0 when pinched, ~1 or more when open. Returns null when the
+ * geometry is degenerate (G02) — unusable, not "open".
+ */
+export function pinchMetric(landmarks: Landmark[]): number | null {
   const thumb = landmarks[LM.THUMB_TIP];
   const index = landmarks[LM.INDEX_TIP];
-  if (!thumb || !index) return { x: 0.5, y: 0.5 };
-  return { x: (thumb.x + index.x) / 2, y: (thumb.y + index.y) / 2 };
+  if (!thumb || !index) return null;
+  const scale = palmScale(landmarks);
+  if (scale === null) return null;
+  const d = distance2D(thumb, index);
+  if (!Number.isFinite(d)) return null;
+  return d / scale;
+}
+
+/**
+ * G02: pinch midpoint — the raw normalized pointer candidate. Returns
+ * null when the tips are missing (callers must NOT invent a screen-center
+ * pointer; the observation is unusable). The value may be off-screen;
+ * callers decide acceptance bounds — clamping a genuinely off-screen
+ * observation into a valid placement location is forbidden.
+ */
+export function pinchMidpoint(landmarks: Landmark[]): { x: number; y: number } | null {
+  const thumb = landmarks[LM.THUMB_TIP];
+  const index = landmarks[LM.INDEX_TIP];
+  if (!thumb || !index) return null;
+  const x = (thumb.x + index.x) / 2;
+  const y = (thumb.y + index.y) / 2;
+  if (!Number.isFinite(x) || !Number.isFinite(y)) return null;
+  return { x, y };
+}
+
+/**
+ * G02: a pointer is usable for interaction when it is finite and inside
+ * the normalized [0,1] viewport bounds (small epsilon for boundary
+ * jitter). Off-screen or non-finite pointers are REJECTED — never
+ * clamped into a valid placement location.
+ */
+export function isUsablePointer(
+  pointer: { x: number; y: number } | null
+): pointer is { x: number; y: number } {
+  if (pointer === null) return false;
+  const EPS = 1e-3;
+  return (
+    Number.isFinite(pointer.x) &&
+    Number.isFinite(pointer.y) &&
+    pointer.x >= -EPS &&
+    pointer.x <= 1 + EPS &&
+    pointer.y >= -EPS &&
+    pointer.y <= 1 + EPS
+  );
 }
 
 export interface Quaternion {
