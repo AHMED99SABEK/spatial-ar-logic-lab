@@ -238,7 +238,8 @@ export function WorkspaceView({ onExit }: { onExit: () => void }) {
       <HandInputBridge
         videoRef={videoRef}
         onFrame={(frame) => handFrameEmitterRef.current?.(frame)}
-        active={handActive}
+        cameraEnabled={handActive}
+        trackingEnabled={handActive}
         onPhaseChange={(phase) => {
           if (phase === "idle") setVideoTick((n) => n + 1);
         }}

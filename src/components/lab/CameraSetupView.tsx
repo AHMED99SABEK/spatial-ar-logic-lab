@@ -337,7 +337,8 @@ export function CameraSetupView({
       <HandInputBridge
         videoRef={videoRef}
         onFrame={(frame) => handFrameEmitterRef.current?.(frame)}
-        active={active}
+        cameraEnabled={active}
+        trackingEnabled={active}
         onPhaseChange={setPhase}
       >
         <span aria-hidden />

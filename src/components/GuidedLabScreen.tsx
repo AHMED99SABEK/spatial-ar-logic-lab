@@ -94,7 +94,8 @@ export function GuidedLabScreen() {
       <HandInputBridge
         videoRef={videoRef}
         onFrame={(frame) => handFrameEmitterRef.current?.(frame)}
-        active={handActive}
+        cameraEnabled={handActive}
+        trackingEnabled={handActive}
       >
         <div ref={canvasHostRef} className="absolute inset-0">
           <LabScene

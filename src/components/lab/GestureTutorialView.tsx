@@ -313,7 +313,8 @@ export function GestureTutorialView({
       <HandInputBridge
         videoRef={videoRef}
         onFrame={(frame) => handFrameEmitterRef.current?.(frame)}
-        active={cameraStatus === "active"}
+        cameraEnabled={cameraStatus === "active"}
+        trackingEnabled={cameraStatus === "active"}
         onPhaseChange={setPhase}
       >
         <span aria-hidden />
