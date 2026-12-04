@@ -68,6 +68,64 @@ export function stagingSlotForIndex(index: number): [number, number, number] {
   return [...slot] as [number, number, number];
 }
 
+// --- Batch B: pre-populated virtual component tray ---------------------------
+//
+// One authoritative inventory model for the guided lesson: the two required
+// ICs (AND, XOR) start the session ALREADY in a labelled virtual tray beside
+// / below the board; the learner grabs them directly (pinch, touch, mouse).
+// The tray geometry is derived from the SAME board-local space as sockets so
+// hit testing, dragging and snapping keep working unchanged (Batch A).
+
+/** Stable, deterministic instance ids for the guided lesson inventory. */
+export const INVENTORY_IDS = {
+  and: "inventory-AND",
+  xor: "inventory-XOR",
+} as const;
+
+/** Board-local height of the tray chips (matches the staging height). */
+export const TRAY_Y = BOARD_PLANE_Y + 0.35;
+
+/**
+ * Tray arrangement for the current canvas aspect.
+ *  - "beside": a column right of the board — only when it fits the viewport.
+ *  - "below": a row in front of the board's near edge (narrow portrait).
+ *
+ * The threshold is projection-derived (see trayLayout tests): with the
+ * production camera (0, 4.4, 0.5 looking at the workspace home, fov 50,
+ * WORKSPACE_TILT_RAD), a right column at x = +2.05 projects past NDC x = 1
+ * below aspect ≈ 0.75, so the layout switches to the below-board row on
+ * phone portrait and uses the column whenever the viewport is wide enough
+ * (landscape, desktop, tablets in landscape).
+ */
+export const TRAY_ASPECT_THRESHOLD = 0.75;
+
+export type TrayArrangement = "beside" | "below";
+
+export interface TrayLayout {
+  arrangement: TrayArrangement;
+  /** Chip positions in board-local space, keyed by inventory id. */
+  slotAnd: [number, number, number];
+  slotXor: [number, number, number];
+}
+
+export function trayLayoutForAspect(aspect: number): TrayLayout {
+  if (aspect >= TRAY_ASPECT_THRESHOLD) {
+    return {
+      arrangement: "beside",
+      slotAnd: [2.05, TRAY_Y, 0.5],
+      slotXor: [2.05, TRAY_Y, -0.5],
+    };
+  }
+  return {
+    arrangement: "below",
+    slotAnd: [-0.62, TRAY_Y, 1.55],
+    slotXor: [0.62, TRAY_Y, 1.55],
+  };
+}
+
+/** Visual footprint of one tray pad (board-local units). */
+export const TRAY_PAD_SIZE = { width: 1.0, depth: 0.62 } as const;
+
 /** Snap radius for release validation, in board-local units. */
 export const SNAP_RADIUS = 0.55;
 

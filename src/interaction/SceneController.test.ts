@@ -124,20 +124,22 @@ describe("SceneController — grab/drag/release (SDD 7.2)", () => {
 
   it("invalid gate near a socket records an invalid outcome and returns to staging", () => {
     const deps = makeDeps();
-    deps.hitTest = vi.fn((): HitTestResult => ({ target: { kind: "component", id: "gate-XOR-0" }, depth: 3 }));
-    // Drag the XOR gate to the exact position of gate_slot_1 before release.
+    // Batch B03: XOR cannot be GRABBED before AND is placed (lesson order),
+    // so the wrong-gate path is exercised with an AND over slot 2.
+    deps.hitTest = vi.fn((): HitTestResult => ({ target: { kind: "component", id: "gate-AND-0" }, depth: 3 }));
+    // Drag the AND gate to the exact position of gate_slot_2 before release.
     deps.pointerToWorld = vi.fn(
       (p: { x: number; y: number }, planeY: number): [number, number, number] => {
-        if (p.x < 0.4) return [0, planeY, 0]; // slot 1 anchor
+        if (p.x < 0.4) return [2, planeY, 0]; // slot 2 anchor
         return [3, planeY, 1];
       }
     );
     const controller = new SceneController(deps);
-    controller.spawnGate("XOR", [3, 0, 1], "gate-XOR-0");
+    controller.spawnGate("AND", [3, 0, 1], "gate-AND-0");
     const { events } = collect(controller);
 
     controller.handleFrame(frame(0.9, 0.5, true, 100), EMPTY); // grab at staging
-    controller.handleFrame(frame(0.2, 0.5, true, 110), EMPTY); // drag onto slot 1
+    controller.handleFrame(frame(0.2, 0.5, true, 110), EMPTY); // drag onto slot 2
     controller.handleFrame(frame(0.2, 0.5, false, 120), EMPTY); // release
 
     const placement = events.find((e) => e.type === "placement");
@@ -260,15 +262,17 @@ describe("SceneController — grab/drag/release (SDD 7.2)", () => {
 
   it("emits invalid-flash on a rejected drop before the placement event", () => {
     const deps = makeDeps();
-    deps.hitTest = vi.fn((): HitTestResult => ({ target: { kind: "component", id: "gate-XOR-0" }, depth: 3 }));
+    // Batch B03: lesson order blocks grabbing XOR before AND — exercise the
+    // wrong-gate flash with AND over slot 2 instead.
+    deps.hitTest = vi.fn((): HitTestResult => ({ target: { kind: "component", id: "gate-AND-0" }, depth: 3 }));
     deps.pointerToWorld = vi.fn(
       (p: { x: number; y: number }, planeY: number): [number, number, number] => {
-        if (p.x < 0.4) return [0, planeY, 0]; // slot 1 anchor
+        if (p.x < 0.4) return [2, planeY, 0]; // slot 2 anchor
         return [3, planeY, 1];
       }
     );
     const controller = new SceneController(deps);
-    controller.spawnGate("XOR", [3, 0, 1], "gate-XOR-0");
+    controller.spawnGate("AND", [3, 0, 1], "gate-AND-0");
     const { events } = collect(controller);
 
     controller.handleFrame(frame(0.9, 0.5, true, 100), EMPTY);

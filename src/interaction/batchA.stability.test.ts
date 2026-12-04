@@ -568,6 +568,8 @@ describe("A04: component selection and dragging", () => {
       pointerToWorld: worldAt,
     });
     controller.spawnGate("XOR", [1.1, 0.35, 1.3], "g2");
+    // Batch B03: AND already placed (slot 1 occupied) — XOR is grabbable.
+    const occupancy: SocketOccupancy = { gate_slot_1: "AND", gate_slot_2: null };
     const socketWorld = new THREE.Vector3(...SOCKET_ANCHORS[1].position).applyMatrix4(matrices.board);
     const ndc = socketWorld.clone().project(PROJ_CAMERA);
     // Grab with the pointer ON the gate's projected position (a real
@@ -575,9 +577,9 @@ describe("A04: component selection and dragging", () => {
     // projected position.
     const gateWorld = new THREE.Vector3(1.1, 0.35, 1.3).applyMatrix4(matrices.board);
     const gateNdc = gateWorld.clone().project(PROJ_CAMERA);
-    controller.handleFrame(pointer(gateNdc.x, gateNdc.y, true, 1000, "pointer"), EMPTY);
-    controller.handleFrame(pointer(ndc.x, ndc.y, true, 1100, "pointer"), EMPTY);
-    controller.handleFrame(pointer(ndc.x, ndc.y, false, 1200, "pointer"), EMPTY);
+    controller.handleFrame(pointer(gateNdc.x, gateNdc.y, true, 1000, "pointer"), occupancy);
+    controller.handleFrame(pointer(ndc.x, ndc.y, true, 1100, "pointer"), occupancy);
+    controller.handleFrame(pointer(ndc.x, ndc.y, false, 1200, "pointer"), occupancy);
     const gate = controller.getState().components[0];
     const d = Math.hypot(
       gate.position[0] - SOCKET_ANCHORS[1].position[0],
@@ -822,22 +824,24 @@ describe("A05: input ownership and cancellation", () => {
   it("invalid placement returns the component to staging (snap validation NOT weakened)", () => {
     // Direct stub mapping (the production projection math is covered by
     // boardSpace tests): grab pointer maps exactly onto the component's
-    // position (offset 0), the drag pointer maps onto socket 1.
+    // position (offset 0), the drag pointer maps onto socket 2.
+    // Batch B03: lesson order refuses an XOR grab while slot 1 is empty,
+    // so the wrong-gate drop is exercised with AND over slot 2.
     const staging: [number, number, number] = [3, 0.35, 1];
     const controller = new SceneController({
       socketAnchors: SOCKET_ANCHORS,
       snapRadius: SNAP_RADIUS,
       hitTest: () => ({ target: { kind: "component", id: "gx" }, depth: 1 }),
       pointerToWorld: (p: { x: number; y: number }): [number, number, number] => {
-        if (p.x < 0.4) return [...SOCKET_ANCHORS[0].position] as [number, number, number];
+        if (p.x < 0.4) return [...SOCKET_ANCHORS[1].position] as [number, number, number];
         return [...staging] as [number, number, number];
       },
     });
-    controller.spawnGate("XOR", staging, "gx");
+    controller.spawnGate("AND", staging, "gx");
     const events: SceneEvent[] = [];
     controller.subscribe((e) => events.push(e));
     controller.handleFrame(pointer(0.9, 0.5, true, 1000, "hand", 0.9), EMPTY); // grab at staging
-    controller.handleFrame(pointer(0.2, 0.5, true, 1100, "hand", 0.9), EMPTY); // drag onto socket 1
+    controller.handleFrame(pointer(0.2, 0.5, true, 1100, "hand", 0.9), EMPTY); // drag onto socket 2
     controller.handleFrame(pointer(0.2, 0.5, false, 1200, "hand", 0.9), EMPTY); // release
     const placement = events.find((e) => e.type === "placement");
     expect(placement?.type === "placement" && placement.outcome.kind).toBe("invalid");

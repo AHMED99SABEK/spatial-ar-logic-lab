@@ -150,6 +150,14 @@ export type SceneEvent =
       type: "invalid-flash";
       targetId: string;
       reason: string;
+    }
+  | {
+      /** Batch B03: a grab was attempted on a locked (lesson-order) inventory
+       *  component. Surfaces the why-it's-locked explanation; no state
+       *  changed. targetId identifies the refused component. */
+      type: "component-locked";
+      targetId: string;
+      gateType: GateType;
     };
 
 /** Vertical NDC band re-exported for hosts that normalize scene transforms
@@ -238,12 +246,17 @@ export class SceneController {
     });
   }
 
-  /** Spawn a new gate instance in staging (SDD 6.4). */
+  /** Spawn a new gate instance in staging (SDD 6.4).
+   *  Idempotent per id (Batch B04): a component with the same id is never
+   *  duplicated — reissuing a spawn for an existing instance is a no-op, so
+   *  repeated button presses, rerenders and StrictMode double-invocations
+   *  cannot mint duplicates. */
   spawnGate(
     gateType: GateType,
     stagingPosition: [number, number, number],
     id: string
   ): string {
+    if (this.findComponent(id)) return id;
     const component: ComponentEntity = {
       id,
       gateType,
@@ -256,11 +269,156 @@ export class SceneController {
     return id;
   }
 
+  /**
+   * Batch B (B01/B02/B06): move an UNPLACED component's home slot (its
+   * staging position, and its position unless it is mid-drag) — used when
+   * the responsive tray switches arrangement. A held or locked component is
+   * never teleported (B05: no interrupting active drags).
+   */
+  setComponentStaging(id: string, stagingPosition: [number, number, number]): void {
+    const component = this.findComponent(id);
+    if (!component || component.locked) return;
+    component.stagingPosition = [...stagingPosition] as [number, number, number];
+    const drag = this.state.activeDrag;
+    const held =
+      drag !== null && drag.target.kind === "component" && drag.target.id === id;
+    if (!held) {
+      component.position = [...stagingPosition] as [number, number, number];
+      this.emit({
+        type: "transform",
+        command: { target: { kind: "component", id }, position: [...stagingPosition], phase: "move" },
+      });
+    }
+  }
+
   removeComponent(id: string): void {
     this.state = {
       ...this.state,
       components: this.state.components.filter((c) => c.id !== id),
     };
+  }
+
+  /**
+   * Batch B04/B05: the UI's spawn-command entry point. Refuses duplicates
+   * (placed or unplaced instance of the type already exists) and lesson
+   * order (XOR before AND) — a pressed tile can therefore never mint a
+   * second copy. Returns the id of the created instance, or null when
+   * refused. The caller decides fallback behavior (e.g. highlighting the
+   * existing instance instead).
+   */
+  requestInventorySpawn(
+    gateType: GateType,
+    stagingPosition: [number, number, number],
+    id: string,
+    occupancy: SocketOccupancy
+  ): string | null {
+    if (this.spawnBlocked(gateType, occupancy)) return null;
+    return this.spawnGate(gateType, stagingPosition, id);
+  }
+
+  /**
+   * Batch B (B04): guided-order duplicate guard. At most one instance per
+   * required gate type, and a gate whose socket is already filled is never
+   * re-spawned. Returns true when the spawn must be refused.
+   */
+  private spawnBlocked(gateType: GateType, occupancy: SocketOccupancy): boolean {
+    // Placed gates never respawn (socket filled — the placed instance IS
+    // the one instance), and the lesson inventory is one-per-type: no
+    // existing instance of the type → no second copy. Non-lesson gate
+    // types (OR/NOT harness path) follow the same one-instance rule.
+    if ((Object.values(occupancy) as string[]).some((g) => g === gateType)) {
+      return true;
+    }
+    return this.state.components.some((c) => c.gateType === gateType);
+  }
+
+  /**
+   * Batch B03: true when the guided lesson order holds this gate type back
+   * (AND pending → XOR not grabbable yet). Sockets already filled never
+   * count — that case is "placed", not "locked".
+   */
+  private lessonOrderLocks(
+    gateType: GateType,
+    occupancy: SocketOccupancy
+  ): boolean {
+    if (gateType !== "XOR") return false;
+    return occupancy.gate_slot_1 === null;
+  }
+
+  /**
+   * Batch B01: ONE authoritative inventory — exactly the required gates,
+   * never more. Idempotent: removes extraneous duplicates of the required
+   * types and (re)creates missing instances at their tray slots without
+   * touching existing components (held or placed ones keep their state).
+   * When a required gate's socket is already filled but no component
+   * exists (restart with persisted occupancy, or a sync racing the
+   * placement event), the instance is created AT its socket, locked — the
+   * socket occupancy is the authority, and a placed gate must never
+   * respawn in the tray. Returns the ids that exist after synchronization.
+   */
+  syncInventory(
+    placements: ReadonlyArray<{
+      id: string;
+      gateType: "AND" | "XOR";
+      stagingPosition: [number, number, number];
+    }>,
+    occupancy: SocketOccupancy
+  ): string[] {
+    // Drop duplicates of a required type beyond the authoritative instance,
+    // and any non-required stray a legacy spawn path may have minted.
+    this.state = {
+      ...this.state,
+      components: this.state.components.filter((c) => {
+        if (c.gateType !== "AND" && c.gateType !== "XOR") return true;
+        const placement = placements.find((p) => p.gateType === c.gateType);
+        if (c.id === placement?.id) return true;
+        // A component of a required type but with a different id is a stray
+        // duplicate UNLESS it is placed in its socket (occupancy matches).
+        return (Object.values(occupancy) as string[]).some((g) => g === c.gateType);
+      }),
+    };
+    for (const placement of placements) {
+      const placedSocketId = (Object.keys(occupancy) as Array<keyof SocketOccupancy>).find(
+        (socketId) => occupancy[socketId] === placement.gateType
+      );
+      const existing = this.findComponent(placement.id);
+      if (existing) {
+        if (placedSocketId) {
+          // Reconcile: occupancy says placed — the instance lives in its
+          // socket, locked, whatever its interim state was.
+          const anchor = this.deps.socketAnchors.find(
+            (a) => a.socketId === placedSocketId
+          );
+          if (anchor && !existing.locked) {
+            existing.position = [...anchor.position] as [number, number, number];
+            existing.yaw = anchor.allowedYaw;
+            existing.locked = true;
+          }
+        } else {
+          // Keep the authoritative slot as the home, without teleporting a
+          // held component (B05).
+          this.setComponentStaging(placement.id, placement.stagingPosition);
+        }
+        continue;
+      }
+      if (placedSocketId) {
+        // Missing instance for a FILLED socket: create it AT the socket,
+        // locked (placed gates never respawn in the tray).
+        const anchor = this.deps.socketAnchors.find((a) => a.socketId === placedSocketId);
+        if (anchor) {
+          this.spawnGate(placement.gateType, [...anchor.position] as [number, number, number], placement.id);
+          const created = this.findComponent(placement.id);
+          if (created) {
+            created.position = [...anchor.position] as [number, number, number];
+            created.yaw = anchor.allowedYaw;
+            created.locked = true;
+          }
+        }
+        continue;
+      }
+      this.spawnGate(placement.gateType, placement.stagingPosition, placement.id);
+    }
+    return this.state.components.map((c) => c.id);
   }
 
   /** Apply an input frame from any source (hand or pointer). */
@@ -447,17 +605,33 @@ export class SceneController {
 
     if (hit.target.kind === "component") {
       const component = this.findComponent(hit.target.id);
-      if (!component || component.locked) {
+      if (!component) {
         e.blocked = true;
         return;
       }
-      // A gate occupying a socket is locked in place for the lesson; the
-      // socket occupancy is the authority the UI reports.
+      if (component.locked) {
+        e.blocked = true;
+        return;
+      }
+      // Batch B03: XOR (and any lesson-order-locked gate) stays visible in
+      // the tray but cannot be grabbed prematurely — the refusal carries the
+      // component id so the UI can explain the locked state. Locked means
+      // placed-in-socket OR held back by the guided order (gate type placed
+      // in NO socket yet while another required gate is still pending).
       const placedInSocket = (Object.values(occupancy) as string[]).some(
         (gate) => gate === component.gateType
       );
       if (placedInSocket) {
         e.blocked = true;
+        return;
+      }
+      if (this.lessonOrderLocks(component.gateType, occupancy)) {
+        e.blocked = true;
+        this.emit({
+          type: "component-locked",
+          targetId: component.id,
+          gateType: component.gateType,
+        });
         return;
       }
     } else {

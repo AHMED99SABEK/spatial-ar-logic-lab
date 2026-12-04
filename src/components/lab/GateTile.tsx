@@ -1,7 +1,7 @@
 import { Check, Lock } from "lucide-react";
 import { useT } from "../../i18n";
 import type { GateType } from "../../types/circuit";
-import { spawnGate } from "./lessonFlow";
+import { highlightInventoryGate } from "./lessonFlow";
 import type { RefObject } from "react";
 
 /**
@@ -11,10 +11,14 @@ import type { RefObject } from "react";
  * both sides and the gate symbol (D-shape / lens shape) inside — the same
  * vocabulary as schematic diagrams, not a generic app icon.
  *
- * States derive from store socket occupancy only:
- *  - placed: the gate's socket is filled (circuit-green, checked, disabled)
- *  - available: ready to spawn (teal highlight — the primary action)
- *  - locked: the other gate is still pending (muted, lock icon, disabled)
+ * Batch B05: the ICs are PRE-POPULATED in the 3D virtual tray, so the tile
+ * no longer spawns a copy — pressing it asks the scene to SELECT/reveal the
+ * existing instance (amber pulse). If the valid unplaced instance is
+ * missing, the scene may restore exactly one. States derive from store
+ * socket occupancy only:
+ *  - placed: the gate's socket is filled (circuit-green, checked)
+ *  - available: grab the chip in the tray (teal highlight — primary action)
+ *  - locked: the other gate is still pending (muted, lock icon, explains)
  */
 function ChipGlyph({ gate, state }: { gate: GateType; state: "placed" | "available" | "locked" }) {
   const stroke =
@@ -70,9 +74,10 @@ export function GateTile({
 
   return (
     <button
-      onClick={() => available && spawnGate(canvasHostRef.current, gateType)}
-      disabled={!available}
-      aria-disabled={!available}
+      // B05: always clickable (also when placed/locked) — the press asks the
+      // scene to SELECT the existing instance / explain the state; it can
+      // never mint a duplicate copy.
+      onClick={() => highlightInventoryGate(canvasHostRef.current, gateType)}
       aria-label={`${t(`workspace.hud.gateName.${key}`)} — ${stateLabel}`}
       className={`group flex min-h-16 flex-1 items-center gap-2.5 rounded-md border px-2.5 py-2 text-left
         transition-colors focus-visible:outline-2 focus-visible:outline-primary focus-visible:outline-offset-2

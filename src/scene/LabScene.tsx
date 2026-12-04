@@ -35,11 +35,14 @@ import {
   SOCKET_ANCHORS,
   WORKSPACE_HOME,
   WORKSPACE_TILT_RAD,
-  stagingSlotForIndex,
+  INVENTORY_IDS,
+  trayLayoutForAspect,
 } from "./boardLayout";
 import { CircuitBoard } from "./CircuitBoard";
 import { GateModule, type GateVisualState } from "./GateModule";
+import { InventoryTray, slotStateFor } from "./InventoryTray";
 import { WorkspaceHandle, type HandleVisualState } from "./WorkspaceHandle";
+import { useT } from "../i18n";
 import { bindContextLossRecovery } from "./sceneResources";
 import {
   handFrameToViewport,
@@ -186,6 +189,19 @@ export function LabScene({
   const [snapHintSocket, setSnapHintSocket] = useState<SocketId | null>(null);
   const [workspace, setWorkspace] = useState({ position: [...WORKSPACE_HOME] as [number, number, number], yaw: 0 });
   const [contextLost, setContextLost] = useState(false);
+  // Batch B02: canvas aspect drives the responsive tray arrangement. Read
+  // from the canvas element (the interactive area — not the window) and
+  // tracked through resize events by the SceneBridge below.
+  const [canvasAspect, setCanvasAspect] = useState(0);
+  /** B03: id of the inventory component whose locked grab was just refused
+   *  (drives the why-locked caption in the scene and the tray hint). */
+  const [lockedNoticeId, setLockedNoticeId] = useState<string | null>(null);
+  /** B05: id of the inventory component the tray tile/button highlighted
+   *  (attention pulse); clears after a few seconds. */
+  const [highlightId, setHighlightId] = useState<string | null>(null);
+  /** B05: the spawn command consumed a RESTORE (missing unplaced instance
+   *  re-created) vs a REFUSAL (existing instance highlighted). */
+  const [restoredNotice, setRestoredNotice] = useState<string | null>(null);
 
   // P0.02: live board matrices — recompute whenever the workspace moves or
   // rotates. The controller and drag mapping convert through boardInverse
@@ -195,8 +211,33 @@ export function LabScene({
     [workspace.position, workspace.yaw]
   );
 
+  // --- Batch B: pre-populated inventory (B01/B02/B04) ----------------------
+  // The tray layout is derived from the LIVE canvas aspect (responsive:
+  // beside-board when wide, below-board on narrow phones). Until the canvas
+  // reports its size, the below-board row is the safe default (it fits
+  // every aspect); the sync effect re-homes slots when the real aspect
+  // arrives. 0-aspect guard keeps first paint deterministic.
+  const trayLayout = useMemo(
+    () => trayLayoutForAspect(canvasAspect > 0 ? canvasAspect : 0.42),
+    [canvasAspect]
+  );
+  const trayPlacements = useMemo(
+    () => [
+      {
+        id: INVENTORY_IDS.and,
+        gateType: "AND" as const,
+        stagingPosition: trayLayout.slotAnd,
+      },
+      {
+        id: INVENTORY_IDS.xor,
+        gateType: "XOR" as const,
+        stagingPosition: trayLayout.slotXor,
+      },
+    ],
+    [trayLayout]
+  );
+
   const controllerRef = useRef<SceneController | null>(null);
-  const spawnCounter = useRef(0);
   // A04: scene-graph change announcer (set by SceneBridge once the canvas
   // exists) — spawn fires it to refresh the interactive-object cache.
   const canvasAnnounceRef = useRef<(() => void) | null>(null);
@@ -231,6 +272,50 @@ export function LabScene({
     onHandCancelRegister?.(cancel);
     return () => onHandCancelRegister?.(null);
   }, [controller, onHandCancelRegister]);
+
+  /**
+   * B01/B07: ONE authoritative inventory synchronization — seeds the AND
+   * and XOR ICs on mount, keeps them exactly-one-per-type after any store
+   * transition (placement unlock, Build/Test switch, camera/mirror change
+   * causing rerenders, StrictMode double-mount) and re-homes slots when
+   * the tray arrangement changes. Placed gates never respawn in the tray
+   * (the controller's syncInventory refuses); the store's socket occupancy
+   * stays the single progression authority. StrictMode-safe: the effect is
+   * idempotent (same controller, same placements → no change).
+   */
+  useEffect(() => {
+    const occupancy = useAppStore.getState().sockets;
+    controller.syncInventory(trayPlacements, occupancy);
+    // Mirror the controller's (possibly corrected) entity list into the
+    // visual layer: add missing instances, drop strays the sync removed.
+    const authoritative = controller.getState().components;
+    setComponents((cs) => {
+      const byId = new Map(cs.map((c) => [c.id, c]));
+      return authoritative.map((c) => {
+        const visual = byId.get(c.id);
+        return {
+          id: c.id,
+          gateType: c.gateType,
+          position: [...c.position] as [number, number, number],
+          yaw: c.yaw,
+          state: visual?.state ?? "idle",
+          dragging: visual?.dragging ?? false,
+        };
+      });
+    });
+    // A04 requirement 6: the announce fires AFTER this setState commits (the
+    // components-keyed effect below re-announces post-mount anyway).
+  }, [controller, trayPlacements, sockets]);
+
+  // A04 requirement 6: newly spawned gates must be selectable IMMEDIATELY.
+  // This effect is keyed on the components list and runs AFTER React has
+  // mounted the new GateModule group into the three.js scene graph — the
+  // announce is therefore strictly post-mount (a pre-mount announce would
+  // refresh the cache against a scene that lacks the gate). The bridge's
+  // 1 s sweep remains as a backstop.
+  useEffect(() => {
+    canvasAnnounceRef.current?.();
+  }, [components]);
 
   useEffect(() => {
     const clearFlash = (id: string) => {
@@ -315,6 +400,19 @@ export function LabScene({
         );
         clearFlash(event.targetId);
       }
+      if (event.type === "component-locked") {
+        // B03: a grab on a lesson-locked inventory chip was refused — show
+        // the why-locked notice on that chip and its tray pad. Transient,
+        // like the invalid flash; cleared by a timeout.
+        setLockedNoticeId(event.targetId);
+        const noticeKey = `lock:${event.targetId}`;
+        const existing = flashTimers.current.get(noticeKey);
+        if (existing) clearTimeout(existing);
+        flashTimers.current.set(
+          noticeKey,
+          setTimeout(() => setLockedNoticeId((cur) => (cur === event.targetId ? null : cur)), 2600)
+        );
+      }
     };
     const unsubscribe = controller.subscribe(onEvent);
     return () => {
@@ -325,43 +423,93 @@ export function LabScene({
   }, [controller, onPlacementOutcome, setSocketGate, workspace.yaw]);
 
   // --- Command channel (spawn / reset) ------------------------------------
+  /**
+   * Batch B05: the tray tiles/buttons no longer SPAWN copies — the
+   * inventory is pre-populated. A spawn-gate command now means "make the
+   * requested IC grabbable and draw attention to it":
+   *  - Existing unplaced instance → highlight it (amber pulse) + notice.
+   *  - Placed / lesson-locked → highlight + explanation, never a copy.
+   *  - Missing unplaced instance (defensive restore, allowed by the brief)
+   *    → recreate at its tray slot, at most one.
+   * The command therefore can never mint a duplicate (B04) and never
+   * interrupts an active drag (this path only READS controller state; the
+   * highlight is a visual flag on an idle chip).
+   */
   const handleCommand = useCallback(
     (command: SceneCommand) => {
       if (command.type === "spawn-gate") {
-        // Lesson-order guard (D021 Task A): XOR may not spawn before the AND
-        // objective is satisfied. Socket occupancy stays the honest circuit
-        // state — the out-of-order gate simply never enters the scene.
-        if (
-          command.gateType === "XOR" &&
-          useAppStore.getState().sockets.gate_slot_1 === null
-        ) {
+        const gateType = command.gateType;
+        const occupancy = useAppStore.getState().sockets;
+        const inventoryId =
+          gateType === "AND" ? INVENTORY_IDS.and : gateType === "XOR" ? INVENTORY_IDS.xor : null;
+
+        // Non-lesson gate types (OR/NOT harness path) keep the legacy
+        // one-instance spawn behavior via the guarded request.
+        if (inventoryId === null) {
+          const index = controller.getState().components.length;
+          const id = `gate-${gateType}-${index}`;
+          const staging: [number, number, number] = index % 2 === 0
+            ? trayPlacements[0].stagingPosition
+            : trayPlacements[1].stagingPosition;
+          const created = controller.requestInventorySpawn(gateType, staging, id, occupancy);
+          if (created) {
+            setComponents((cs) => [
+              ...cs,
+              { id, gateType, position: [...staging], yaw: 0, state: "idle", dragging: false },
+            ]);
+          }
           return;
         }
-        // Duplicate-spawn guard: a gate already occupying its socket is
-        // never re-spawned, so progression/occupancy cannot double-count.
-        const occupied = (Object.values(useAppStore.getState().sockets) as string[]).some(
-          (gate) => gate === command.gateType
-        );
-        if (occupied) return;
-        const index = spawnCounter.current++;
-        const id = `gate-${command.gateType}-${index}`;
-        const staging = stagingSlotForIndex(index);
-        controller.spawnGate(command.gateType, staging, id);
-        setComponents((cs) => [
-          ...cs,
-          { id, gateType: command.gateType, position: staging, yaw: 0, state: "idle", dragging: false },
-        ]);
-        // A04 requirement 6: the cache refresh is triggered by the
-        // components-keyed effect BELOW (post-commit), not here — an
-        // announce in this handler would traverse a scene that does not
-        // contain the gate yet (setComponents commits on the NEXT render).
+
+        const placement = trayPlacements.find((p) => p.gateType === gateType);
+        const placed = (Object.values(occupancy) as string[]).some((g) => g === gateType);
+        const existing = controller
+          .getState()
+          .components.find((c) => c.id === inventoryId && !c.locked);
+        if (placed || existing) {
+          // B05: select/reveal — highlight the existing instance; no new
+          // instance is ever created.
+          setHighlightId(inventoryId);
+          const timerKey = `hl:${inventoryId}`;
+          const existingTimer = flashTimers.current.get(timerKey);
+          if (existingTimer) clearTimeout(existingTimer);
+          flashTimers.current.set(
+            timerKey,
+            setTimeout(() => setHighlightId((cur) => (cur === inventoryId ? null : cur)), 2600)
+          );
+          return;
+        }
+        // Defensive restore (B05): the valid unplaced inventory instance is
+        // missing — recreate at its tray slot, at most one.
+        if (placement) {
+          controller.spawnGate(gateType, placement.stagingPosition, inventoryId);
+          setComponents((cs) => [
+            ...cs,
+            {
+              id: inventoryId,
+              gateType,
+              position: [...placement.stagingPosition] as [number, number, number],
+              yaw: 0,
+              state: "idle",
+              dragging: false,
+            },
+          ]);
+          setRestoredNotice(inventoryId);
+          const timerKey = `rs:${inventoryId}`;
+          const existingTimer = flashTimers.current.get(timerKey);
+          if (existingTimer) clearTimeout(existingTimer);
+          flashTimers.current.set(
+            timerKey,
+            setTimeout(() => setRestoredNotice((cur) => (cur === inventoryId ? null : cur)), 2600)
+          );
+        }
       }
       if (command.type === "reset-workspace") {
         controller.resetWorkspace();
         setWorkspace({ position: [...WORKSPACE_HOME] as [number, number, number], yaw: 0 });
       }
     },
-    [controller]
+    [controller, trayPlacements]
   );
 
   // A04 requirement 6: newly spawned gates must be selectable IMMEDIATELY.
@@ -408,6 +556,23 @@ export function LabScene({
 
   const highlightSocket =
     lessonPhase === "place-and" ? "gate_slot_1" : lessonPhase === "place-xor" ? "gate_slot_2" : null;
+
+  // Batch B: tray slot states derive from the AUTHORITATIVE socket
+  // occupancy (the same source the tiles read) plus the transient
+  // highlight/lock notices driven by scene events.
+  const t = useT();
+  // B05: restoredNotice drives a highlight pulse on the restored chip so the
+  // learner sees where it reappeared (same visual channel as a tile press).
+  const effectiveHighlightId = restoredNotice ?? highlightId;
+  const andSlotState = slotStateFor("AND", sockets, effectiveHighlightId === INVENTORY_IDS.and);
+  const xorSlotState = slotStateFor("XOR", sockets, effectiveHighlightId === INVENTORY_IDS.xor);
+  const gateLocked = (id: string, state: GateVisualState): GateVisualState => {
+    if (state === "grabbed" || state === "snap-ok" || state === "snap-bad" || state === "invalid-flash") {
+      return state; // live interaction always wins visually
+    }
+    if (lockedNoticeId === id) return "invalid-flash"; // refused grab → visible pulse
+    return state;
+  };
 
   return (
     <div className="absolute inset-0 overflow-hidden">
@@ -465,18 +630,36 @@ export function LabScene({
             highlightSocket={highlightSocket}
             snapHintSocket={snapHintSocket}
           />
+          <InventoryTray
+            layout={trayLayout}
+            andState={andSlotState}
+            xorState={xorSlotState}
+            label={t("workspace.inventory")}
+            lockedCaption={t("workspace.trayLocked")}
+          />
           <WorkspaceHandle state={handleState} />
-          {components.map((c) => (
-            <GateModule
-              key={c.id}
-              gateType={c.gateType}
-              position={c.position}
-              yaw={c.yaw}
-              state={c.state}
-              interactionId={c.id}
-              animating={!c.dragging}
-            />
-          ))}
+          {components.map((c) => {
+            // Batch B03: a lesson-locked (not-yet-unlocked) inventory chip
+            // renders dimmed with the inventory-locked state so it reads as
+            // visible-but-not-grabbable; the tray's LOCKED caption explains.
+            const isLessonLocked =
+              !snapHintSocket && // no live drag feedback to override
+              c.id === INVENTORY_IDS.xor &&
+              sockets.gate_slot_1 === null &&
+              c.state === "idle";
+            return (
+              <GateModule
+                key={c.id}
+                gateType={c.gateType}
+                position={c.position}
+                yaw={c.yaw}
+                state={isLessonLocked ? "inventory-locked" : gateLocked(c.id, c.state)}
+                interactionId={c.id}
+                animating={!c.dragging}
+                lockedOpacity={isLessonLocked ? 0.55 : undefined}
+              />
+            );
+          })}
         </group>
         <SceneBridge
           controller={controller}
@@ -486,6 +669,7 @@ export function LabScene({
           canvasElRef={canvasElRef}
           canvasAnnounceRef={canvasAnnounceRef}
           repositionMode={repositionMode}
+          onAspectChange={setCanvasAspect}
         />
       </Canvas>
       {contextLost && (
@@ -576,6 +760,7 @@ function SceneBridge({
   canvasElRef,
   canvasAnnounceRef,
   repositionMode,
+  onAspectChange,
 }: {
   controller: SceneController;
   /** P0.02: live board matrices from LabScene (recomputed on move/rotate). */
@@ -589,6 +774,9 @@ function SceneBridge({
   canvasAnnounceRef: React.MutableRefObject<(() => void) | null>;
   /** A04: hover/handle visuals track the reposition affordance. */
   repositionMode: boolean;
+  /** Batch B02: reports the canvas width/height ratio so LabScene can pick
+   *  the responsive tray arrangement (beside vs below the board). */
+  onAspectChange: (aspect: number) => void;
 }) {
   const { camera, scene, gl } = useThree();
   // Q017 P0-3: drive the controller's time-based cancellation every frame —
@@ -600,12 +788,24 @@ function SceneBridge({
     controller.tick(performance.now());
   });
   // Q012 P0: expose the canvas element to LabScene's hand-mapping builder.
+  // Batch B02: a ResizeObserver reports the LIVE canvas aspect so the tray
+  // arrangement follows orientation/window changes (portrait ↔ landscape).
   useEffect(() => {
     canvasElRef.current = gl.domElement;
-    return () => {
-      if (canvasElRef.current === gl.domElement) canvasElRef.current = null;
+    const el = gl.domElement;
+    const report = () => {
+      const w = el.clientWidth || el.width;
+      const h = el.clientHeight || el.height;
+      if (w > 0 && h > 0) onAspectChange(w / h);
     };
-  }, [gl, canvasElRef]);
+    report();
+    const observer = new ResizeObserver(report);
+    observer.observe(el);
+    return () => {
+      observer.disconnect();
+      if (canvasElRef.current === el) canvasElRef.current = null;
+    };
+  }, [gl, canvasElRef, onAspectChange]);
   const raycaster = useMemo(() => new THREE.Raycaster(), []);
   const interactiveCache = useRef<THREE.Object3D[]>([]);
   const lastPointer = useRef<{ x: number; y: number }>({ x: 0.5, y: 0.5 });
