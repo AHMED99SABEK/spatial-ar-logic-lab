@@ -2,16 +2,25 @@
  * HandInputBridge — Member 2. Connects Member 3's vision pipeline to the
  * scene through the frozen InteractionFrame contract (Q003 mailbox answer).
  *
- * Responsibilities (scene side of the Day 4 integration):
- *  - own the <video> element used for both camera preview and inference
- *  - start CameraService + HandTrackerService, mirror their status into the
- *    store so Member 1's HUD can render tracking state
- *  - forward every emitted frame into LabScene's handFrameEmitterRef
- *  - render the hand reticle (SDD §4.4) from the same frames
- *  - degrade to touch-only on any failure — the lesson stays playable
+ * Q014 lifecycle model (P0 demo blocker repair):
+ *  - CAMERA and TRACKING are separate concerns inside this component. The
+ *    camera stream is attached to the <video> and PLAYING as soon as
+ *    camera.start() resolves — never gated on MediaPipe initialization
+ *    (the old code attached srcObject only inside tracker.start(), so a
+ *    slow/failed/stranded tracker left a connected-but-dead preview).
+ *  - Every start runs under a monotonically increasing session generation.
+ *    A stale async completion (late getUserMedia, late tracker init) checks
+ *    its generation before touching state or resources, so an abandoned
+ *    start can never clobber a newer session's video/stream/status.
+ *  - Cleanup is generation-scoped: a stale session releases only the
+ *    resources IT created. Teardown always stops the CURRENT generation's
+ *    services plus the inference loop, and clears srcObject + ref slots.
+ *  - Phases are honest: idle → starting (camera requested) → camera-only
+ *    (preview live, tracker unavailable) → tracking (preview + inference).
+ *    "camera active" status is only set after playback succeeds.
  *
- * This component deliberately does NOT render lesson UI; Member 1 hosts it
- * inside their lab screen and passes children through.
+ * The bridge never starts the camera without the host's explicit action
+ * (SDD §2.3). It deliberately does NOT render lesson UI; Member 1 hosts it.
  */
 
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -20,6 +29,11 @@ import { HandTrackerService } from "../vision/HandTrackerService";
 import { useAppStore } from "../store/useAppStore";
 import type { InteractionFrame } from "../types/interaction";
 import { HandReticle } from "./HandReticle";
+import {
+  runHandSession,
+  teardownHandSession,
+  type SessionPhase,
+} from "./handSession";
 import type { ViewportMapping } from "./handViewport";
 
 export interface HandInputBridgeProps {
@@ -31,11 +45,11 @@ export interface HandInputBridgeProps {
   /** When true, start camera + tracking; when false, stop everything.
    *  The bridge owns the full lifecycle; toggling is idempotent. */
   active: boolean;
-  onPhaseChange?: (phase: "idle" | "starting" | "tracking" | "touch-only") => void;
+  onPhaseChange?: (phase: BridgePhase) => void;
   children?: React.ReactNode;
 }
 
-type BridgePhase = "idle" | "starting" | "tracking" | "touch-only";
+export type BridgePhase = SessionPhase;
 
 export function HandInputBridge({
   videoRef,
@@ -56,6 +70,9 @@ export function HandInputBridge({
   onFrameRef.current = onFrame;
   const latestFrameRef = useRef<InteractionFrame | null>(null);
   const [reticleTick, setReticleTick] = useState(0);
+  /** Q014: monotonically increasing session id. Every async continuation
+   *  captures it and must re-own it before touching shared state. */
+  const generationRef = useRef(0);
 
   // D027: one shared video→viewport mapping (mirror + cover crop) for BOTH
   // the reticle position and the interaction ray (LabScene consumes it
@@ -81,83 +98,123 @@ export function HandInputBridge({
     [onPhaseChange]
   );
 
-  // Lifecycle driven by the `active` prop: start when it turns on, stop when
-  // it turns off. The bridge never starts the camera without the host's
-  // explicit action (SDD §2.3: request camera only after user intent).
+  /**
+   * Teardown for the CURRENT session's resources (Q014): delegates to the
+   * handSession teardown (stop services, detach srcObject, clear the video
+   * ref slot), then clears the local service refs and transient state.
+   * Safe to call when nothing is running.
+   */
+  const stopEverything = useCallback(() => {
+    teardownHandSession(
+      cameraRef.current,
+      trackerRef.current,
+      videoElRef.current,
+      {
+        detachPreview: (video) => {
+          video.srcObject = null;
+        },
+        onVideoElement: (v) => {
+          if (v === null && videoRef.current === videoElRef.current) {
+            videoRef.current = null;
+          }
+          videoElRef.current = v;
+        },
+      }
+    );
+    cameraRef.current = null;
+    trackerRef.current = null;
+    latestFrameRef.current = null;
+    viewportMappingRef.current = null;
+  }, [videoRef]);
+
+  // Lifecycle driven by the `active` prop: start when it turns on, stop
+  // when it turns off. Each activation bumps the generation; StrictMode
+  // double-mount therefore starts two sessions but only the SURVIVING one
+  // (the last mounted effect run) is ever allowed to reach "starting"/
+  // later phases, and the earlier one self-cancels.
   useEffect(() => {
-    let cancelled = false;
+    const generation = ++generationRef.current;
+    const isLive = () => generationRef.current === generation;
 
     if (!active) {
-      trackerRef.current?.stop();
-      cameraRef.current?.stop();
-      if (videoElRef.current && videoRef.current === videoElRef.current) {
-        videoRef.current = null;
-      }
-      videoElRef.current = null;
-      latestFrameRef.current = null;
+      stopEverything();
+      setCameraStatus("idle");
+      // TrackingStatus has no "idle": "unavailable" is the honest stopped
+      // state (nothing is being tracked).
+      setTrackingStatus("unavailable");
       if (phase !== "idle") setPhase("idle");
       return;
     }
 
-    const run = async () => {
-      if (phase === "starting" || phase === "tracking") return;
-      setPhase("starting");
-
-      const video = document.createElement("video");
-      video.playsInline = true;
-      video.muted = true;
-      videoElRef.current = video;
-      videoRef.current = video;
-
-      const camera = new CameraService();
-      cameraRef.current = camera;
-
-      const tracker = new HandTrackerService(camera, {
-        modelAssetPath: "/vision/hand_landmarker.task",
-        wasmBasePath: "/vision/wasm",
-      });
-      trackerRef.current = tracker;
-      tracker.setCallbacks({
-        onStatus: (status) => setTrackingStatus(status),
-        onFrame: (frame) => {
-          if (frame === null) return; // recognizer emits null for skipped frames
+    runHandSession(
+      {
+        camera: (() => {
+          const camera = new CameraService();
+          cameraRef.current = camera;
+          return camera;
+        })(),
+        tracker: (() => {
+          const tracker = new HandTrackerService(cameraRef.current!, {
+            modelAssetPath: "/vision/hand_landmarker.task",
+            wasmBasePath: "/vision/wasm",
+          });
+          trackerRef.current = tracker;
+          return tracker;
+        })(),
+      },
+      {
+        onPhase: setPhase,
+        onCameraStatus: setCameraStatus,
+        onTrackingStatus: setTrackingStatus,
+        onHandFrame: (frame) => {
           onFrameRef.current(frame);
           latestFrameRef.current = frame;
         },
-      });
-
-      try {
-        const stream = await camera.start({
-          onStatus: (status) => setCameraStatus(status),
-        });
-        if (cancelled) return;
-        setCameraStatus("active");
-
-        const ok = await tracker.start(video, stream);
-        if (cancelled) return;
-        if (!ok) {
-          // MediaPipe unavailable: camera preview may still run, but hand
-          // input is off — touch-only.
-          setTrackingStatus("unavailable");
-          setPhase("touch-only");
-          return;
-        }
-        setPhase("tracking");
-      } catch {
-        // Camera denied/unavailable: everything degrades to touch.
-        setTrackingStatus("unavailable");
-        setPhase("touch-only");
-      }
-    };
-    void run();
+        onVideoElement: (video) => {
+          videoElRef.current = video;
+          videoRef.current = video;
+        },
+        attachPreview: async (video, stream) => {
+          video.srcObject = stream;
+          try {
+            await video.play();
+          } catch {
+            // Autoplay rejection: not fatal; the element still holds the
+            // stream (user-gesture contexts play on next interaction).
+          }
+        },
+        detachPreview: (video) => {
+          video.srcObject = null;
+          if (videoRef.current === video) videoRef.current = null;
+          if (videoElRef.current === video) videoElRef.current = null;
+        },
+        createVideo: () => {
+          const video = document.createElement("video");
+          video.playsInline = true;
+          video.muted = true;
+          return video;
+        },
+      },
+      isLive,
+      // Superseded session: handSession already released ITS resources;
+      // clear the shared slots if they still point at the dead session.
+      () => stopEverything()
+    );
 
     return () => {
-      cancelled = true;
+      // Unmount / re-run / deactivate: this generation is dead. Teardown
+      // stops whatever services were registered under it (idempotent).
+      if (isLive()) {
+        stopEverything();
+        setCameraStatus("idle");
+        setTrackingStatus("unavailable");
+        if (phase !== "idle") setPhase("idle");
+      }
     };
     // phase intentionally excluded: re-running on phase changes would
     // restart a live session.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [active, setCameraStatus, setTrackingStatus, setPhase, videoRef]);
+  }, [active, setCameraStatus, setTrackingStatus, setPhase, stopEverything, videoRef]);
 
   // Reticle sampling: pull the latest frame at a UI-friendly rate instead
   // of per-frame React state (SDD §3.5 high-frequency rule). The store

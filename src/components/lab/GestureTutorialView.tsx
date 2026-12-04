@@ -24,7 +24,7 @@ import type { InteractionFrame } from "../../types/interaction";
 type Step = 0 | 1 | 2; // pinch → drag → release
 const STEP_COUNT = 3;
 
-type BridgePhase = "idle" | "starting" | "tracking" | "touch-only";
+type BridgePhase = "idle" | "starting" | "camera-only" | "tracking" | "touch-only";
 
 export function GestureTutorialView({
   onBack,

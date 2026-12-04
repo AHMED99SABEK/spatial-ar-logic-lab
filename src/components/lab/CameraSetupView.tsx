@@ -95,7 +95,10 @@ export function CameraSetupView({
   // Readiness — derived ONLY from the shared derivation (setupEscape.ts,
   // unit-tested; never optimistic).
   const cameraGranted = cameraStatus === "active";
-  const cameraReady = cameraGranted && (phase === "tracking" || phase === "touch-only");
+  // Q014: "camera-only" (preview live, tracker unavailable) also unlocks.
+  const cameraReady =
+    cameraGranted &&
+    (phase === "tracking" || phase === "touch-only" || phase === "camera-only");
   const cameraUnavailable = ["denied", "unavailable", "busy", "interrupted"].includes(
     cameraStatus
   );
