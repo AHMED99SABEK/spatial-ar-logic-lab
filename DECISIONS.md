@@ -783,3 +783,34 @@ follow-up workstreams.
 build succeeds. Real-device re-verification of the corrected mapping
 (reticle on finger, pinch grab/release, lost-hand cancel) is queued with
 Member 3 per Q013 item 4 and must precede the Dec 5 checkpoint claims.
+
+## D031 — 2026-12-04 — Q015 WebXR surface-placement prototype (time-boxed, isolated)
+
+**Context:** Member 4's device evidence (physical Android phone, full
+Chrome): isSessionSupported('immersive-ar') = TRUE — a GO for a time-boxed
+surface-placement proof. Explicitly NOT proof of hit testing, tracking
+stability, or placement.
+
+**Decision:** build an isolated prototype, reachable only at
+`?xr=surface` (query-param gated lazy import in main.tsx — zero impact on
+normal routes, no shared UI touched):
+
+- `src/xr/WebxrSurfacePrototype.ts` — XR orchestration: user-gesture
+  session request (immersive-ar + required hit-test, optional dom-overlay);
+  reticle ONLY on a valid surface hit; tap/select places the lab board at
+  the hit pose in the `local` reference space; anchors deliberately not
+  required (optional per Q015); reposition/reset/exit; cleanup of hit-test
+  source, listeners, render loop and session on ALL paths (including
+  system-initiated end); no second camera stream — MediaPipe does not run
+  during XR (the session owns the camera).
+- `src/xr/XrSurfaceDemo.tsx` — self-contained demo host: capability check,
+  Enter AR (gesture), reticle, select-to-place at physical scale
+  (0.56 m × 0.36 m footprint via 0.2 m/unit), reposition/exit controls.
+- Tests: placement stability (placed pose does not follow new scan hits),
+  no-guess placement (tap without hit is a no-op), unsupported/rejection
+  paths leave no dangling session, idempotent exit, plausible footprint.
+
+**Not claimed:** hand tracking in XR, world anchoring beyond the local
+reference space, DOM overlay availability (checked at runtime, fallback is
+the plain buttons), or production integration — integration plan and
+hardware results to be reported at the Dec 5 checkpoint.
