@@ -4,11 +4,14 @@
  *   1. Capability check (immersive-ar) on load.
  *   2. "Enter AR" (user gesture) → immersive-ar session with hit-test.
  *   3. Reticle only when a valid surface hit exists.
- *   4. Tap/select (Three XR "select" event) places the lab board (scaled
- *      to ~0.56 m footprint) at the hit pose; it stays anchored to the
- *      physical table as the phone moves.
- *   5. Reposition / Exit controls; DOM overlay if supported, plain button
- *      fallback otherwise. Touch/select only — no MediaPipe in XR.
+ *   4. Tap/select (Three XR controller "select" event via attachSelect)
+ *      places the lab board (scaled to ~0.56 m footprint) at the hit pose
+ *      exactly once; placement is locked until explicit reposition.
+ *   5. DOM overlay controls when granted (beforexrselect-guarded); an
+ *      HONEST fallback (on-screen status + system gestures) when not.
+ *   6. Every XR frame renders: proto.onAnimationFrame for hit-test state,
+ *      then renderer.render(scene, camera).
+ * Touch/select only — no MediaPipe in XR.
  */
 
 import { useEffect, useRef, useState } from "react";
@@ -24,6 +27,7 @@ type Capability = "checking" | "supported" | "unsupported";
 
 export function XrSurfaceDemo() {
   const canvasHostRef = useRef<HTMLDivElement>(null);
+  const panelRef = useRef<HTMLDivElement>(null);
   const protoRef = useRef<WebxrSurfacePrototype | null>(null);
   const sceneRef = useRef<{
     renderer: THREE.WebGLRenderer;
@@ -38,21 +42,37 @@ export function XrSurfaceDemo() {
   const [detail, setDetail] = useState("");
   const [inSession, setInSession] = useState(false);
   const [placed, setPlaced] = useState(false);
-  // Select handler must read the prototype without re-registering listeners.
-  const protoLiveRef = useRef<WebxrSurfacePrototype | null>(null);
+  const [overlayGranted, setOverlayGranted] = useState(false);
+
+  // Latest live state for the render loop / select handler (refs so the
+  // listeners never re-register).
+  const liveRef = useRef({
+    proto: null as WebxrSurfacePrototype | null,
+    scene: null as {
+      renderer: THREE.WebGLRenderer;
+      scene: THREE.Scene;
+      camera: THREE.PerspectiveCamera;
+      reticle: THREE.Group;
+      board: THREE.Group;
+    } | null,
+  });
 
   useEffect(() => {
     void WebxrSurfacePrototype.isSupported().then((ok) =>
       setCapability(ok ? "supported" : "unsupported")
     );
     return () => {
-      void protoRef.current?.exit();
+      // Unmount cleanup: exit + dispose releases the session, listeners,
+      // hit-test source and stops the render loop (XR-07).
+      void protoRef.current?.dispose();
       const s = sceneRef.current;
       if (s) {
         s.renderer.setAnimationLoop(null);
         s.renderer.dispose();
       }
       sceneRef.current = null;
+      liveRef.current.proto = null;
+      liveRef.current.scene = null;
     };
   }, []);
 
@@ -102,6 +122,7 @@ export function XrSurfaceDemo() {
     scene.add(board);
 
     sceneRef.current = { renderer, scene, camera, reticle, board };
+    liveRef.current.scene = sceneRef.current;
     return sceneRef.current;
   };
 
@@ -109,21 +130,13 @@ export function XrSurfaceDemo() {
     const s = sceneRef.current ?? buildScene();
     const proto = protoRef.current ?? new WebxrSurfacePrototype();
     protoRef.current = proto;
-    protoLiveRef.current = proto;
+    liveRef.current.proto = proto;
+    liveRef.current.scene = s;
 
-    // Select = tap anywhere in XR (controller 0 = screen on phones).
-    (s.renderer.xr as unknown as {
-      addEventListener: (type: string, fn: () => void) => void;
-    }).addEventListener("select", () => {
-      const live = protoLiveRef.current;
-      if (!live) return;
-      const pose = live.place();
-      if (!pose) return; // tap without a valid surface hit does nothing
-      s.board.position.set(...pose.position);
-      s.board.rotation.y = pose.yaw;
-      s.board.visible = true;
-      setPlaced(true);
-    });
+    // XR-04: register the control panel as the DOM overlay root BEFORE
+    // requestSession — overlay taps are beforexrselect-guarded by the
+    // prototype once the session grants dom-overlay.
+    proto.setOverlayRoot(panelRef.current);
 
     await proto.enter(
       s.renderer as unknown as Parameters<WebxrSurfacePrototype["enter"]>[0],
@@ -134,14 +147,45 @@ export function XrSurfaceDemo() {
         },
         onSessionActive: (active) => {
           setInSession(active);
+          setOverlayGranted(active && proto.domOverlayGranted);
           if (!active) {
+            // System end / exit: clear placement + visibility (Q017 P1-5).
             setPlaced(false);
+            const live = liveRef.current.scene;
+            if (live) {
+              live.board.visible = false;
+              live.reticle.visible = false;
+            }
           }
         },
       }
     );
 
-    // XR render loop: hit-test each frame, drive reticle visibility.
+    // Install loop + select listener ONLY after a successful live entry
+    // (Q017 P1-2/P1-5): enter() resolves with the session installed or
+    // reports error/unsupported through onStatus — wire nothing otherwise.
+    if (proto !== protoRef.current || !proto.isSessionLive) return;
+
+    // Select = tap anywhere in XR (controller 0 = the phone screen).
+    // attachSelect installs ONE handler and places exactly once per
+    // reposition cycle (XR-02/08/09).
+    proto.attachSelect(
+      s.renderer as unknown as Parameters<WebxrSurfacePrototype["attachSelect"]>[0],
+      () => {
+        const live = liveRef.current;
+        const p = live.proto;
+        const scene = live.scene;
+        if (!p || !scene) return;
+        const pose = p.currentPlacedPose;
+        if (!pose) return; // tap without a valid surface hit does nothing
+        scene.board.position.set(...pose.position);
+        scene.board.rotation.y = pose.yaw;
+        scene.board.visible = true;
+        setPlaced(true);
+      }
+    );
+
+    // XR render loop (XR-01): hit-test state first, then RENDER.
     s.renderer.setAnimationLoop((time, frame) => {
       proto.onAnimationFrame(time, frame ? frameAdapter(frame) : null);
       const hit = proto.currentHit;
@@ -152,6 +196,7 @@ export function XrSurfaceDemo() {
       } else {
         s.reticle.visible = false;
       }
+      s.renderer.render(s.scene, s.camera);
     });
   };
 
@@ -170,6 +215,8 @@ export function XrSurfaceDemo() {
       s.reticle.visible = false;
     }
     setPlaced(false);
+    setInSession(false);
+    setOverlayGranted(false);
   };
 
   return (
@@ -177,7 +224,15 @@ export function XrSurfaceDemo() {
       <header className="p-3 text-sm font-medium">
         WebXR surface-placement prototype (Q015)
       </header>
-      <div className="mx-3 rounded-lg border border-black/10 bg-white/70 p-3 text-sm">
+      {/* Control panel — registered as the DOM overlay root. When the
+          session grants dom-overlay, this rides above the camera feed and
+          its taps are beforexrselect-guarded. When NOT granted, it stays a
+          regular page panel and the overlay status below is HONEST about
+          it (no invisible buttons presented as functional). */}
+      <div
+        ref={panelRef}
+        className="mx-3 rounded-lg border border-black/10 bg-white/70 p-3 text-sm"
+      >
         <p>
           Capability:{" "}
           <strong>
@@ -194,8 +249,18 @@ export function XrSurfaceDemo() {
           {detail && ` (${detail})`}
         </p>
         <p>
-          Board: <strong>{placed ? "placed on surface" : "not placed"}</strong>
+          Board: <strong>{placed ? "placed on surface" : "not placed"}</strong> ·
+          overlay:{" "}
+          <strong>
+            {inSession ? (overlayGranted ? "granted (controls visible in AR)" : "NOT granted") : "—"}
+          </strong>
         </p>
+        {inSession && !overlayGranted && (
+          <p className="mt-1 text-xs text-[#B42318]">
+            DOM overlay was not granted: controls are NOT visible inside AR.
+            Tap a surface to place; press the system back gesture to exit.
+          </p>
+        )}
         <p className="mt-1 text-xs opacity-70">
           Touch/select only — hand tracking is suspended during XR (the XR
           session owns the camera).

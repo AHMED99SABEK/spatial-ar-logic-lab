@@ -93,13 +93,31 @@ export interface XrFrameLike {
 
 interface XrHitTestResultLike {
   /** Structural: the real XRHitTestResult.getPose matches (XRPose has
-   *  transform.matrix/orientation); fakes return the same shape. */
-  getPose(space: XRReferenceSpace): {
-    transform: {
-      matrix: Float32Array | number[];
-      orientation: Float32Array | number[];
-    };
-  } | null;
+   *  transform.matrix + orientation as DOMPointReadOnly {x,y,z,w}). */
+  getPose(space: XRReferenceSpace): XrPoseLike | null;
+}
+
+/** Structural XRPose subset. The REAL orientation is a DOMPointReadOnly
+ *  with x/y/z/w properties — NOT an indexed array. The adapter below
+ *  reads both shapes (real DOMPointReadOnly + test fakes). */
+export interface XrPoseLike {
+  transform: {
+    matrix: Float32Array | number[];
+    orientation: DOMPointReadOnly | { x: number; y: number; z: number; w: number } | number[];
+  };
+}
+
+/** Read a quaternion from a DOMPointReadOnly ({x,y,z,w}) or an indexed
+ *  array ([x,y,z,w]) — the real WebXR API provides the former. */
+function readOrientation(
+  o: XrPoseLike["transform"]["orientation"]
+): THREE.Quaternion {
+  if (typeof o === "object" && o !== null && "x" in o) {
+    const p = o as { x: number; y: number; z: number; w: number };
+    return new THREE.Quaternion(p.x, p.y, p.z, p.w);
+  }
+  const a = o as number[];
+  return new THREE.Quaternion(a[0], a[1], a[2], a[3]);
 }
 
 interface XrSessionLike {
@@ -192,7 +210,7 @@ export class WebxrSurfacePrototype {
     if (!isLive()) {
       // Exit/entry raced the request: end the orphaned session (XR-05).
       try {
-        void session.end();
+        void session.end().catch(() => undefined);
       } catch {
         // Already ended.
       }
@@ -284,9 +302,15 @@ export class WebxrSurfacePrototype {
     cb?.onStatus("ended");
   }
 
-  /** Release session-scoped resources (XR-07). Idempotent. */
+  /** Release session-scoped resources (XR-07). Idempotent. Generation-
+   *  guarded: a stale cleanup (from a superseded enter/exit race) must
+   *  never touch a NEWER session's resources (Q017 P1-5). */
   private cleanupSession(generation: number): void {
-    void generation;
+    if (generation !== this.generation) {
+      // A newer generation owns the session/ref spaces/controller now —
+      // this cleanup is stale; do not touch them.
+      return;
+    }
     if (this.hitTestSource) {
       // XR-07: explicitly cancel the hit-test subscription.
       const src = this.hitTestSource as unknown as { cancel?: () => void };
@@ -313,7 +337,7 @@ export class WebxrSurfacePrototype {
         this.sessionEndListener = null;
       }
       try {
-        void this.session.end();
+        void this.session.end().catch(() => undefined);
       } catch {
         // Already ended.
       }
@@ -322,7 +346,10 @@ export class WebxrSurfacePrototype {
     if (this.renderer) {
       this.renderer.xr.enabled = false;
       // Symmetry with setSession(session): Three.js teardown (XR-03).
-      void (this.renderer.xr as { setSession(s: null): Promise<void> }).setSession(null);
+      // Rejection (already torn down / session gone) is handled.
+      void (this.renderer.xr as { setSession(s: null): Promise<void> })
+        .setSession(null)
+        .catch(() => undefined);
       // XR-01/07: the host also stops its own loop; this guarantees the
       // XR loop is not left running after cleanup.
       this.renderer.setAnimationLoop(null);
@@ -351,13 +378,9 @@ export class WebxrSurfacePrototype {
       this.lastHit = null;
       return;
     }
-    const o = pose.transform.orientation;
-    const orientation = new THREE.Quaternion(
-      o[0] as number,
-      o[1] as number,
-      o[2] as number,
-      o[3] as number
-    );
+    // Real WebXR: orientation is a DOMPointReadOnly ({x,y,z,w}), not an
+    // indexed array — readOrientation handles both (fakes may use arrays).
+    const orientation = readOrientation(pose.transform.orientation);
     // XR-10: hit surface must be near-horizontal (tabletop), not a wall.
     const up = new THREE.Vector3(0, 1, 0).applyQuaternion(orientation);
     this.lastHit = {
@@ -387,6 +410,19 @@ export class WebxrSurfacePrototype {
 
   get domOverlayGranted(): boolean {
     return this.domOverlayAvailable;
+  }
+
+  /** True while THIS prototype's session is installed and live — the host
+   *  installs its loop/select wiring only when this is true after enter()
+   *  resolves (Q017 P1-2: never wire a failed/superseded entry). */
+  get isSessionLive(): boolean {
+    return this.session !== null && this.renderer !== null;
+  }
+
+  /** The committed placement pose (null until placed). The host applies it
+   *  exactly once per reposition cycle (XR-09). */
+  get currentPlacedPose(): { position: [number, number, number]; yaw: number } | null {
+    return this.placedPose ? { ...this.placedPose } : null;
   }
 
   /**

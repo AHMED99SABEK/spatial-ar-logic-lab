@@ -516,3 +516,108 @@ describe("Q015 round 2: XR review fixes", () => {
     vi.unstubAllGlobals();
   });
 });
+
+describe("Q017 round 3: real-API orientation + generation-guarded cleanup", () => {
+  it("P1-4: orientation as a DOMPointReadOnly-shaped object ({x,y,z,w}) — the REAL WebXR shape — validates surfaces correctly", async () => {
+    // The real XRHitTestResult.getPose returns XRPose with
+    // transform.orientation being a DOMPointReadOnly (x/y/z/w properties,
+    // NOT indexed). Indexed access silently yields undefined → identity
+    // quaternion → every hit counted as horizontal. readOrientation must
+    // handle the property shape.
+    const tabletopPose = {
+      getPose: () => ({
+        transform: {
+          matrix: new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0.3, -1.1, -0.8, 1]),
+          // DOMPointReadOnly shape: upright tabletop.
+          orientation: { x: 0, y: 0, z: 0, w: 1 },
+        },
+      }),
+    };
+    const wallTilt = Math.acos(0.2); // upY = 0.2 → clearly a wall
+    const wallPose = {
+      getPose: () => ({
+        transform: {
+          matrix: new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0.3, -1.1, -0.8, 1]),
+          // DOMPointReadOnly shape: heavily tilted.
+          orientation: {
+            x: 0,
+            y: 0,
+            z: Math.sin(wallTilt / 2),
+            w: Math.cos(wallTilt / 2),
+          },
+        },
+      }),
+    };
+
+    const makeFrame = (result: unknown): { getHitTestResults: () => unknown[] } => ({
+      getHitTestResults: () => [result] as never,
+    });
+
+    const s = makeSession();
+    const { renderer } = makeRenderer();
+    navigatorResolving(s.session);
+    const h = makeHost();
+    await h.enterWith(renderer);
+
+    // Tabletop via DOMPoint shape → valid hit.
+    h.proto.onAnimationFrame(0, makeFrame(tabletopPose) as never);
+    expect(h.proto.currentHit).not.toBeNull();
+
+    // Wall via DOMPoint shape → non-horizontal, no placeable hit.
+    h.proto.onAnimationFrame(0, makeFrame(wallPose) as never);
+    expect(h.proto.currentHit).toBeNull();
+    expect(h.proto.hitIsNonHorizontal).toBe(true);
+    expect(h.proto.place()).toBeNull();
+
+    await h.proto.exit();
+    vi.unstubAllGlobals();
+  });
+
+  it("P1-5: stale cleanupSession (old generation) never touches the NEWER session's resources", async () => {
+    // Generation sequence: enter (gen1) → exit (gen2, cleanup) → enter
+    // (gen3, new session installed). A late cleanup call carrying gen1
+    // must be ignored — the new session stays live.
+    const s1 = makeSession();
+    const { renderer } = makeRenderer();
+    navigatorResolving(s1.session);
+    const h = makeHost();
+    await h.enterWith(renderer); // gen1 live
+    expect(h.proto.isSessionLive).toBe(true);
+
+    await h.proto.exit(); // gen2: everything released
+    expect(h.proto.isSessionLive).toBe(false);
+
+    // A NEW session on a fresh prototype generation (re-entry).
+    const s2 = makeSession();
+    navigatorResolving(s2.session);
+    await h.enterWith(renderer); // gen3 live
+    expect(h.proto.isSessionLive).toBe(true);
+
+    // (cleanupSession is private; the observable contract is that the
+    // internal generation guard rejects stale cleanup. Exercised via the
+    // orphan-session path: the OLD session's end event fires late —)
+    s1.fireEnd(); // stale end event from the OLD session
+    await tick();
+    // — the NEW session must still be live and untouched.
+    expect(h.proto.isSessionLive).toBe(true);
+
+    await h.proto.exit();
+    vi.unstubAllGlobals();
+  });
+
+  it("P1-2: isSessionLive is false after failed entry (setSession rejection) — host wires nothing", async () => {
+    const s = makeSession();
+    const setSession = deferred<void>();
+    const { renderer } = makeRenderer({ setSession });
+    navigatorResolving(s.session);
+    const h = makeHost();
+    const entering = h.enterWith(renderer);
+    await tick();
+    setSession.reject(new Error("context lost"));
+    await entering;
+
+    expect(h.statuses).toContainEqual(["error", expect.stringContaining("renderer session setup failed")]);
+    expect(h.proto.isSessionLive).toBe(false);
+    vi.unstubAllGlobals();
+  });
+});
