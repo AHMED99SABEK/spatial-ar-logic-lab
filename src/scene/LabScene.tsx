@@ -37,13 +37,15 @@ import {
   WORKSPACE_TILT_RAD,
   INVENTORY_IDS,
   trayLayoutForAspect,
+  BOARD,
 } from "./boardLayout";
 import { CircuitBoard } from "./CircuitBoard";
 import { GateModule, type GateVisualState } from "./GateModule";
 import { InventoryTray, slotStateFor } from "./InventoryTray";
 import { WorkspaceHandle, type HandleVisualState } from "./WorkspaceHandle";
 import { useT } from "../i18n";
-import { bindContextLossRecovery } from "./sceneResources";
+import { bindContextLossRecovery, registerResource } from "./sceneResources";
+import { hoveredGateId, gateStateWithHover } from "./hoverLayout";
 import {
   handFrameToViewport,
   hasValidDimensions,
@@ -222,6 +224,15 @@ export function LabScene({
     a: "idle" | "hover" | "engaged";
     b: "idle" | "hover" | "engaged";
   }>({ a: "idle", b: "idle" });
+  // Batch E01: hovered idle gate (from the controller's hoverTarget) —
+  // presentation-only; live interaction states always win (hoverLayout).
+  const [hoverId, setHoverId] = useState<string | null>(null);
+  // Latest visual component list for the UI-rate hover lookup (kept in a
+  // ref so the sync interval reads fresh data without re-subscribing).
+  const componentsVisualRef = useRef<SceneVisualComponent[]>([]);
+  // Batch E02: previous tray arrangement; a threshold crossing invalidates
+  // board-local drag geometry → cancel active pointer interaction safely.
+  const prevArrangementRef = useRef<"beside" | "below" | null>(null);
 
   // P0.02: live board matrices — recompute whenever the workspace moves or
   // rotates. The controller and drag mapping convert through boardInverse
@@ -241,6 +252,7 @@ export function LabScene({
     () => trayLayoutForAspect(canvasAspect > 0 ? canvasAspect : 0.42),
     [canvasAspect]
   );
+
   const trayPlacements = useMemo(
     () => [
       {
@@ -277,6 +289,27 @@ export function LabScene({
       pointerToWorld: () => [0, 0, 0] as [number, number, number],
     }));
 
+  // Batch E02: a tray-arrangement threshold crossing (portrait ↔ landscape)
+  // invalidates the board-local drag geometry for BOTH input sources — the
+  // tray slots (the drag targets) re-home and the viewport mapping rebuilds
+  // asynchronously. Cancel BOTH pointer and hand interactions on the flip
+  // (review finding: pointer cancellation alone does not guarantee hand
+  // safety — a grabbed object following a stale mapping for one frame could
+  // wrong-snap). Only the in-flight drag is disarmed; placements, circuit
+  // inputs and lesson progress are untouched. Same-side resizes (ordinary
+  // window resizing) do NOT cancel — the predicate fires only on a
+  // threshold crossing.
+  useEffect(() => {
+    if (canvasAspect <= 0) return;
+    const prev = prevArrangementRef.current;
+    const arrangement = trayLayout.arrangement;
+    if (prev !== null && prev !== arrangement) {
+      controller.cancelSource("pointer", "user");
+      controller.cancelSource("hand", "tracking-lost");
+    }
+    prevArrangementRef.current = arrangement;
+  }, [trayLayout, canvasAspect, controller]);
+
   // A02 requirements 3–6: the board is locked by default; movement is
   // permitted only while reposition mode is intentionally enabled. Mode
   // changes during an active handle drag cancel safely (controller-side).
@@ -295,6 +328,9 @@ export function LabScene({
 
   // Batch C01: presentation-only mirror of the controller's switch
   // hover/press state at UI rate (see switchVisual comment above).
+  // Batch E01: the same interval derives the hovered idle gate from the
+  // controller's hoverTarget — hover is presentation-only and never
+  // overrides a live interaction state (see hoverLayout.ts).
   useEffect(() => {
     const sync = () => {
       const s = controller.getState();
@@ -313,6 +349,8 @@ export function LabScene({
       setSwitchVisual((cur) =>
         cur.a === next.a && cur.b === next.b ? cur : next
       );
+      // Batch E01: hover id for idle gates.
+      setHoverId(hoveredGateId(s.hoverTarget, componentsVisualRef.current));
     };
     sync();
     const id = window.setInterval(sync, 100);
@@ -335,23 +373,22 @@ export function LabScene({
     // Mirror the controller's (possibly corrected) entity list into the
     // visual layer: add missing instances, drop strays the sync removed.
     const authoritative = controller.getState().components;
-    setComponents((cs) => {
-      const byId = new Map(cs.map((c) => [c.id, c]));
-      return authoritative.map((c) => {
-        const visual = byId.get(c.id);
-        return {
-          id: c.id,
-          gateType: c.gateType,
-          position: [...c.position] as [number, number, number],
-          yaw: c.yaw,
-          state: visual?.state ?? "idle",
-          dragging: visual?.dragging ?? false,
-        };
-      });
+    const byId = new Map(components.map((c) => [c.id, c]));
+    componentsVisualRef.current = authoritative.map((c) => {
+      const visual = byId.get(c.id);
+      return {
+        id: c.id,
+        gateType: c.gateType,
+        position: [...c.position] as [number, number, number],
+        yaw: c.yaw,
+        state: visual?.state ?? "idle",
+        dragging: visual?.dragging ?? false,
+      };
     });
+    setComponents(componentsVisualRef.current.map((c) => ({ ...c })));
     // A04 requirement 6: the announce fires AFTER this setState commits (the
     // components-keyed effect below re-announces post-mount anyway).
-  }, [controller, trayPlacements, sockets]);
+  }, [controller, trayPlacements, sockets, components]);
 
   // A04 requirement 6: newly spawned gates must be selectable IMMEDIATELY.
   // This effect is keyed on the components list and runs AFTER React has
@@ -673,6 +710,13 @@ export function LabScene({
           rotation={DESK_ROTATION}
           rotation-y={workspace.yaw}
         >
+          {/* Batch E01: soft contact shadow under the board — grounds the
+              workspace against the camera feed / bench backdrop without
+              shadow maps (SDD 7.5 budget). renderOrder keeps it behind. */}
+          <ContactShadow
+            position={[0, -BOARD.thickness / 2 - 0.02, 0]}
+            size={[BOARD.width * 1.28, BOARD.height * 1.5]}
+          />
           <CircuitBoard
             sockets={sockets}
             inputA={inputA}
@@ -709,7 +753,11 @@ export function LabScene({
                 gateType={c.gateType}
                 position={c.position}
                 yaw={c.yaw}
-                state={isLessonLocked ? "inventory-locked" : gateLocked(c.id, c.state)}
+                state={gateStateWithHover(
+                  c.id,
+                  isLessonLocked ? "inventory-locked" : gateLocked(c.id, c.state),
+                  hoverId
+                )}
                 interactionId={c.id}
                 animating={!c.dragging}
                 lockedOpacity={isLessonLocked ? 0.55 : undefined}
@@ -763,6 +811,67 @@ function VideoBackdrop({ videoElement, mirrored }: { videoElement: HTMLVideoElem
   return <div ref={hostRef} className="absolute inset-0" />;
 }
 
+/** Batch E01: one shared soft contact-shadow texture (radial-gradient
+ *  canvas). Cheap fake shadows ground the board and gates WITHOUT shadow
+ *  maps — the SDD 7.5 performance budget stays intact. Registered in the
+ *  scene resource registry for explicit disposal. */
+let CONTACT_SHADOW_TEXTURE: THREE.CanvasTexture | null = null;
+function contactShadowTexture(): THREE.CanvasTexture {
+  if (CONTACT_SHADOW_TEXTURE) return CONTACT_SHADOW_TEXTURE;
+  const canvas = document.createElement("canvas");
+  canvas.width = 128;
+  canvas.height = 128;
+  const ctx = canvas.getContext("2d");
+  if (ctx) {
+    const g = ctx.createRadialGradient(64, 64, 8, 64, 64, 62);
+    g.addColorStop(0, "rgba(0,0,0,0.38)");
+    g.addColorStop(0.55, "rgba(0,0,0,0.16)");
+    g.addColorStop(1, "rgba(0,0,0,0)");
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, 128, 128);
+  }
+  CONTACT_SHADOW_TEXTURE = registerResource(new THREE.CanvasTexture(canvas));
+  return CONTACT_SHADOW_TEXTURE;
+}
+
+/** Shared shadow material — same lifetime as the shared texture (E04). */
+let CONTACT_SHADOW_MATERIAL: THREE.MeshBasicMaterial | null = null;
+function contactShadowMaterial(texture: THREE.CanvasTexture): THREE.MeshBasicMaterial {
+  if (CONTACT_SHADOW_MATERIAL) return CONTACT_SHADOW_MATERIAL;
+  CONTACT_SHADOW_MATERIAL = registerResource(
+    new THREE.MeshBasicMaterial({
+      map: texture,
+      transparent: true,
+      opacity: 0.42,
+      depthWrite: false,
+      toneMapped: false,
+    })
+  );
+  return CONTACT_SHADOW_MATERIAL;
+}
+
+/** One shadow blob: a horizontal plane slightly above the given surface.
+ *  The material is SHARED (one per app, cached with the texture) — repeated
+ *  scene mounts re-use it instead of leaking registry entries (E04 review
+ *  fix). Per-instance opacity is applied through mesh-level color
+ *  multiplication is not needed here: the single board shadow uses the
+ *  shared default opacity. */
+function ContactShadow({
+  position,
+  size,
+}: {
+  position: [number, number, number];
+  size: [number, number];
+}) {
+  const texture = useMemo(() => contactShadowTexture(), []);
+  const material = useMemo(() => contactShadowMaterial(texture), [texture]);
+  return (
+    <mesh position={position} rotation={[-Math.PI / 2, 0, 0]} material={material} renderOrder={-1}>
+      <planeGeometry args={size} />
+    </mesh>
+  );
+}
+
 function SceneLights() {
   return (
     <>
@@ -772,7 +881,8 @@ function SceneLights() {
           from three's built-in RoomEnvironment, generated locally at
           runtime (no network, no HDR fetch). Key light from the camera
           side; soft ambient floor keeps the ivory breadboard readable.
-          No shadows (SDD 7.5 perf budget). */}
+          Batch E01: contact shadows are FAKE (gradient planes), not shadow
+          maps — depth grounding without the SDD 7.5 shadow-budget cost. */}
       <RoomEnvironmentSetup />
       <hemisphereLight args={["#f2f4f5", "#3a3f42", 1.1]} />
       <directionalLight position={[0, 6, 4]} intensity={1.3} />

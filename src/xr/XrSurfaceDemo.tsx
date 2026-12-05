@@ -36,6 +36,12 @@ export function XrSurfaceDemo() {
     reticle: THREE.Group;
     board: THREE.Group;
   } | null>(null);
+  // Batch E04: geometries/materials created by buildScene (outside R3F's
+  // declarative ownership) — disposed explicitly on unmount so repeated
+  // mount cycles never leak GPU resources.
+  const breadboardTextureRef = useRef<THREE.CanvasTexture | null>(null);
+  const disposablesRef = useRef<THREE.BufferGeometry[]>([]);
+  const materialDisposablesRef = useRef<THREE.Material[]>([]);
 
   const [capability, setCapability] = useState<Capability>("checking");
   const [status, setStatus] = useState<XrPrototypeStatus>("ready");
@@ -69,12 +75,73 @@ export function XrSurfaceDemo() {
       if (s) {
         s.renderer.setAnimationLoop(null);
         s.renderer.dispose();
+        // Batch E03/E04: REMOVE the canvas the renderer appended to the
+        // host — dispose() alone never detaches the DOM element, so
+        // repeated mount/unmount cycles (route revisit, StrictMode) leaked
+        // one <canvas> per cycle.
+        s.renderer.domElement.remove();
       }
       sceneRef.current = null;
       liveRef.current.proto = null;
       liveRef.current.scene = null;
     };
   }, []);
+
+  // Batch E03/E04: keep the renderer buffer in sync with the host element
+  // (window resize / orientation change). The XR session's projection
+  // layer manages its own framebuffer during immersive-ar; this only
+  // affects the non-XR preview surface.
+  useEffect(() => {
+    const host = canvasHostRef.current;
+    if (!host) return;
+    const onResize = () => {
+      const s = sceneRef.current;
+      if (!s || s.renderer.xr.isPresenting) return;
+      const w = host.clientWidth;
+      const h = host.clientHeight;
+      if (w <= 0 || h <= 0) return;
+      s.renderer.setSize(w, h, false);
+      s.camera.aspect = w / h;
+      s.camera.updateProjectionMatrix();
+    };
+    const observer = new ResizeObserver(onResize);
+    observer.observe(host);
+    window.addEventListener("orientationchange", onResize);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener("orientationchange", onResize);
+    };
+  }, []);
+
+  /** Batch E01: canvas-drawn breadboard texture (hole grid + rails) for
+   *  the XR stand-in board — one shared instance, disposed with the scene. */
+  const breadboardTexture = () => {
+    if (breadboardTextureRef.current) return breadboardTextureRef.current;
+    const canvas = document.createElement("canvas");
+    canvas.width = 512;
+    canvas.height = 320;
+    const ctx = canvas.getContext("2d");
+    if (ctx) {
+      ctx.fillStyle = "#F5F5F0";
+      ctx.fillRect(0, 0, 512, 320);
+      ctx.fillStyle = "#8f8d85";
+      for (let y = 20; y < 310; y += 16) {
+        for (let x = 20; x < 502; x += 16) {
+          ctx.beginPath();
+          ctx.arc(x, y, 2.2, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+      ctx.fillStyle = "#B42318";
+      ctx.fillRect(0, 6, 512, 6);
+      ctx.fillStyle = "#1D4ED8";
+      ctx.fillRect(0, 308, 512, 6);
+    }
+    const tex = new THREE.CanvasTexture(canvas);
+    breadboardTextureRef.current = tex;
+    materialDisposablesRef.current.push(tex as unknown as THREE.Material);
+    return tex;
+  };
 
   const buildScene = () => {
     const host = canvasHostRef.current!;
@@ -95,26 +162,34 @@ export function XrSurfaceDemo() {
     // Reticle: a flat ring shown only on valid hits.
     const reticle = new THREE.Group();
     reticle.visible = false;
-    const ring = new THREE.Mesh(
-      new THREE.RingGeometry(0.05, 0.07, 32),
-      new THREE.MeshBasicMaterial({ color: 0x27c5d9 })
-    );
+    const ringGeometry = new THREE.RingGeometry(0.05, 0.07, 32);
+    const ringMaterial = new THREE.MeshBasicMaterial({ color: 0x27c5d9 });
+    disposablesRef.current.push(ringGeometry);
+    materialDisposablesRef.current.push(ringMaterial);
+    const ring = new THREE.Mesh(ringGeometry, ringMaterial);
     ring.rotation.x = -Math.PI / 2;
     reticle.add(ring);
     scene.add(reticle);
 
-    // The lab board at prototype scale (simple stand-in geometry — visual
-    // fidelity is NOT the prototype's goal; placement stability is).
+    // Batch E01: the lab board at prototype scale — PCB carrier plus a
+    // canvas-textured breadboard (hole grid + rails) so the placed board
+    // reads as the real lab board. Placement fidelity stays the goal; the
+    // texture is the only realism addition (cheap, no network).
     const board = new THREE.Group();
-    const slab = new THREE.Mesh(
-      new THREE.BoxGeometry(2.8, 0.12, 1.8),
-      new THREE.MeshStandardMaterial({ color: 0x246b45, roughness: 0.6 })
-    );
+    const slabGeometry = new THREE.BoxGeometry(2.8, 0.12, 1.8);
+    const slabMaterial = new THREE.MeshStandardMaterial({ color: 0x246b45, roughness: 0.6 });
+    disposablesRef.current.push(slabGeometry);
+    materialDisposablesRef.current.push(slabMaterial);
+    const slab = new THREE.Mesh(slabGeometry, slabMaterial);
     slab.position.y = 0.06;
-    const bb = new THREE.Mesh(
-      new THREE.BoxGeometry(2.2, 0.05, 1.2),
-      new THREE.MeshStandardMaterial({ color: 0xf5f5f0, roughness: 0.75 })
-    );
+    const bbGeometry = new THREE.BoxGeometry(2.2, 0.05, 1.2);
+    const bbMaterial = new THREE.MeshStandardMaterial({
+      map: breadboardTexture(),
+      roughness: 0.75,
+    });
+    disposablesRef.current.push(bbGeometry);
+    materialDisposablesRef.current.push(bbMaterial);
+    const bb = new THREE.Mesh(bbGeometry, bbMaterial);
     bb.position.y = 0.15;
     board.add(slab, bb);
     board.scale.setScalar(xrBoardScale());
