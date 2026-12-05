@@ -244,6 +244,8 @@ trackingOff: "Penjejakan tangan dimatikan — teruskan dengan Seterusnya, atau g
       },
       slotLabel: "Slot {number}",
     },
+    cameraEnable: "Aktifkan kamera",
+    cameraDisable: "Nyahaktifkan kamera",
     handTrackingOn: "Aktifkan penjejakan tangan",
     handTrackingOff: "Nyahaktifkan penjejakan tangan",
     repositionUnlock: "Buka kunci kedudukan papan",

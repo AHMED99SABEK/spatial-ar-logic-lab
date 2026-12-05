@@ -211,3 +211,54 @@ describe("TutorialPracticeController — isolation and reset", () => {
     expect(importLines).not.toMatch(/useAppStore|LessonEngine|SceneController|localPersistence/);
   });
 });
+
+
+describe("Batch F — fresh engagement and loss recovery", () => {
+  it("rejects a pinch already held on first observation", () => {
+    const c = new TutorialPracticeController();
+    const { spawn } = DEFAULT_PRACTICE_CONFIG;
+    c.update(frame({ ...spawn, grab: true }));
+    expect(c.actionStats().grabs).toBe(0);
+    c.update(frame({ ...spawn }));
+    c.update(frame({ ...spawn, grab: true }));
+    expect(c.actionStats().grabs).toBe(1);
+  });
+  it("does not acquire when an empty pinch moves onto the object", () => {
+    const c = new TutorialPracticeController();
+    const { spawn, target } = DEFAULT_PRACTICE_CONFIG;
+    c.update(frame({ ...target }));
+    c.update(frame({ ...target, grab: true }));
+    c.update(frame({ ...spawn, grab: true }));
+    expect(c.actionStats().grabs).toBe(0);
+  });
+  it("does not interpret an open hand after a lost frame as release", () => {
+    const c = new TutorialPracticeController();
+    const { spawn, target } = DEFAULT_PRACTICE_CONFIG;
+    c.update(frame({ ...spawn }));
+    c.update(frame({ ...spawn, grab: true }));
+    c.update(frame({ ...target, grab: true }));
+    c.update(null);
+    c.update(frame({ ...target }));
+    expect(c.isCompleted()).toBe(false);
+    expect(c.actionStats()).toMatchObject({ successes: 0, cancels: 1 });
+  });
+  it("requires a new open hand after explicit cancellation", () => {
+    const c = new TutorialPracticeController();
+    const { spawn } = DEFAULT_PRACTICE_CONFIG;
+    c.update(frame({ ...spawn }));
+    c.update(frame({ ...spawn, grab: true }));
+    c.cancel();
+    c.update(frame({ ...spawn, grab: true }));
+    expect(c.actionStats().grabs).toBe(1);
+  });
+  it("keeps one successful result until reset", () => {
+    const c = new TutorialPracticeController();
+    performValidRelease(c);
+    const { target } = DEFAULT_PRACTICE_CONFIG;
+    c.update(frame({ ...target }));
+    c.update(frame({ ...target, grab: true }));
+    c.update(frame({ ...target }));
+    expect(c.state().phase).toBe("success");
+    expect(c.actionStats().successes).toBe(1);
+  });
+});

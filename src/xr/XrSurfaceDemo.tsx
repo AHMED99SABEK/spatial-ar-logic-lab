@@ -70,7 +70,9 @@ export function XrSurfaceDemo() {
     return () => {
       // Unmount cleanup: exit + dispose releases the session, listeners,
       // hit-test source and stops the render loop (XR-07).
-      void protoRef.current?.dispose();
+      const proto = protoRef.current;
+      protoRef.current = null;
+      void proto?.dispose();
       const s = sceneRef.current;
       if (s) {
         s.renderer.setAnimationLoop(null);
@@ -81,6 +83,12 @@ export function XrSurfaceDemo() {
         // one <canvas> per cycle.
         s.renderer.domElement.remove();
       }
+      for (const geometry of disposablesRef.current) geometry.dispose();
+      for (const material of materialDisposablesRef.current) material.dispose();
+      breadboardTextureRef.current?.dispose();
+      disposablesRef.current = [];
+      materialDisposablesRef.current = [];
+      breadboardTextureRef.current = null;
       sceneRef.current = null;
       liveRef.current.proto = null;
       liveRef.current.scene = null;
@@ -139,7 +147,6 @@ export function XrSurfaceDemo() {
     }
     const tex = new THREE.CanvasTexture(canvas);
     breadboardTextureRef.current = tex;
-    materialDisposablesRef.current.push(tex as unknown as THREE.Material);
     return tex;
   };
 

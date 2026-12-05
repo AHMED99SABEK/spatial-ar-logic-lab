@@ -1,4 +1,4 @@
-import { Home, Lock, Move, RotateCcw, Hand } from "lucide-react";
+import { Home, Lock, Move, RotateCcw, Hand, Camera, CameraOff } from "lucide-react";
 import { useT } from "../../i18n";
 import { useAppStore } from "../../store/useAppStore";
 import { Dialog, DialogClose, DialogContent, DialogTrigger, Button, Tooltip } from "../ui";
@@ -32,6 +32,8 @@ const controlClass = `
 export function WorkspaceToolbar({
   onExit,
   onReset,
+  cameraActive,
+  onToggleCamera,
   handActive,
   onToggleHand,
   repositionMode,
@@ -40,6 +42,8 @@ export function WorkspaceToolbar({
 }: {
   onExit: () => void;
   onReset: () => void;
+  cameraActive: boolean;
+  onToggleCamera: () => void;
   handActive: boolean;
   onToggleHand: () => void;
   /** A02: current board reposition mode (locked by default). */
@@ -49,26 +53,22 @@ export function WorkspaceToolbar({
 }) {
   const t = useT();
   const cameraStatus = useAppStore((s) => s.cameraStatus);
-  const trackingStatus = useAppStore((s) => s.trackingStatus);
 
-  // Honest toggle state: ON only while hand input is live or genuinely
-  // pending — terminal camera failures (denied/unavailable/interrupted/busy
-  // after a failed start) flip the visual state off even if the session
-  // flag is still set, so the button never claims tracking that cannot
-  // happen. The flag itself stays (a retry attempt may recover).
+  // Toggle labels describe the requested intent; status pills describe
+  // actual hardware status, including failures and temporary hand loss.
   const terminalCamera =
     cameraStatus === "denied" ||
     cameraStatus === "unavailable" ||
     cameraStatus === "interrupted" ||
     cameraStatus === "busy";
-  const handOn =
-    handActive && !terminalCamera && (trackingStatus === "tracking" || trackingStatus === "searching" || trackingStatus === "initializing");
+  const cameraOn = cameraActive && !terminalCamera;
+  const handOn = handActive && !terminalCamera;
 
   return (
     <div className="pointer-events-none absolute inset-x-2 top-2 z-10 flex items-center gap-2
       pt-[env(safe-area-inset-top)]">
       {/* Left cluster: back + title (one compact pill) */}
-      <div className="hud-control pointer-events-auto flex h-11 max-w-[55%] items-center gap-1 pl-1
+      <div className="hud-control pointer-events-auto flex h-11 min-w-0 max-w-[55%] items-center gap-1 pl-1
         pr-2.5 shadow-elevation-2">
         <Dialog>
           <DialogTrigger asChild>
@@ -107,14 +107,31 @@ export function WorkspaceToolbar({
       <div className="ml-auto hidden min-w-0 items-center gap-1.5 sm:flex">{statusPills}</div>
 
       {/* Right cluster: hand tracking + reset */}
-      <div className="pointer-events-auto flex items-center gap-1.5">
+      <div className="pointer-events-auto ml-auto flex shrink-0 items-center gap-1.5">
         <Tooltip
-          content={handOn ? t("workspace.handTrackingOff") : t("workspace.handTrackingOn")}
+          content={cameraActive ? t("workspace.cameraDisable") : t("workspace.cameraEnable")}
           align="end"
         >
           <button
-            aria-label={handOn ? t("workspace.handTrackingOff") : t("workspace.handTrackingOn")}
-            aria-pressed={handOn}
+            aria-label={cameraActive ? t("workspace.cameraDisable") : t("workspace.cameraEnable")}
+            aria-pressed={cameraActive}
+            onClick={onToggleCamera}
+            className={`hud-control ${controlClass} shadow-elevation-2`}
+          >
+            {cameraOn ? (
+              <Camera className="size-5 text-primary" aria-hidden />
+            ) : (
+              <CameraOff className="size-5 text-overlay-text-secondary" aria-hidden />
+            )}
+          </button>
+        </Tooltip>
+        <Tooltip
+          content={handActive ? t("workspace.handTrackingOff") : t("workspace.handTrackingOn")}
+          align="end"
+        >
+          <button
+            aria-label={handActive ? t("workspace.handTrackingOff") : t("workspace.handTrackingOn")}
+            aria-pressed={handActive}
             onClick={onToggleHand}
             className={`hud-control ${controlClass} shadow-elevation-2`}
           >
