@@ -23,10 +23,35 @@ export type LessonPhase =
   | "run-tests"
   | "complete";
 
+/**
+ * Batch D01/D02 — session camera/tracking intents. The ONE source of truth
+ * for the HandInputBridge's split intents; it lives in the store so it
+ * survives view navigation (setup → tutorial → workspace keeps the warm
+ * camera alive; the manager's deferred-release lease reuses the live
+ * bundle when the same intents re-arm on the next screen). These are
+ * INTENTS, not statuses: statuses still come only from the manager.
+ */
+export interface SessionIntents {
+  /** Camera ON/OFF — independent of tracking (modes 1/2/3 of D01). */
+  cameraOn: boolean;
+  /** Hand tracking ON/OFF — never silently turns the camera on. */
+  trackingOn: boolean;
+}
+
+export function sessionModeOf(
+  i: SessionIntents
+): "off" | "camera-only" | "camera-and-tracking" {
+  if (!i.cameraOn) return "off";
+  return i.trackingOn ? "camera-and-tracking" : "camera-only";
+}
+
 interface AppState {
   settings: AppSettings;
   cameraStatus: CameraStatus;
   trackingStatus: TrackingStatus;
+  /** Batch D01/D02: explicit camera/tracking intents (see SessionIntents). */
+  sessionIntents: SessionIntents;
+  setSessionIntents: (patch: Partial<SessionIntents>) => void;
   tutorialSeen: boolean;
   lessonPhase: LessonPhase;
   labMode: LabMode;
@@ -52,6 +77,7 @@ const DEFAULT_SETTINGS: AppSettings = {
   fontSize: "default",
   interaction: "auto",
   cameraFacing: "environment",
+  mirrorMode: "auto",
 };
 
 const DEFAULT_SOCKETS: SocketOccupancy = {
@@ -67,6 +93,9 @@ export const useAppStore = create<AppState>((set) => ({
   settings: persistedPrefs ?? DEFAULT_SETTINGS,
   cameraStatus: "idle",
   trackingStatus: "unavailable",
+  sessionIntents: { cameraOn: false, trackingOn: false },
+  setSessionIntents: (patch) =>
+    set((s) => ({ sessionIntents: { ...s.sessionIntents, ...patch } })),
   tutorialSeen: persistedTutorialSeen,
   lessonPhase: "place-and",
   labMode: "build",

@@ -15,12 +15,12 @@ import { useFrame } from "@react-three/fiber";
 import type { GateType } from "../types/circuit";
 import { GATE_SIZE } from "./boardLayout";
 import { IC, STATE } from "./palette";import { TextLabel } from "./TextLabel";
-import { MODEL_URLS, cloneModelSkin, useModelSkin, type ModelSkin } from "./useModelSkin";
+import { MODEL_URLS, cloneModelSkin, cloneModelSkinWithOpacity, useModelSkin, type ModelSkin } from "./useModelSkin";
 
 // Shared temp vector: no per-frame allocations in the render loop (SDD 7.5).
 const POSITION_TMP = new THREE.Vector3();
 
-export type GateVisualState = "idle" | "hover" | "grabbed" | "snap-ok" | "snap-bad" | "locked" | "invalid-flash";
+export type GateVisualState = "idle" | "hover" | "grabbed" | "snap-ok" | "snap-bad" | "locked" | "invalid-flash" | "inventory-locked";
 
 const GATE_LABEL: Record<GateType, string> = {
   AND: "AND",
@@ -42,15 +42,16 @@ function gateModelUrl(type: GateType): string | null {
 /**
  * Procedural fallback: graphite DIP package with silver leads, notch at
  * the -Z edge. Mirrors the GLB's proportions so a fallback swap is not
- * visually jarring.
+ * visually jarring. `opacity` < 1 renders the inventory-locked dimming.
  */
-function ProceduralDip() {
+function ProceduralDip({ opacity }: { opacity?: number }) {
   const bodyH = 0.1;
+  const transparent = opacity !== undefined;
   return (
     <group>
       <mesh>
         <boxGeometry args={[GATE_SIZE.width, bodyH, GATE_SIZE.depth]} />
-        <meshStandardMaterial color={IC.body} roughness={IC.roughness} metalness={0.1} />
+        <meshStandardMaterial color={IC.body} roughness={IC.roughness} metalness={0.1} transparent={transparent} opacity={opacity ?? 1} />
       </mesh>
       {/* Notch (half-cylinder cut illusion: darker inset at -Z edge) */}
       <mesh position={[0, bodyH / 2 - 0.01, -GATE_SIZE.depth / 2 - 0.005]} rotation={[Math.PI / 2, 0, 0]}>
@@ -70,11 +71,17 @@ function ProceduralDip() {
   );
 }
 
-function ModelSkinNode({ skin }: { skin: ModelSkin }) {
+function ModelSkinNode({ skin, opacity }: { skin: ModelSkin; opacity?: number }) {
   // Clone per mount: multiple gates can share one GLB, and a three.js
   // object can only live under one parent. The clone shares geometry and
-  // materials with the cached root, so memory stays flat.
-  const clone = useMemo(() => cloneModelSkin(skin), [skin]);
+  // materials with the cached root, so memory stays flat. Batch B: when a
+  // clone needs transparency (inventory-locked dimming), its shared
+  // materials are cloned once per mount so the tint never leaks into the
+  // other gate or the cached root.
+  const clone = useMemo(
+    () => (opacity !== undefined ? cloneModelSkinWithOpacity(skin, opacity) : cloneModelSkin(skin)),
+    [skin, opacity]
+  );
   const group = useRef<THREE.Group>(null);
   useEffect(() => {
     const host = group.current;
@@ -96,8 +103,13 @@ export interface GateModuleProps {
   interactionId: string;
   /** True while the user is actively dragging this gate: the transform is
    *  applied 1:1 with no smoothing. When false (placement animation,
-   *  return-to-staging), the gate eases toward `position`/`yaw`. */
+   *  return-to-staging), the gate eases toward `position`/`yaw`.
+   *  Batch B: "inventory-locked" state additionally dims the chip body via
+   *  `lockedOpacity` (the tray's LOCKED caption + neutral pad carry the
+   *  explanation — color is never the only channel, SDD 19.9). */
   animating?: boolean;
+  /** 0–1 body opacity; <1 only for the inventory-locked state. */
+  lockedOpacity?: number;
 }
 
 export function GateModule({
@@ -107,6 +119,7 @@ export function GateModule({
   state = "idle",
   interactionId,
   animating = true,
+  lockedOpacity,
 }: GateModuleProps) {
   const groupRef = useRef<THREE.Group>(null);
   const modelUrl = gateModelUrl(gateType);
@@ -136,7 +149,13 @@ export function GateModule({
   });
 
   const labelAccent =
-    state === "snap-ok" ? STATE.teal : state === "snap-bad" || state === "invalid-flash" ? STATE.red : STATE.labelChip;
+    state === "snap-ok"
+      ? STATE.teal
+      : state === "snap-bad" || state === "invalid-flash"
+        ? STATE.red
+        : state === "inventory-locked"
+          ? STATE.neutral
+          : STATE.labelChip;
 
   return (
     <group
@@ -144,7 +163,11 @@ export function GateModule({
       name={`gate:${interactionId}`}
       userData={{ interactionKind: "component", interactionId, gateType }}
     >
-      {skin ? <ModelSkinNode skin={skin} /> : <ProceduralDip />}
+      {skin ? (
+        <ModelSkinNode skin={skin} opacity={lockedOpacity} />
+      ) : (
+        <ProceduralDip opacity={lockedOpacity} />
+      )}
 
       {/* Readable gate name above the chip (P0.04) — type never depends on
           color/silhouette alone. */}

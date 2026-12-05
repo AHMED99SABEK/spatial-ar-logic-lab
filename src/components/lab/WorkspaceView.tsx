@@ -11,6 +11,7 @@ import { ObjectivePanel } from "./ObjectivePanel";
 import { StatusPills } from "./StatusPills";
 import { ComponentTray } from "./ComponentTray";
 import { createLessonFlow, describeTestResult } from "./lessonFlow";
+import { useSessionIntents } from "./useSessionIntents";
 import { evaluateCircuit } from "../../types/circuit";
 import type { InteractionFrame, PlacementOutcome } from "../../types/interaction";
 
@@ -40,8 +41,6 @@ export function WorkspaceView({ onExit }: { onExit: () => void }) {
   const t = useT();
   const inputA = useAppStore((s) => s.inputA);
   const inputB = useAppStore((s) => s.inputB);
-  const setInputA = useAppStore((s) => s.setInputA);
-  const setInputB = useAppStore((s) => s.setInputB);
   const lessonPhase = useAppStore((s) => s.lessonPhase);
   const labMode = useAppStore((s) => s.labMode);
   const trackingStatus = useAppStore((s) => s.trackingStatus);
@@ -50,13 +49,32 @@ export function WorkspaceView({ onExit }: { onExit: () => void }) {
   const cameraHostRef = useRef<HTMLDivElement>(null);
   // Hand-input re-host (Q001/Day-4 integration): the bridge owns the camera +
   // tracker lifecycle and forwards frames into LabScene's emitter slot.
-  // Hand tracking is opt-in for the session; the touch fallback always works.
+  // Batch D01/D02: the hand toggle binds to the SHARED store intents —
+  // tracking OFF keeps the live camera (camera-only mode), camera OFF
+  // releases media, and intents that survived navigation from setup/
+  // tutorial REUSE the warm camera via the manager's deferred-release
+  // lease instead of reacquiring.
+  const { intents, setTrackingOn } = useSessionIntents(true);
+  const handActive = intents.cameraEnabled && intents.trackingEnabled;
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const handFrameEmitterRef = useRef<((frame: InteractionFrame) => void) | null>(null);
-  const [handActive, setHandActive] = useState(false);
-  // The bridge creates the <video> async (after camera permission); LabScene
-  // must re-render to attach the backdrop. cameraStatus flips to "active"
-  // when the stream starts, which re-renders us — this tick mirrors that.
+  // Batch A A02: board reposition mode — locked by default during normal
+  // Build/Test interaction; enabled only through the explicit toolbar
+  // Reposition/Lock control. Re-enabling the lock cancels an active
+  // handle drag safely (controller-side).
+  const [repositionMode, setRepositionMode] = useState(false);
+  // Batch A A01: the bridge's authoritative resolved mirror flag (actual
+  // camera facing + user override) — the video presentation AND the hand
+  // viewport mapping consume the same value.
+  const [mirrored, setMirrored] = useState(false);
+  // Batch A A05: hand-source input cancellation (mirror change, camera
+  // interruption, tracking toggle-off, unmount). Pointer/touch input is
+  // untouched — the bridge forwards hand frames into the emitter slot,
+  // which routes to the controller; we disarm the hand side here.
+  const handCancelRef = useRef<(() => void) | null>(null);
+  // P0-2: the bridge publishes the manager's live <video> element the
+  // moment it exists or is replaced; this tick re-renders LabScene so
+  // VideoBackdrop adopts it — reactive, never status-driven.
   const [, setVideoTick] = useState(0);
   const [testFeedback, setTestFeedback] = useState<"case1" | "case2" | "other" | null>(null);
   const [feedback, setFeedback] = useState<Feedback>(null);
@@ -157,16 +175,28 @@ export function WorkspaceView({ onExit }: { onExit: () => void }) {
         ? "cameraInterrupted"
         : null;
 
+  /**
+   * C04: ONE authoritative input-toggle action. Every control path — the
+   * conventional A/B screen buttons (onClick below) and the 3D switches
+   * through LabScene's onInputToggle — lands here. State is read from the
+   * store LIVE at commit time (zustand set is synchronous; a stale
+   * `inputA` closure could double-toggle when methods alternate rapidly),
+   * then the lesson flow is notified exactly once and the test feedback
+   * reflects the post-toggle state. No circuit evaluation is duplicated:
+   * outputs, traces, LED, tutor context and lesson progression all derive
+   * from the store + evaluateCircuit + LessonEngine as before.
+   */
   const toggleInput = useCallback(
     (which: "a" | "b") => {
-      if (which === "a") setInputA(inputA ? 0 : 1);
-      else setInputB(inputB ? 0 : 1);
+      const s = useAppStore.getState();
+      if (which === "a") s.setInputA(s.inputA ? 0 : 1);
+      else s.setInputB(s.inputB ? 0 : 1);
       lessonFlow.onTestCombination();
       // Read the store synchronously (zustand set is sync; props lag a render).
-      const s = useAppStore.getState();
-      setTestFeedback(describeTestResult(s.inputA, s.inputB));
+      const after = useAppStore.getState();
+      setTestFeedback(describeTestResult(after.inputA, after.inputB));
     },
-    [inputA, inputB, setInputA, setInputB, lessonFlow]
+    [lessonFlow]
   );
 
   const inTest = labMode === "test" && lessonPhase !== "complete";
@@ -238,7 +268,11 @@ export function WorkspaceView({ onExit }: { onExit: () => void }) {
       <HandInputBridge
         videoRef={videoRef}
         onFrame={(frame) => handFrameEmitterRef.current?.(frame)}
-        active={handActive}
+        cameraEnabled={intents.cameraEnabled}
+        trackingEnabled={intents.trackingEnabled}
+        onMirrorChange={setMirrored}
+        onHandInputCancel={() => handCancelRef.current?.()}
+        onVideoElementChange={() => setVideoTick((n) => n + 1)}
         onPhaseChange={(phase) => {
           if (phase === "idle") setVideoTick((n) => n + 1);
         }}
@@ -246,18 +280,26 @@ export function WorkspaceView({ onExit }: { onExit: () => void }) {
         <div ref={cameraHostRef} className="absolute inset-0" key={sessionKey}>
           <LabScene
             onPlacementOutcome={onPlacementOutcome}
+            onInputToggle={toggleInput}
             handFrameEmitterRef={handFrameEmitterRef}
             videoElement={videoRef.current}
+            mirrored={mirrored}
+            repositionMode={repositionMode}
+            onHandCancelRegister={(cancel) => {
+              handCancelRef.current = cancel;
+            }}
           />
         </div>
       </HandInputBridge>
 
-      {/* Compact floating toolbar: back + title + status pills + hand + reset */}
+      {/* Compact floating toolbar: back + title + status pills + hand + reposition + reset */}
       <WorkspaceToolbar
         onExit={exitLesson}
         onReset={restartSession}
         handActive={handActive}
-        onToggleHand={() => setHandActive((on) => !on)}
+        onToggleHand={() => setTrackingOn(!handActive)}
+        repositionMode={repositionMode}
+        onToggleReposition={() => setRepositionMode((on) => !on)}
         statusPills={<StatusPills />}
       />
 

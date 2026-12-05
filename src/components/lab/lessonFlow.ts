@@ -30,8 +30,16 @@ import type { PlacementOutcome } from "../../types/interaction";
 
 export type GuidedTestStep = 0 | 1 | 2; // 0 = none, 1 = test 1 done, 2 = both done
 
-/** Dispatch a spawn command over the frozen scene-command channel. */
-export function spawnGate(canvasHost: HTMLElement | null, gateType: GateType): void {
+/**
+ * Batch B05: dispatch the (frozen) spawn-gate command — the scene now
+ * interprets it as "select/reveal the existing inventory instance"
+ * (highlight; defensive restore of a missing unplaced instance). Never
+ * creates a duplicate. Kept under the frozen SceneCommand contract.
+ */
+export function highlightInventoryGate(
+  canvasHost: HTMLElement | null,
+  gateType: GateType
+): void {
   const canvas = canvasHost?.querySelector("canvas");
   if (!canvas) return;
   canvas.dispatchEvent(

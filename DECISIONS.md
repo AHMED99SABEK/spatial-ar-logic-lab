@@ -783,3 +783,72 @@ follow-up workstreams.
 build succeeds. Real-device re-verification of the corrected mapping
 (reticle on finger, pinch grab/release, lost-hand cancel) is queued with
 Member 3 per Q013 item 4 and must precede the Dec 5 checkpoint claims.
+
+## D030 — 2026-12-04 — Q014 P0 camera-preview lifecycle repair (preview-first, generation sessions)
+
+**Context:** Member 4's Q014 diagnostic: camera permission granted and
+"active" reported, but the video element showed nothing (srcObject null,
+paused, readyState 0). Root cause: `video.srcObject` was attached only
+inside `HandTrackerService.start()` — i.e. only AFTER MediaPipe
+initialization — so tracker latency/failure/stranding left a connected
+video with no stream. "Camera active" had never meant live footage.
+
+**Decision:** rebuild the bridge lifecycle around two invariants:
+1. **Preview-first:** the stream attaches and plays immediately after
+   `camera.start()` resolves, before any MediaPipe work. Tracker failure
+   degrades to `camera-only` (preview live, touch lesson), never a dead
+   feed.
+2. **Generation-guarded sessions:** every start captures a monotonically
+   increasing session id; async continuations re-check it; superseded
+   sessions release only their own resources; stale callbacks are dropped;
+   teardown is idempotent and detaches srcObject + clears the video slot.
+   StrictMode replay is safe without disabling it.
+
+Orchestration extracted to `src/scene/handSession.ts` with injected
+service interfaces so all rules are unit-tested (handSession.test.ts,
+cancelSafety.test.ts). Phases are honest: idle/starting/camera-only/
+tracking/touch-only; `SetupPhase` gained `camera-only` and both consumer
+views treat it as camera-ready. Member 3's services required zero changes
+(their internal attach is now a redundant-but-harmless idempotent re-attach).
+
+Cancel-safety (Q014 item 6) is pinned by regression: a late grab frame or
+the synthetic loss-release arriving after the grace window cancels to
+staging — it can never commit a placement.
+
+Split-intent camera/tracking API proposed in Q016 (additive props
+`cameraEnabled`/`trackingEnabled` with a deprecated `active` alias);
+implementation waits for Member 1 + Member 3 sign-off.
+
+**Verification:** typecheck strict PASS; 610 tests / 25 files PASS;
+production build PASS. Device acceptance (Q014 items 1–5) pending the
+joint hardware session.
+## D031 — 2026-12-04 — Q015 WebXR surface-placement prototype (time-boxed, isolated)
+
+**Context:** Member 4's device evidence (physical Android phone, full
+Chrome): isSessionSupported('immersive-ar') = TRUE — a GO for a time-boxed
+surface-placement proof. Explicitly NOT proof of hit testing, tracking
+stability, or placement.
+
+**Decision:** build an isolated prototype, reachable only at
+`?xr=surface` (query-param gated lazy import in main.tsx — zero impact on
+normal routes, no shared UI touched):
+
+- `src/xr/WebxrSurfacePrototype.ts` — XR orchestration: user-gesture
+  session request (immersive-ar + required hit-test, optional dom-overlay);
+  reticle ONLY on a valid surface hit; tap/select places the lab board at
+  the hit pose in the `local` reference space; anchors deliberately not
+  required (optional per Q015); reposition/reset/exit; cleanup of hit-test
+  source, listeners, render loop and session on ALL paths (including
+  system-initiated end); no second camera stream — MediaPipe does not run
+  during XR (the session owns the camera).
+- `src/xr/XrSurfaceDemo.tsx` — self-contained demo host: capability check,
+  Enter AR (gesture), reticle, select-to-place at physical scale
+  (0.56 m × 0.36 m footprint via 0.2 m/unit), reposition/exit controls.
+- Tests: placement stability (placed pose does not follow new scan hits),
+  no-guess placement (tap without hit is a no-op), unsupported/rejection
+  paths leave no dangling session, idempotent exit, plausible footprint.
+
+**Not claimed:** hand tracking in XR, world anchoring beyond the local
+reference space, DOM overlay availability (checked at runtime, fallback is
+the plain buttons), or production integration — integration plan and
+hardware results to be reported at the Dec 5 checkpoint.

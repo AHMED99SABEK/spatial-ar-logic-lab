@@ -97,8 +97,19 @@ export const en = {
     finish: "Finish tutorial",
     repeat: "Repeat",
     liveTracking: "Live tracking",
-    trackingOff: "Hand tracking off — advance with Next, or use touch in the lab",
+        practiceStart: "Practice with gestures",
+    practiceResume: "Resume gesture practice",
+    practiceOn: "Stop gesture practice",
+trackingOff: "Hand tracking off — advance with Next, or use touch in the lab",
     recognized: "Recognized",
+    skip: "Skip tutorial",
+    cameraOn: "Camera on",
+    cameraOff: "Camera off",
+    feedback: {
+      trackingLost: "Tracking lost — the practice object returned to its start. Show your hand to try again.",
+      cameraFailed: "Camera problem — recovery: check the camera is not covered or in use, then Retry. The lesson stays fully playable with touch.",
+      trackerFailed: "Hand tracking could not start, but the camera preview keeps working. Use touch controls, or Retry from camera setup.",
+    },
     completeTitle: "Tutorial complete!",
     completeBody:
       "You know the pinch, drag and release gestures. They work the same way on the real logic gates.",
@@ -180,6 +191,9 @@ export const en = {
       complete: "Lesson complete",
     },
     inventory: "Components",
+    trayLocked: "LOCKED — place AND first",
+    switchOn: "ON",
+    switchOff: "OFF",
     spawnAnd: "AND gate",
     spawnXor: "XOR gate",
     gateExpression: { and: "A AND B", xor: "A XOR B" },
@@ -228,6 +242,8 @@ export const en = {
     },
     handTrackingOn: "Enable hand tracking",
     handTrackingOff: "Disable hand tracking",
+    repositionUnlock: "Unlock board position",
+    repositionLock: "Lock board position",
     testHeading: "Test the circuit",
     testProgress: "{done} of 2 test cases verified",
     input: "Input",
@@ -343,6 +359,7 @@ export const en = {
     groups: {
       appearance: "Appearance",
       language: "Language & accessibility",
+      camera: "Camera",
     },
     theme: {
       label: "Theme",
@@ -361,6 +378,14 @@ export const en = {
       small: "Small",
       default: "Default",
       large: "Large",
+    },
+    mirror: {
+      label: "Video mirroring",
+      description:
+        "Auto follows the camera that is actually in use (a laptop's front camera mirrors; a phone's rear camera does not). Force it if the preview feels flipped.",
+      auto: "Auto",
+      mirrored: "Mirrored",
+      unmirrored: "Unmirrored",
     },
   },
   states: {

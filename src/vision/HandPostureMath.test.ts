@@ -3,6 +3,8 @@ import {
   IDENTITY_QUATERNION,
   LM,
   basisToQuaternion,
+  isUsablePointer,
+  isValidLandmarkSet,
   normalizeQuaternion,
   palmBasis,
   palmQuaternion,
@@ -30,34 +32,131 @@ describe("palmScale", () => {
   it("never returns zero for a valid hand", () => {
     expect(palmScale(openHand())).toBeGreaterThan(0);
   });
+
+  it("G02: returns null for a degenerate (near-zero spread) hand", () => {
+    const lms = openHand();
+    // Collapse middle MCP onto the wrist: no usable palm scale.
+    lms[LM.MIDDLE_MCP] = { ...lms[LM.WRIST] };
+    expect(palmScale(lms)).toBeNull();
+  });
 });
 
 describe("pinchMetric", () => {
   it("is near zero for a pinched hand", () => {
-    expect(pinchMetric(pinchedHand())).toBeLessThan(0.05);
+    expect(pinchMetric(pinchedHand())!).toBeLessThan(0.05);
   });
 
   it("is well above release threshold for an open hand", () => {
-    expect(pinchMetric(openHand())).toBeGreaterThan(0.5);
+    expect(pinchMetric(openHand())!).toBeGreaterThan(0.5);
   });
 
   it("decreases monotonically as thumb approaches index", () => {
-    const m1 = pinchMetric(pinchedHandAt(0.5, 0.6));
-    const m2 = pinchMetric(openHand());
+    const m1 = pinchMetric(pinchedHandAt(0.5, 0.6))!;
+    const m2 = pinchMetric(openHand())!;
     expect(m2).toBeGreaterThan(m1);
+  });
+
+  it("G02: pinch metric is palm-size normalized (works at different hand scales)", () => {
+    // A small hand (all coordinates halved around the wrist) and a large
+    // hand (doubled) with the SAME pinch posture produce the same metric.
+    const small = pinchedHandAt(0.4, 0.5).map((lm) => ({
+      x: 0.5 + (lm.x - 0.5) * 0.5,
+      y: 0.9 + (lm.y - 0.9) * 0.5,
+      z: lm.z,
+    }));
+    const large = pinchedHandAt(0.4, 0.5).map((lm) => ({
+      x: 0.5 + (lm.x - 0.5) * 1.8,
+      y: 0.9 + (lm.y - 0.9) * 1.8,
+      z: lm.z,
+    }));
+    const mSmall = pinchMetric(small);
+    const mLarge = pinchMetric(large);
+    expect(mSmall).not.toBeNull();
+    expect(mLarge).not.toBeNull();
+    expect(Math.abs((mSmall as number) - (mLarge as number))).toBeLessThan(1e-9);
+  });
+
+  it("G02: returns null for a degenerate palm (no fake 'open')", () => {
+    const lms = pinchedHand();
+    lms[LM.MIDDLE_MCP] = { ...lms[LM.WRIST] };
+    expect(pinchMetric(lms)).toBeNull();
   });
 });
 
 describe("pinchMidpoint", () => {
   it("is the average of thumb and index tips", () => {
     const lms = pinchedHandAt(0.4, 0.5);
-    const mid = pinchMidpoint(lms);
+    const mid = pinchMidpoint(lms)!;
     expect(mid.x).toBeCloseTo((lms[LM.THUMB_TIP].x + lms[LM.INDEX_TIP].x) / 2, 6);
     expect(mid.y).toBeCloseTo((lms[LM.THUMB_TIP].y + lms[LM.INDEX_TIP].y) / 2, 6);
   });
 
   it("tracks requested pinch position", () => {
     expect(pinchMidpoint(pinchedHandAt(0.7, 0.3))).toEqual({ x: 0.7, y: 0.3 });
+  });
+
+  it("G02: returns null when tips are missing — no invented screen-center pointer", () => {
+    const lms = pinchedHandAt(0.4, 0.5);
+    delete (lms as unknown as Record<number, LandmarkLike>)[LM.THUMB_TIP];
+    expect(pinchMidpoint(lms)).toBeNull();
+  });
+});
+
+interface LandmarkLike {
+  x: number;
+  y: number;
+  z?: number;
+}
+
+describe("G02: isValidLandmarkSet", () => {
+  it("accepts a well-formed 21-point hand", () => {
+    expect(isValidLandmarkSet(openHand())).toBe(true);
+  });
+
+  it("rejects wrong counts", () => {
+    expect(isValidLandmarkSet(openHand().slice(0, 20))).toBe(false);
+    expect(isValidLandmarkSet([])).toBe(false);
+    expect(isValidLandmarkSet(null)).toBe(false);
+    expect(isValidLandmarkSet(undefined)).toBe(false);
+  });
+
+  it("rejects non-finite coordinates", () => {
+    const lms = openHand();
+    lms[8] = { x: NaN, y: 0.5, z: 0 };
+    expect(isValidLandmarkSet(lms)).toBe(false);
+    const lms2 = openHand();
+    lms2[8] = { x: 0.5, y: Infinity, z: 0 };
+    expect(isValidLandmarkSet(lms2)).toBe(false);
+    const lms3 = openHand();
+    lms3[8] = { x: 0.5, y: 0.5, z: NaN };
+    expect(isValidLandmarkSet(lms3)).toBe(false);
+  });
+
+  it("rejects null entries", () => {
+    const lms = openHand() as (LandmarkLike | null)[];
+    lms[8] = null;
+    expect(isValidLandmarkSet(lms as never)).toBe(false);
+  });
+});
+
+describe("G02: isUsablePointer", () => {
+  it("accepts finite in-bounds pointers (with epsilon)", () => {
+    expect(isUsablePointer({ x: 0.5, y: 0.5 })).toBe(true);
+    expect(isUsablePointer({ x: 0, y: 1 })).toBe(true);
+    expect(isUsablePointer({ x: -0.0005, y: 1.0005 })).toBe(true);
+  });
+
+  it("rejects null and non-finite pointers", () => {
+    expect(isUsablePointer(null)).toBe(false);
+    expect(isUsablePointer({ x: NaN, y: 0.5 })).toBe(false);
+    expect(isUsablePointer({ x: 0.5, y: Infinity })).toBe(false);
+  });
+
+  it("rejects genuinely off-screen pointers (never clamped)", () => {
+    expect(isUsablePointer({ x: -0.2, y: 0.5 })).toBe(false);
+    expect(isUsablePointer({ x: 1.4, y: 0.5 })).toBe(false);
+    expect(isUsablePointer({ x: 0.5, y: -0.3 })).toBe(false);
+    expect(isUsablePointer({ x: 0.5, y: 2 })).toBe(false);
   });
 });
 

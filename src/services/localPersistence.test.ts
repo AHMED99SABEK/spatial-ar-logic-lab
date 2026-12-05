@@ -45,6 +45,7 @@ const VALID_PREFS = {
   fontSize: "default" as const,
   interaction: "auto" as const,
   cameraFacing: "environment" as const,
+  mirrorMode: "auto" as const,
 };
 
 const VALID_RECORD: LessonRecord = {
@@ -74,9 +75,25 @@ describe("preference validation", () => {
     ["fontSize", "huge"],
     ["interaction", "voice"],
     ["cameraFacing", "sideways"],
+    ["mirrorMode", "sometimes"],
   ])("rejects out-of-enum %s", (field, badValue) => {
     seed("preferences", { ...VALID_PREFS, [field]: badValue });
     expect(loadPreferences()).toBeNull(); // safe default for the app
+  });
+
+  it("Batch A: legacy preferences without mirrorMode load with mirrorMode='auto'", () => {
+    // Pre-Batch-A stored payloads have no mirrorMode field; the migration
+    // must not discard otherwise-valid preferences.
+    const { mirrorMode: _omit, ...legacy } = VALID_PREFS;
+    seed("preferences", legacy);
+    expect(loadPreferences()).toEqual(VALID_PREFS);
+  });
+
+  it("Batch A: all mirrorMode values round-trip", () => {
+    for (const mode of ["auto", "mirrored", "unmirrored"] as const) {
+      savePreferences({ ...VALID_PREFS, mirrorMode: mode });
+      expect(loadPreferences()?.mirrorMode).toBe(mode);
+    }
   });
 
   it("rejects malformed or obsolete preference payloads", () => {

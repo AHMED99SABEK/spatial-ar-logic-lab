@@ -113,12 +113,38 @@ export function useModelSkin(spec: ModelSkinSpec): ModelSkin | null {
 }
 
 /** Clone a cached skin for exclusive use by one mount. Clones share
- * geometry + material references with the cache (cheap), and skins don't
- * raycast so cloned transforms are purely visual. */
+ *  geometry + material references with the cache (cheap), and skins don't
+ *  raycast so cloned transforms are purely visual. */
 export function cloneModelSkin(skin: ModelSkin): ModelSkin {
   const root = skin.root.clone();
   root.traverse((obj) => {
     obj.raycast = () => {};
+  });
+  return { root, size: skin.size.clone() };
+}
+
+/**
+ * Batch B: clone with per-mount materials and opacity applied — used for
+ * the inventory-locked dimming. Material clones are per-mount so the shared
+ * cache root (and the other gate) never inherits the transparency.
+ */
+export function cloneModelSkinWithOpacity(skin: ModelSkin, opacity: number): ModelSkin {
+  const root = skin.root.clone();
+  root.traverse((obj) => {
+    obj.raycast = () => {};
+    const mesh = obj as THREE.Mesh;
+    if (mesh.isMesh && mesh.material) {
+      const materials = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+      mesh.material = materials.map((m) => {
+        const cloned = m.clone();
+        cloned.transparent = true;
+        cloned.opacity = opacity;
+        return cloned;
+      });
+      if (Array.isArray(mesh.material) && materials.length === 1) {
+        mesh.material = mesh.material[0];
+      }
+    }
   });
   return { root, size: skin.size.clone() };
 }

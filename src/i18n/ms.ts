@@ -101,8 +101,19 @@ export const ms: TranslationKeys = {
     finish: "Selesaikan tutorial",
     repeat: "Ulangi",
     liveTracking: "Penjejakan langsung",
-    trackingOff: "Penjejakan tangan dimatikan — teruskan dengan Seterusnya, atau gunakan sentuhan dalam makmal",
+        practiceStart: "Berlatih dengan gerakan",
+    practiceResume: "Sambung latihan gerakan",
+    practiceOn: "Hentikan latihan gerakan",
+trackingOff: "Penjejakan tangan dimatikan — teruskan dengan Seterusnya, atau gunakan sentuhan dalam makmal",
     recognized: "Dikenali",
+    skip: "Langkau tutorial",
+    cameraOn: "Kamera hidup",
+    cameraOff: "Kamera mati",
+    feedback: {
+      trackingLost: "Penjejakan hilang — objek latihan kembali ke titik mula. Tunjukkan tangan anda untuk cuba lagi.",
+      cameraFailed: "Masalah kamera — pemulihan: pastikan kamera tidak tertutup atau sedang digunakan, kemudian Cuba Semula. Pelajaran tetap boleh dimainkan sepenuhnya dengan sentuhan.",
+      trackerFailed: "Penjejakan tangan tidak dapat dimulakan, tetapi pratonton kamera terus berfungsi. Gunakan kawalan sentuhan, atau Cuba Semula dari persediaan kamera.",
+    },
     completeTitle: "Tutorial selesai!",
     completeBody:
       "Anda telah mengenal pasti gerakan cubit, seret dan lepaskan. Ia berfungsi dengan cara yang sama pada gerbang logik sebenar.",
@@ -184,6 +195,9 @@ export const ms: TranslationKeys = {
       complete: "Pelajaran selesai",
     },
     inventory: "Komponen",
+    trayLocked: "TERKUNCI — letakkan AND dahulu",
+    switchOn: "HIDUP",
+    switchOff: "MATI",
     spawnAnd: "Gerbang AND",
     spawnXor: "Gerbang XOR",
     gateExpression: { and: "A AND B", xor: "A XOR B" },
@@ -232,6 +246,8 @@ export const ms: TranslationKeys = {
     },
     handTrackingOn: "Aktifkan penjejakan tangan",
     handTrackingOff: "Nyahaktifkan penjejakan tangan",
+    repositionUnlock: "Buka kunci kedudukan papan",
+    repositionLock: "Kunci kedudukan papan",
     testHeading: "Uji litar",
     testProgress: "{done} daripada 2 kes ujian disahkan",
     input: "Input",
@@ -347,6 +363,7 @@ export const ms: TranslationKeys = {
     groups: {
       appearance: "Penampilan",
       language: "Bahasa & kebolehcapaian",
+      camera: "Kamera",
     },
     theme: {
       label: "Tema",
@@ -365,6 +382,14 @@ export const ms: TranslationKeys = {
       small: "Kecil",
       default: "Lalai",
       large: "Besar",
+    },
+    mirror: {
+      label: "Cerminan video",
+      description:
+        "Auto mengikut kamera yang benar-benar digunakan (kamera hadapan komputer ribut dicerminkan; kamera belakang telefon tidak). Paksa jika pratonton terasa songsang.",
+      auto: "Auto",
+      mirrored: "Dicerminkan",
+      unmirrored: "Tidak dicerminkan",
     },
   },
   states: {

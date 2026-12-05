@@ -117,8 +117,16 @@ describe("P0.02/Q012-P1: board-local space through the production controller", (
   it("projected socket hit: dragging across the socket's projected NDC produces the socket's board-local position", () => {
     // Project socket 1's board-local position through the board matrix into
     // world, then find the NDC whose ray lands there via the drag mapping.
+    // Batch A grab-offset semantics: the gate is grabbed AT the socket's
+    // board-local anchor (offset ~0), so holding the pointer at the
+    // socket's projected NDC keeps it on the anchor through the release.
     const { controller, boardMatrices } = harness();
-    controller.spawnGate("AND", stagingSlotForIndex(0), "g1");
+    const anchorLocal = SOCKET_ANCHORS[0].position;
+    controller.spawnGate(
+      "AND",
+      [...anchorLocal] as [number, number, number],
+      "g1"
+    );
     const events: unknown[] = [];
     controller.subscribe((e) => events.push(e));
 
@@ -129,8 +137,8 @@ describe("P0.02/Q012-P1: board-local space through the production controller", (
     camera.position.set(0, 0.6, 0.4);
     camera.lookAt(0, -0.8, -4);
     camera.updateMatrixWorld();
-    const anchorLocal = new THREE.Vector3(...SOCKET_ANCHORS[0].position);
-    const ndc = anchorLocal.clone().applyMatrix4(boardMatrices.board).project(camera);
+    const anchorVec = new THREE.Vector3(...SOCKET_ANCHORS[0].position);
+    const ndc = anchorVec.clone().applyMatrix4(boardMatrices.board).project(camera);
     controller.handleFrame(handFrame({ x: ndc.x, y: ndc.y }, true, 1000), EMPTY);
     controller.handleFrame(handFrame({ x: ndc.x, y: ndc.y }, true, 1100), EMPTY);
     controller.handleFrame(handFrame({ x: ndc.x, y: ndc.y }, false, 1200), EMPTY);
@@ -209,15 +217,18 @@ describe("P0.02/Q012-P1: board-local space through the production controller", (
       hitTest: () => ({ target: { kind: "workspace-handle", id: "workspace-perimeter" }, depth: 1 }),
       pointerToWorld: (p) => makePointerToWorld(boardMatrices)(p),
     });
+    // Batch A (A02): reposition mode is required — the board is locked by
+    // default. The drag applies the delta to the grab-start pose.
+    controllerWithHandle.setRepositionEnabled(true);
     controllerWithHandle.handleFrame(handFrame({ x: 0.2, y: 0.2 }, true, 1000), EMPTY);
     expect(controllerWithHandle.getState().activeDrag?.target.kind).toBe("workspace-handle");
     controllerWithHandle.handleFrame(handFrame({ x: 0.3, y: 0.1 }, true, 1100), EMPTY);
     const ws = controllerWithHandle.getState().workspace;
-    // dx = 0.3-0.2 = +0.1 → x += 0.4; dy = 0.1-0.2 = -0.1 → y -= dy*2 = +0.2
-    // (dragging the handle down on screen lifts the board). Both within the
-    // clamp bounds (x ±2.5, y [-1.5, 0.8]).
-    expect(ws.position[0]).toBeCloseTo(WORKSPACE_HOME[0] + 0.4, 5);
-    expect(ws.position[1]).toBeCloseTo(WORKSPACE_HOME[1] + 0.2, 5);
+    // dx = 0.3-0.2 = +0.1 → x += 0.4 → clamped to +0.15; dy = 0.1-0.2 =
+    // -0.1 → y -= dy*2 = +0.2 → clamped to +(-0.7). The Batch A projection
+    // bounds keep the board's usable content on screen.
+    expect(ws.position[0]).toBeCloseTo(0.15, 5);
+    expect(ws.position[1]).toBeCloseTo(-0.7, 5);
     controllerWithHandle.handleFrame(handFrame({ x: 0.3, y: 0.1 }, false, 1200), EMPTY);
     expect(controllerWithHandle.getState().activeDrag).toBeNull();
 

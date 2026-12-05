@@ -1,12 +1,13 @@
-import { Home, RotateCcw, Hand } from "lucide-react";
+import { Home, Lock, Move, RotateCcw, Hand } from "lucide-react";
 import { useT } from "../../i18n";
 import { useAppStore } from "../../store/useAppStore";
 import { Dialog, DialogClose, DialogContent, DialogTrigger, Button, Tooltip } from "../ui";
 
 /**
  * Compact floating top toolbar (Batch 3A §4): back/home, lab title, hand
- * tracking toggle, and reset — one pill on the left, status indicators in
- * between, controls on the right. Replaces the stacked three-row HUD.
+ * tracking toggle, board reposition lock, and reset — one pill on the
+ * left, status indicators in between, controls on the right. Replaces the
+ * stacked three-row HUD.
  *
  * Batch 3A-8 corrections: every control is a real 44px target with hover,
  * pressed and focus-visible feedback (raw buttons here previously had
@@ -14,6 +15,10 @@ import { Dialog, DialogClose, DialogContent, DialogTrigger, Button, Tooltip } fr
  * while hand input is actually possible — after a terminal camera failure
  * it shows OFF so the control never lies about state. The exit and reset
  * confirmations keep their dialogs verbatim.
+ *
+ * Batch A (A02 req. 4): the Reposition/Lock control is the explicit,
+ * styled + translated toggle for board movement — locked by default in
+ * Build/Test; reposition is opt-in per session (never persisted).
  */
 
 /** Shared affordances for the three HUD icon controls. */
@@ -29,12 +34,17 @@ export function WorkspaceToolbar({
   onReset,
   handActive,
   onToggleHand,
+  repositionMode,
+  onToggleReposition,
   statusPills,
 }: {
   onExit: () => void;
   onReset: () => void;
   handActive: boolean;
   onToggleHand: () => void;
+  /** A02: current board reposition mode (locked by default). */
+  repositionMode: boolean;
+  onToggleReposition: () => void;
   statusPills: React.ReactNode;
 }) {
   const t = useT();
@@ -112,6 +122,27 @@ export function WorkspaceToolbar({
               className={`size-5 transition-colors ${handOn ? "text-primary" : "text-overlay-text-secondary"}`}
               aria-hidden
             />
+          </button>
+        </Tooltip>
+        <Tooltip
+          content={
+            repositionMode ? t("workspace.repositionLock") : t("workspace.repositionUnlock")
+          }
+          align="end"
+        >
+          <button
+            aria-label={
+              repositionMode ? t("workspace.repositionLock") : t("workspace.repositionUnlock")
+            }
+            aria-pressed={repositionMode}
+            onClick={onToggleReposition}
+            className={`hud-control ${controlClass} shadow-elevation-2`}
+          >
+            {repositionMode ? (
+              <Move className="size-5 text-primary" aria-hidden />
+            ) : (
+              <Lock className="size-5 text-overlay-text-secondary" aria-hidden />
+            )}
           </button>
         </Tooltip>
         <Dialog>
