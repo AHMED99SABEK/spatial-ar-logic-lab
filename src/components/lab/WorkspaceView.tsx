@@ -11,6 +11,7 @@ import { ObjectivePanel } from "./ObjectivePanel";
 import { StatusPills } from "./StatusPills";
 import { ComponentTray } from "./ComponentTray";
 import { createLessonFlow, describeTestResult } from "./lessonFlow";
+import { useSessionIntents } from "./useSessionIntents";
 import { evaluateCircuit } from "../../types/circuit";
 import type { InteractionFrame, PlacementOutcome } from "../../types/interaction";
 
@@ -48,10 +49,15 @@ export function WorkspaceView({ onExit }: { onExit: () => void }) {
   const cameraHostRef = useRef<HTMLDivElement>(null);
   // Hand-input re-host (Q001/Day-4 integration): the bridge owns the camera +
   // tracker lifecycle and forwards frames into LabScene's emitter slot.
-  // Hand tracking is opt-in for the session; the touch fallback always works.
+  // Batch D01/D02: the hand toggle binds to the SHARED store intents —
+  // tracking OFF keeps the live camera (camera-only mode), camera OFF
+  // releases media, and intents that survived navigation from setup/
+  // tutorial REUSE the warm camera via the manager's deferred-release
+  // lease instead of reacquiring.
+  const { intents, setTrackingOn } = useSessionIntents(true);
+  const handActive = intents.cameraEnabled && intents.trackingEnabled;
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const handFrameEmitterRef = useRef<((frame: InteractionFrame) => void) | null>(null);
-  const [handActive, setHandActive] = useState(false);
   // Batch A A02: board reposition mode — locked by default during normal
   // Build/Test interaction; enabled only through the explicit toolbar
   // Reposition/Lock control. Re-enabling the lock cancels an active
@@ -262,8 +268,8 @@ export function WorkspaceView({ onExit }: { onExit: () => void }) {
       <HandInputBridge
         videoRef={videoRef}
         onFrame={(frame) => handFrameEmitterRef.current?.(frame)}
-        cameraEnabled={handActive}
-        trackingEnabled={handActive}
+        cameraEnabled={intents.cameraEnabled}
+        trackingEnabled={intents.trackingEnabled}
         onMirrorChange={setMirrored}
         onHandInputCancel={() => handCancelRef.current?.()}
         onVideoElementChange={() => setVideoTick((n) => n + 1)}
@@ -291,7 +297,7 @@ export function WorkspaceView({ onExit }: { onExit: () => void }) {
         onExit={exitLesson}
         onReset={restartSession}
         handActive={handActive}
-        onToggleHand={() => setHandActive((on) => !on)}
+        onToggleHand={() => setTrackingOn(!handActive)}
         repositionMode={repositionMode}
         onToggleReposition={() => setRepositionMode((on) => !on)}
         statusPills={<StatusPills />}

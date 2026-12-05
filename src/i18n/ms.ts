@@ -106,6 +106,14 @@ export const ms: TranslationKeys = {
     practiceOn: "Hentikan latihan gerakan",
 trackingOff: "Penjejakan tangan dimatikan — teruskan dengan Seterusnya, atau gunakan sentuhan dalam makmal",
     recognized: "Dikenali",
+    skip: "Langkau tutorial",
+    cameraOn: "Kamera hidup",
+    cameraOff: "Kamera mati",
+    feedback: {
+      trackingLost: "Penjejakan hilang — objek latihan kembali ke titik mula. Tunjukkan tangan anda untuk cuba lagi.",
+      cameraFailed: "Masalah kamera — pemulihan: pastikan kamera tidak tertutup atau sedang digunakan, kemudian Cuba Semula. Pelajaran tetap boleh dimainkan sepenuhnya dengan sentuhan.",
+      trackerFailed: "Penjejakan tangan tidak dapat dimulakan, tetapi pratonton kamera terus berfungsi. Gunakan kawalan sentuhan, atau Cuba Semula dari persediaan kamera.",
+    },
     completeTitle: "Tutorial selesai!",
     completeBody:
       "Anda telah mengenal pasti gerakan cubit, seret dan lepaskan. Ia berfungsi dengan cara yang sama pada gerbang logik sebenar.",

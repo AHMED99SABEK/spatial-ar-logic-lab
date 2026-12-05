@@ -102,6 +102,14 @@ export const en = {
     practiceOn: "Stop gesture practice",
 trackingOff: "Hand tracking off — advance with Next, or use touch in the lab",
     recognized: "Recognized",
+    skip: "Skip tutorial",
+    cameraOn: "Camera on",
+    cameraOff: "Camera off",
+    feedback: {
+      trackingLost: "Tracking lost — the practice object returned to its start. Show your hand to try again.",
+      cameraFailed: "Camera problem — recovery: check the camera is not covered or in use, then Retry. The lesson stays fully playable with touch.",
+      trackerFailed: "Hand tracking could not start, but the camera preview keeps working. Use touch controls, or Retry from camera setup.",
+    },
     completeTitle: "Tutorial complete!",
     completeBody:
       "You know the pinch, drag and release gestures. They work the same way on the real logic gates.",

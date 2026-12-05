@@ -1,24 +1,55 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ArrowLeft, ArrowRight, Check, Hand, RefreshCw } from "lucide-react";
+import {
+  ArrowLeft,
+  ArrowRight,
+  Camera,
+  CameraOff,
+  Check,
+  CircleAlert,
+  Hand,
+  RefreshCw,
+} from "lucide-react";
 import { useT } from "../../i18n";
 import { useAppStore } from "../../store/useAppStore";
 import { Button, IconButton, ProgressIndicator } from "../ui";
 import { HandInputBridge } from "../../scene/HandInputBridge";
 import type { InteractionFrame } from "../../types/interaction";
+import { useSessionIntents } from "./useSessionIntents";
+import {
+  TutorialPracticeController,
+  type PracticeObject,
+} from "./tutorialPractice";
 
 /**
- * Gesture Tutorial (Page 04, SDD §4.4, D023).
+ * Gesture Tutorial (Page 04, SDD §4.4, D023) — Batch D03 genuine practice.
  *
- * Teaches the three gestures the tracking stack actually supports
- * (InteractionFrame contract: pinch = grabActive, drag = normalizedPointer
- * movement, release = grabActive dropping) — nothing invented. Tracking
- * feedback is REAL: when hand tracking is live (bridge phase 'tracking'),
- * incoming frames drive a live cursor dot + pinch indicator; when tracking
- * is unavailable the feedback panel says so honestly and the tutorial
- * remains completable via the Next controls (touch fallback, hard rule 3).
- * Progress state lives in the shared store (tutorialSeen) and persists per
- * SDD §10.2. Camera lifecycle reuses the HandInputBridge — no second
- * MediaPipe initialization.
+ * D03: the illustration stage is now an interactive practice scene. A
+ * practice object (virtual "chip") rests at a spawn point beside a practice
+ * target ring; the learner must REALLY hover → pinch-acquire → drag →
+ * release-on-target. Each accepted action completes its step; completion
+ * depends ONLY on the accepted gesture sequence produced by the SAME
+ * InteractionFrame stream the lab uses (recognizer → bridge → practice
+ * controller). No timers, no simulated success. Tracking loss mid-drag
+ * cancels the attempt (never completes it) and the object returns to its
+ * spawn for retry. Practice state is fully isolated from the lesson: the
+ * controller is a local object; nothing is written to sockets, inputs,
+ * LessonEngine, metrics or history.
+ *
+ * D01/D02: the practice stage exposes the three operating modes through
+ * independent camera/tracking toggles bound to the shared store intents —
+ * OFF (plain simulator, illustrations + Next), CAMERA-ONLY (live footage
+ * with touch/mouse controls), CAMERA+TRACKING (gesture practice). Toggling
+ * tracking preserves the live camera; toggling the camera off stops
+ * tracking and releases media. Intents survive navigation: a warm camera
+ * from Page 03 is reused by the manager (deferred-release lease), and a
+ * warm camera from here is reused by the workspace.
+ *
+ * D04: tracker-initialization failure degrades to camera-only (the
+ * footage keeps working); camera failure shows honest recovery text +
+ * Retry + touch fallback; navigation away mid-initialization is safe
+ * (the manager's generation guards own all cancellation).
+ *
+ * Skip and "Continue with touch" remain available at every point.
  */
 
 type Step = 0 | 1 | 2; // pinch → drag → release
@@ -34,93 +65,111 @@ export function GestureTutorialView({
   onContinueToLab: () => void;
 }) {
   const t = useT();
-  const trackingStatus = useAppStore((s) => s.trackingStatus);
   const cameraStatus = useAppStore((s) => s.cameraStatus);
+  const trackingStatus = useAppStore((s) => s.trackingStatus);
   const setTutorialSeen = useAppStore((s) => s.setTutorialSeen);
   const [step, setStep] = useState<Step>(0);
-  const [completed, setCompleted] = useState<Set<Step>>(new Set());
+  const [gestureDone, setGestureDone] = useState<Set<Step>>(new Set());
   const [showCompletion, setShowCompletion] = useState(false);
 
-  // Q017 P0-1: EXPLICIT user intent only — the bridge's intents never
-  // derive from cameraStatus (status-driven startup restarts the camera
-  // on every status change). The user enables practice via the toggle;
-  // arriving from Page 03 with a warm camera keeps it warm (the manager
-  // reuses the live bundle), but the tutorial never turns anything on by
-  // itself.
-  const [practiceLive, setPracticeLive] = useState(false);
-  const cameraWarm = cameraStatus === "active";
+  // D01/D02: store-backed independent intents. `practiceLive` is the view's
+  // opt-in: mounting the tutorial NEVER starts hardware by itself (SDD
+  // §2.3); the user's toggle forwards the (persisting) store intents to
+  // the bridge.
+  const {
+    intents,
+    mode,
+    setCameraOn,
+    setTrackingOn,
+    cameraFailed,
+  } = useSessionIntents(false);
+  // Practice is LIVE exactly when the store intents say camera+tracking
+  // are on — a single source of truth (no local flag that can diverge from
+  // the toggles or from other screens' session intents).
+  const practiceLive = mode === "camera-and-tracking";
+  const cameraWarm = intents.cameraEnabled;
 
   // Live tracking feedback (real frames only)
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const handFrameEmitterRef = useRef<((frame: InteractionFrame) => void) | null>(null);
   const [phase, setPhase] = useState<BridgePhase>("idle");
-  const trackingLive = phase === "tracking" && trackingStatus === "tracking";
+  const trackingLive = phase === "tracking" && trackingStatus !== "unavailable";
+
+  // D03: the practice controller — one practice object per step, fully
+  // isolated from the lab. Reset per step so each gesture is practiced.
+  const practiceRef = useRef(new TutorialPracticeController());
+  const [practice, setPractice] = useState<PracticeObject>(practiceRef.current.state());
+  // D04: honest tracking-loss signal for feedback (from the store status,
+  // mirrored by the bridge) — never advances or completes practice.
+  const trackingLost = trackingStatus === "lost";
+
   // Pinch state sampled from real frames at UI rate (drives the pinch
   // illustration's thumb gap). DOM-level updates handle the live cursor.
   const [pinchLive, setPinchLive] = useState(false);
   const lastPinchFlip = useRef(0);
-  const samplePinch = useCallback((frame: InteractionFrame) => {
-    if (frame.source !== "hand") return;
-    const now = performance.now();
-    if (now - lastPinchFlip.current > 120) {
-      lastPinchFlip.current = now;
-      setPinchLive(frame.grabActive);
-    }
-  }, []);
 
-  const onFrame = useCallback((frame: InteractionFrame) => {
-    if (frame.source !== "hand") return; // pointer frames are not gesture feedback
-    // Direct DOM updates for the live dot (high-frequency; no re-renders).
-    const dot = document.getElementById("gesture-tutorial-dot");
-    const pinch = document.getElementById("gesture-tutorial-pinch");
-    if (dot) {
-      dot.style.left = `${frame.normalizedPointer.x * 100}%`;
-      dot.style.top = `${frame.normalizedPointer.y * 100}%`;
-      dot.style.opacity = "1";
-    }
-    if (pinch) pinch.textContent = "";
-  }, []);
-
-  // Record real gesture events against the current step (truthful feedback):
-  // pinch step completes on a real pinch; drag on pointer movement while
-  // pinched; release on pinch release after movement.
-  const gestureProgress = useRef({ moved: false, wasPinching: false });
-  const trackFrame = useCallback(
-    (frame: InteractionFrame) => {
-      if (frame.source !== "hand") return;
-      const gp = gestureProgress.current;
-      if (frame.grabActive) {
-        gp.moved = true; // any motion during pinch counts as drag evidence
-        if (!gp.wasPinching && step === 0) markComplete(0);
-      } else if (gp.wasPinching && step === 2 && gp.moved) {
-        markComplete(2);
-      } else if (gp.wasPinching && step === 1 && gp.moved) {
-        markComplete(1);
-      }
-      gp.wasPinching = frame.grabActive;
-    },
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [step]
-  );
-
-  const markComplete = (s: Step) => {
-    setCompleted((prev) => {
+  const markComplete = useCallback((s: Step) => {
+    setGestureDone((prev) => {
       if (prev.has(s)) return prev;
       const next = new Set(prev);
       next.add(s);
       return next;
     });
-  };
+  }, []);
+
+  // D03 core: route real hand frames through the practice controller.
+  // Step → action mapping: step 0 completes on a genuine GRAB, step 1 on
+  // a hold that DRAGS the object, step 2 only on a deliberate RELEASE ON
+  // TARGET (valid release). Invalid releases and tracking loss return the
+  // object for retry — they never complete a step.
+  const onFrame = useCallback(
+    (frame: InteractionFrame) => {
+      if (frame.source !== "hand") return; // pointer frames are not gesture feedback
+
+      // Live dot via direct DOM updates (high-frequency; no re-renders).
+      const dot = document.getElementById("gesture-tutorial-dot");
+      if (dot) {
+        dot.style.left = `${frame.normalizedPointer.x * 100}%`;
+        dot.style.top = `${frame.normalizedPointer.y * 100}%`;
+        dot.style.opacity = "1";
+      }
+      const now = performance.now();
+      if (now - lastPinchFlip.current > 120) {
+        lastPinchFlip.current = now;
+        setPinchLive(frame.grabActive);
+      }
+
+      // Practice simulation (pure controller; no lesson state involved).
+      const controller = practiceRef.current;
+      const before = controller.state();
+      const after = controller.update(frame);
+
+      // Step completion from GENUINE accepted actions only.
+      if (step === 0 && before.phase !== "dragging" && after.phase === "dragging") {
+        markComplete(0); // pinch acquired the object
+      } else if (
+        step === 1 &&
+        after.phase === "dragging" &&
+        Math.hypot(
+          after.position.x - before.position.x,
+          after.position.y - before.position.y
+        ) > 0.02
+      ) {
+        markComplete(1); // object genuinely dragged
+      } else if (step === 2 && after.phase === "success") {
+        markComplete(2); // deliberate valid release onto the target
+      }
+
+      setPractice(after);
+    },
+    [step, markComplete]
+  );
 
   // The bridge is active only while tracking could be live; frames route to
-  // BOTH the live-dot updater and the step tracker.
+  // the practice pipeline above.
   useEffect(() => {
-    handFrameEmitterRef.current = (frame: InteractionFrame) => {
-      onFrame(frame);
-      trackFrame(frame);
-      samplePinch(frame);
-    };
-  }, [onFrame, trackFrame, samplePinch]);
+    handFrameEmitterRef.current = (frame: InteractionFrame) => onFrame(frame);
+  }, [onFrame]);
 
   const steps = useMemo(
     () => [
@@ -133,10 +182,8 @@ export function GestureTutorialView({
 
   const next = () => {
     if (step < STEP_COUNT - 1) {
-      markComplete(step); // explicit navigation also completes the viewed step
       setStep((s) => (s + 1) as Step);
     } else {
-      markComplete(2);
       setShowCompletion(true);
     }
   };
@@ -148,19 +195,47 @@ export function GestureTutorialView({
     if (step > 0) setStep((s) => (s - 1) as Step);
   };
   const repeat = () => {
-    // Replay the current demonstration: reset its completion + gesture evidence.
-    setCompleted((prev) => {
+    // D03: Retry resets the practice attempt AND its completion evidence —
+    // the learner must genuinely perform the gesture again.
+    practiceRef.current.reset();
+    setPractice(practiceRef.current.state());
+    setGestureDone((prev) => {
       const nextSet = new Set(prev);
       nextSet.delete(step);
       return nextSet;
     });
-    gestureProgress.current = { moved: false, wasPinching: false };
+  };
+
+  // D03/D04: switching steps swaps in a fresh practice object (isolated per
+  // gesture) and cancels any mid-drag attempt from the previous step.
+  useEffect(() => {
+    practiceRef.current.cancel();
+    practiceRef.current.reset();
+    setPractice(practiceRef.current.state());
+  }, [step]);
+
+  const skip = () => {
+    // D03/D04: skip is always available — completion via tutorialSeen, no
+    // gesture requirements. Practice teardown is safe (controller cancel),
+    // and the camera/tracking session is fully released (D01 mode 1).
+    practiceRef.current.cancel();
+    setCameraOn(false);
+    finish();
   };
 
   const finish = () => {
     setTutorialSeen(true); // persists per SDD §10.2 → returning users skip
     onContinueToLab();
   };
+
+  // Honest feedback line (one surface at a time).
+  const feedbackLine = trackingLost
+    ? t("tutorial.feedback.trackingLost")
+    : cameraFailed && cameraStatus !== "idle"
+      ? t("tutorial.feedback.cameraFailed")
+      : phase === "tracking" && !gestureDone.has(step)
+        ? t(`tutorial.steps.${steps[step].key}.tryIt`)
+        : null;
 
   return (
     <div className="relative flex h-full flex-col overflow-y-auto overflow-x-hidden">
@@ -188,38 +263,41 @@ export function GestureTutorialView({
             {t("tutorial.subheading")}
           </p>
         </div>
+        <button
+          onClick={skip}
+          className="flex min-h-11 items-center rounded-md px-3 text-caption font-semibold text-primary transition-colors hover:bg-surface-raised focus-visible:outline-2 focus-visible:outline-primary"
+        >
+          {t("tutorial.skip")}
+        </button>
       </header>
 
       <div className="relative z-10 flex flex-1 flex-col gap-4 px-4 pb-6 pt-4">
         {!showCompletion ? (
           <>
-            {/* C. Gesture demonstration */}
+            {/* C. Gesture demonstration + GENUINE practice stage */}
             <article className="overflow-hidden rounded-lg border border-border bg-surface shadow-elevation-1">
-              {/* Illustration stage (also the live tracking surface) */}
               <div
                 className="relative aspect-[4/3] w-full overflow-hidden border-b border-border bg-surface-raised"
                 role="img"
                 aria-label={t(`tutorial.steps.${steps[step].key}.illustrationLabel`)}
               >
-                {steps[step].illustration}
+                {/* The practice scene (D03): animated object + target ring,
+                    rendered from the controller's real state; falls back to
+                    the gesture illustration while practice is off. */}
+                {practiceLive && intents.cameraEnabled ? (
+                  <PracticeStage object={practice} stepKey={steps[step].key} />
+                ) : (
+                  steps[step].illustration
+                )}
                 {/* Live REAL tracking feedback overlay: visible only while
                     hand tracking is genuinely live. */}
                 {trackingLive && (
-                  <>
-                    <span
-                      id="gesture-tutorial-dot"
-                      className="pointer-events-none absolute size-3 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-primary bg-surface/60 opacity-0 transition-opacity"
-                      style={{ left: "50%", top: "50%" }}
-                      aria-hidden
-                    />
-                    <span
-                      className="pointer-events-none absolute right-2.5 top-2.5 flex items-center gap-1.5 rounded-full border border-overlay-border bg-overlay-surface px-2.5 py-1 text-caption text-overlay-text backdrop-blur-md"
-                      role="status"
-                    >
-                      <span id="gesture-tutorial-pinch" className="text-caption" aria-hidden />
-                      {t("tutorial.liveTracking")}
-                    </span>
-                  </>
+                  <span
+                    id="gesture-tutorial-dot"
+                    className="pointer-events-none absolute size-3 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-primary bg-surface/60 opacity-0 transition-opacity"
+                    style={{ left: "50%", top: "50%" }}
+                    aria-hidden
+                  />
                 )}
               </div>
 
@@ -237,43 +315,69 @@ export function GestureTutorialView({
                   {t(`tutorial.steps.${steps[step].key}.expected`)}
                 </p>
 
-                {/* Truthful recognition feedback + EXPLICIT practice toggle
-                    (the only way tracking starts here — never status churn) */}
-                <div className="mt-3 flex items-center gap-2" aria-live="polite">
-                  {completed.has(step) ? (
+                {/* Honest recognition feedback + D01 independent toggles */}
+                <div className="mt-3 flex flex-wrap items-center gap-2" aria-live="polite">
+                  {gestureDone.has(step) ? (
                     <span className="flex items-center gap-1.5 rounded-full border border-success/40 bg-success-soft px-3 py-1 text-caption font-semibold text-success">
                       <Check className="size-3.5" aria-hidden />
                       {t("tutorial.recognized")}
                     </span>
-                  ) : trackingLive ? (
+                  ) : feedbackLine ? (
                     <span className="rounded-full border border-border bg-surface-raised px-3 py-1 text-caption text-text-secondary">
-                      {t(`tutorial.steps.${steps[step].key}.tryIt`)}
+                      {feedbackLine}
                     </span>
-                  ) : (
-                    <span className="rounded-full border border-border bg-surface-raised px-3 py-1 text-caption text-text-secondary">
-                      {t("tutorial.trackingOff")}
-                    </span>
-                  )}
+                  ) : null}
+
+                  {/* D01 toggle pair: camera (modes 1↔2) and tracking
+                      (2↔3). Tracking OFF keeps the camera; camera OFF stops
+                      tracking and releases media (armCamera handles both). */}
                   <button
-                    onClick={() => setPracticeLive((on) => !on)}
-                    className="flex items-center gap-1.5 rounded-full border border-border bg-surface-raised px-3 py-1 text-caption font-semibold text-primary transition-colors hover:bg-surface-soft focus-visible:outline-2 focus-visible:outline-primary"
+                    onClick={() => setCameraOn(!cameraWarm)}
+                    aria-pressed={cameraWarm}
+                    className={`flex min-h-11 items-center gap-1.5 rounded-full border px-3 py-1 text-caption font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-primary ${
+                      cameraWarm
+                        ? "border-primary bg-primary-soft text-primary"
+                        : "border-border bg-surface-raised text-text-secondary"
+                    }`}
+                  >
+                    {cameraWarm ? (
+                      <Camera className="size-3.5" aria-hidden />
+                    ) : (
+                      <CameraOff className="size-3.5" aria-hidden />
+                    )}
+                    {cameraWarm ? t("tutorial.cameraOn") : t("tutorial.cameraOff")}
+                  </button>
+                  <button
+                    onClick={() => setTrackingOn(!practiceLive)}
                     aria-pressed={practiceLive}
+                    className={`flex min-h-11 items-center gap-1.5 rounded-full border px-3 py-1 text-caption font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-primary ${
+                      practiceLive
+                        ? "border-primary bg-primary-soft text-primary"
+                        : "border-border bg-surface-raised text-text-secondary"
+                    }`}
                   >
                     <Hand className="size-3.5" aria-hidden />
                     {practiceLive
                       ? t("tutorial.practiceOn")
-                      : cameraWarm
-                        ? t("tutorial.practiceResume")
-                        : t("tutorial.practiceStart")}
+                      : t("tutorial.practiceStart")}
                   </button>
                   <button
                     onClick={repeat}
-                    className="ml-auto flex items-center gap-1.5 rounded-full px-3 py-1 text-caption font-semibold text-primary transition-colors hover:bg-surface-raised focus-visible:outline-2 focus-visible:outline-primary"
+                    className="ml-auto flex min-h-11 items-center gap-1.5 rounded-full px-3 py-1 text-caption font-semibold text-primary transition-colors hover:bg-surface-raised focus-visible:outline-2 focus-visible:outline-primary"
                   >
                     <RefreshCw className="size-3.5" aria-hidden />
                     {t("tutorial.repeat")}
                   </button>
                 </div>
+
+                {/* D04 recovery: tracker failure keeps the camera but loses
+                    gestures — honest camera-only notice with touch fallback. */}
+                {cameraWarm && !cameraFailed && phase === "camera-only" && (
+                  <p role="status" className="mt-2 flex items-start gap-2 text-caption text-warning">
+                    <CircleAlert className="mt-0.5 size-4 shrink-0" aria-hidden />
+                    {t("tutorial.feedback.trackerFailed")}
+                  </p>
+                )}
               </div>
             </article>
 
@@ -303,7 +407,7 @@ export function GestureTutorialView({
                 gesture first) */}
             <p className="px-1 text-caption leading-relaxed text-text-secondary">
               {t("tutorial.intro")}
-              {!trackingLive && cameraStatus !== "active" && ` ${t("tutorial.touchNote")}`}
+              {!trackingLive && ` ${t("tutorial.touchNote")}`}
             </p>
           </>
         ) : (
@@ -330,18 +434,91 @@ export function GestureTutorialView({
         )}
       </div>
 
-      {/* Camera/tracking lifecycle host (reuses the single app-wide
-          session manager — a warm camera from Page 03 stays warm; the
-          user's practice toggle is the ONLY activation). */}
+      {/* Camera/tracking lifecycle host (reuses the single app-wide session
+          manager). D02: intents come from the shared store slice, so a warm
+          camera from Page 03 is REUSED here and stays warm into the
+          workspace; the user's toggles are the only activation path. */}
       <HandInputBridge
         videoRef={videoRef}
         onFrame={(frame) => handFrameEmitterRef.current?.(frame)}
-        cameraEnabled={practiceLive}
-        trackingEnabled={practiceLive}
+        cameraEnabled={intents.cameraEnabled}
+        trackingEnabled={intents.trackingEnabled}
         onPhaseChange={setPhase}
       >
         <span aria-hidden />
       </HandInputBridge>
+    </div>
+  );
+}
+
+/* ---------- D03: the interactive practice stage ---------- */
+
+/**
+ * Renders the practice object + target ring from the controller's real
+ * state. Pure presentation: positions come from `object.position`
+ * (normalized stage coords), colors mirror the lab's placement feedback
+ * (accent while dragging, success on valid release, warning on retry/lost).
+ */
+function PracticeStage({
+  object,
+  stepKey,
+}: {
+  object: PracticeObject;
+  stepKey: string;
+}) {
+  const dragging = object.phase === "dragging" || object.phase === "hover";
+  const done = object.phase === "success";
+  const retry = object.phase === "retry" || object.phase === "lost";
+  const color = done
+    ? "var(--color-success, #4ADE80)"
+    : retry
+      ? "var(--color-warning, #FBBF24)"
+      : "var(--color-primary, #27C5D9)";
+  return (
+    <div className="absolute inset-0" aria-hidden>
+      {/* target ring */}
+      <span
+        className="absolute rounded-full border-2 border-dashed"
+        style={{
+          left: `${object.target.x * 100}%`,
+          top: `${object.target.y * 100}%`,
+          width: `${object.targetRadius * 200}%`,
+          aspectRatio: "1",
+          transform: "translate(-50%, -50%)",
+          borderColor: color,
+          opacity: done ? 0.9 : 0.5,
+        }}
+      />
+      {/* practice object (stylized chip) */}
+      <span
+        className="absolute flex items-center justify-center rounded-md border-2 text-technical font-bold"
+        style={{
+          left: `${object.position.x * 100}%`,
+          top: `${object.position.y * 100}%`,
+          width: `${object.grabRadius * 180}%`,
+          aspectRatio: "1",
+          transform: "translate(-50%, -50%)",
+          borderColor: color,
+          background: "var(--color-surface, #151F30)",
+          color,
+          boxShadow: dragging ? "0 0 0 3px var(--color-primary-soft, rgba(39,197,217,0.25))" : "none",
+          transition: "left 80ms linear, top 80ms linear",
+        }}
+      >
+        {stepKey === "release" ? "Y" : stepKey === "drag" ? "G" : "A"}
+      </span>
+      {/* spawn marker (where the object returns on retry/cancel) */}
+      <span
+        className="absolute rounded-sm border border-dashed"
+        style={{
+          left: `${object.spawn.x * 100}%`,
+          top: `${object.spawn.y * 100}%`,
+          width: `${object.grabRadius * 180}%`,
+          aspectRatio: "1",
+          transform: "translate(-50%, -50%)",
+          opacity: 0.35,
+        }}
+      />
     </div>
   );
 }

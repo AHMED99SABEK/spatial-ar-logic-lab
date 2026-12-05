@@ -549,6 +549,19 @@ export class HandSessionManager {
   /** Deferred-release path: nobody re-leased — tear everything down. */
   private releaseBundleNow(): void {
     if (this.camera === null && this.tracker === null && this.video === null) return;
+    // Batch D02: the lease is gone (cb null) — detach the preview DIRECTLY
+    // (the manager owns the video element) so the element cannot hold the
+    // stopped stream as a stale reference. camera/tracker stop runs below
+    // via releaseBundle; detachPreview is best-effort with the same
+    // srcObject=null safety net.
+    const video = this.video;
+    if (video) {
+      try {
+        video.srcObject = null;
+      } catch {
+        // Detach is best-effort; the tracks are stopped regardless.
+      }
+    }
     // Reuse the same release path; statuses route to cb (null here) so
     // the honest "idle" is emitted by stop() through the suppressed-less
     // callback path — but cb is null, so hosts already unmounted.

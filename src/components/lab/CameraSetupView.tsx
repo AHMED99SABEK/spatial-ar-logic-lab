@@ -15,6 +15,7 @@ import { useAppStore } from "../../store/useAppStore";
 import { Button, IconButton } from "../ui";
 import { HandInputBridge } from "../../scene/HandInputBridge";
 import { canContinueFromSetup, isStuckWaitingForSetup, type SetupPhase } from "./setupEscape";
+import { useSessionIntents } from "./useSessionIntents";
 import type { InteractionFrame } from "../../types/interaction";
 
 /**
@@ -58,7 +59,11 @@ export function CameraSetupView({
   const trackingStatus = useAppStore((s) => s.trackingStatus);
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const handFrameEmitterRef = useRef<((frame: InteractionFrame) => void) | null>(null);
-  const [active, setActive] = useState(false);
+  // Batch D01/D02: explicit intents live in the shared store slice —
+  // arming here (user action only) persists across navigation into the
+  // tutorial/workspace so the warm camera is REUSED, never reacquired.
+  const { intents, setCameraOn, setTrackingOn } = useSessionIntents(true);
+  const active = intents.cameraEnabled;
   const [phase, setPhase] = useState<SetupPhaseAlias>("idle");
   // P0-2: reactive preview adoption — the bridge fires onVideoElementChange
   // the moment the manager creates/replaces/clears the element. No polling,
@@ -67,17 +72,18 @@ export function CameraSetupView({
   const [touchEscapeReady, setTouchEscapeReady] = useState(false);
 
   const enableCamera = useCallback(() => {
-    // Single user-initiated request (SDD §2.3): activate the bridge.
-    setActive(true);
-  }, []);
+    // Single user-initiated request (SDD §2.3): arm camera + tracking.
+    setCameraOn(true);
+    setTrackingOn(true);
+  }, [setCameraOn, setTrackingOn]);
 
   const retry = useCallback(() => {
     // Full stop/start of the bridge lifecycle (idempotent per its contract).
-    setActive(false);
+    setCameraOn(false);
     setPreviewVideo(null);
     setTouchEscapeReady(false);
     window.setTimeout(() => enableCamera(), 250);
-  }, [enableCamera]);
+  }, [enableCamera, setCameraOn]);
 
   // Readiness — derived ONLY from the shared derivation (setupEscape.ts,
   // unit-tested; never optimistic).
