@@ -63,6 +63,12 @@ export type QuarterTurns = 0 | 1 | 2 | 3;
 
 interface ComponentBase {
   readonly id: ComponentId;
+  /**
+   * Stable human-readable label minted by the state with the id (e.g.
+   * "XOR 1", "SW 2", "LED 1"). Unique within a circuit, never renumbered when
+   * another component is deleted. Shown in the scene and in the UI.
+   */
+  readonly label: string;
   readonly position: BoardPosition;
   readonly rotation: QuarterTurns;
 }
@@ -138,8 +144,10 @@ export type FreeLabErrorCode =
   | "component-limit"
   | "duplicate-component-id"
   | "unknown-component"
+  | "unknown-type"
   | "unknown-port"
   // placement
+  | "invalid-position" // x or z is not a finite number
   | "off-grid"
   | "out-of-bounds"
   | "overlap"
@@ -175,6 +183,8 @@ export type UnresolvedReason =
 /**
  * Output of the Free Lab engine (Batch I1). Total: evaluating never throws;
  * problems are reported in `errors` and as `null` signals.
+ * Consumers treat a MISSING key in any of these maps exactly like `null`
+ * (unresolved) — never as 0.
  */
 export interface FreeLabEvaluation {
   /** Signal at every port of every component, keyed by `portKey`. */

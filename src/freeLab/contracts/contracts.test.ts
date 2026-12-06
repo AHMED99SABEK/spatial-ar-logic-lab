@@ -133,6 +133,21 @@ describe("I0 placement validation", () => {
     });
   });
 
+  it("rejects non-finite coordinates and unknown types before anything else", () => {
+    expect(validatePlacement(at("a", "AND", Number.NaN, 0), [])).toMatchObject({
+      ok: false,
+      errors: [{ code: "invalid-position" }],
+    });
+    expect(validatePlacement(at("a", "LED", 0, Number.POSITIVE_INFINITY), [])).toMatchObject({
+      ok: false,
+      errors: [{ code: "invalid-position" }],
+    });
+    expect(validatePlacement(at("a", "BUFFER" as never, 0, 0), [])).toMatchObject({
+      ok: false,
+      errors: [{ code: "unknown-type" }],
+    });
+  });
+
   it("reports overlaps with both ids, allows touching edges, ignores itself", () => {
     const chip = at("g1", "AND", 0, 0);
     expect(validatePlacement(at("g2", "OR", 0.3, 0), [chip])).toMatchObject({
@@ -163,8 +178,8 @@ describe("I0 scene contract shape", () => {
     const circuit: FreeLabCircuit = {
       version: 1,
       components: [
-        { id: "s1", type: "SWITCH", position: { x: -1, z: 0 }, rotation: 0, value: 1 },
-        { id: "l1", type: "LED", position: { x: 1, z: 0 }, rotation: 0 },
+        { id: "s1", label: "SW 1", type: "SWITCH", position: { x: -1, z: 0 }, rotation: 0, value: 1 },
+        { id: "l1", label: "LED 1", type: "LED", position: { x: 1, z: 0 }, rotation: 0 },
       ],
       connections: [{ id: "w1", from: { componentId: "s1", portId: "out" }, to: { componentId: "l1", portId: "in1" } }],
     };
@@ -179,9 +194,8 @@ describe("I0 scene contract shape", () => {
       circuit,
       evaluation,
       selectedComponentId: null,
-      interaction: { enabled: true, input: "pointer", reducedMotion: false },
+      interaction: { enabled: true, cameraEnabled: false, trackingEnabled: false, reducedMotion: false },
       onSelect: () => {},
-      onPlace: () => ({ accepted: true, componentId: "c3" }),
       onMove: () => ({ accepted: false, errors: [{ code: "overlap", componentIds: ["s1", "l1"] }] }),
       onRotate: () => ({ accepted: true }),
       onToggleSwitch: () => ({ accepted: true }),

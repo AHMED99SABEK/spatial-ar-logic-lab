@@ -21,7 +21,7 @@ import type {
   FreeLabValidationError,
   QuarterTurns,
 } from "./types";
-import { isGateType } from "./ports";
+import { FREE_LAB_COMPONENT_TYPES, isGateType } from "./ports";
 
 /** Placement grid pitch = breadboard hole pitch (0.1 scene units). */
 export const PLACEMENT_GRID = HOLE_PITCH;
@@ -173,6 +173,12 @@ export function validatePlacement(
   others: readonly PlacementCandidate[]
 ): FreeLabValidation {
   const errors: FreeLabValidationError[] = [];
+  if (!FREE_LAB_COMPONENT_TYPES.includes(candidate.type)) {
+    return { ok: false, errors: [{ code: "unknown-type", componentIds: [candidate.id] }] };
+  }
+  if (!Number.isFinite(candidate.position.x) || !Number.isFinite(candidate.position.z)) {
+    return { ok: false, errors: [{ code: "invalid-position", componentIds: [candidate.id] }] };
+  }
   if (!isQuarterTurns(candidate.rotation)) {
     errors.push({ code: "invalid-rotation", componentIds: [candidate.id] });
     return { ok: false, errors };
@@ -186,6 +192,8 @@ export function validatePlacement(
   }
   for (const other of others) {
     if (other.id === candidate.id) continue;
+    // Others are trusted state (already validated); skip any malformed entry defensively.
+    if (!Number.isFinite(other.position.x) || !Number.isFinite(other.position.z)) continue;
     if (rectsOverlap(rect, footprintRect(other.type, other.position, other.rotation))) {
       errors.push({ code: "overlap", componentIds: [candidate.id, other.id] });
     }

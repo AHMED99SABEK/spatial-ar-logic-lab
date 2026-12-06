@@ -36,22 +36,46 @@ The Guided Lab contracts in `src/types/` (GateType, SocketId, CircuitResult, Tut
 
 ## FreeLabScene contract
 
-The scene receives `circuit`, `evaluation`, `selectedComponentId` and `interaction` (`enabled`, `input`, `reducedMotion`). It emits `onSelect`, `onPlace`, `onMove`, `onRotate`, `onToggleSwitch` and `onInspect`.
+Export: `export function FreeLabScene(props: FreeLabSceneProps)` in `src/freeLab/scene/FreeLabScene.tsx` (Member A). Member B's screen in `src/freeLab/ui/` imports it from that path and owns screen composition. Until A's scene is published, B uses a test-only harness, never a competing production scene.
 
-- Placement, move, rotate and toggle return a synchronous `FreeLabIntentResult`, so a rejected drag can snap back in the same frame. Accepted changes arrive as new props.
-- The scene may keep transient drag-preview state and may call `validatePlacement` for live feedback. It must not keep its own circuit store or evaluate gates.
-- LEDs take their state from `evaluation.leds`; `null` renders unlit **with a visible unresolved indicator**. Wires take endpoints from connections plus Member A's port geometry, and their signal from `evaluation.connections`.
-- Shared model resources are owned by Member A and are not disposed by individual Free Lab components.
+- **Props:** `circuit`, `evaluation`, `selectedComponentId`, `interaction` (`enabled`, `cameraEnabled`, `trackingEnabled`, `reducedMotion`).
+- **Intents:** `onSelect`, `onMove`, `onRotate`, `onToggleSwitch`, `onInspect`. Move, rotate and toggle return a synchronous `FreeLabIntentResult` computed from the state's latest value, so a rejected drag can snap back in the same frame.
+- **Creation:** B's palette adds components at the first legal free grid cell. The scene moves existing components; there is no drag-from-palette dependency. Connections are chosen in B's UI (source output → destination input); there is no cable manipulation.
+- **Previews:** the scene may keep transient drag-preview state and should preview with `snapToGrid` + `validatePlacement` against `circuit.components`: the same validator the state uses for the final change. It must not keep its own circuit store or evaluate gates.
+- **Camera host:** B's screen owns the camera and tracking toggles (shared session intents). FreeLabScene hosts the camera backdrop and hand input through the existing single camera owner (A). No second camera owner.
+- **Signals:** LEDs take their state from `evaluation.leds`; `null` or a missing key renders unlit **with a visible unresolved indicator**. Wires take endpoints from connections plus A's port geometry, and their signal from `evaluation.connections`.
+- **Labels:** each component carries a stable `label` minted by the state (for example "XOR 1"); the scene shows it.
+- **Resources:** shared model resources are owned by A and are not disposed by individual Free Lab components.
 
-## Decisions needing Member A's confirmation
+## Hit targets for dense layouts
 
-1. Rotation stored as integer quarter turns (`QuarterTurns`), not raw radians.
-2. Placement bounds = printed top face (x ±1.37, z ±0.87), whole footprint inside.
-3. Overlap uses visual footprints with no extra clearance. Guided `GATE_HITBOX` (1.0 × 0.76) would overlap neighbouring chips at legal spacing: will Free Lab use smaller hitboxes?
-4. Chips are not required to straddle the centre channel (holes have no modelled connectivity).
-5. Proposed port endpoints at rotation 0 (component-local x, z), implemented by Member A with `localToBoard`: two-input gates `in1` (−0.35, −0.1), `in2` (−0.35, 0.1), `out` (0.35, 0); NOT `in1` (−0.35, 0), `out` (0.35, 0); SWITCH `out` (0.12, 0); LED `in1` (−0.068, 0).
-6. Synchronous `FreeLabIntentResult` from placement, move, rotate and toggle intents.
-7. Connections are created and removed in Member B's UI (port picker), not in the scene. A scene-side port-pick intent can be added later if wanted.
-8. The unresolved-LED indicator is drawn by Member A in `src/freeLab/scene/` around the existing `LedModel` (which accepts only 0 | 1).
-9. LED colour is a scene default (not stored in the circuit) for I0.
-10. `LOGIC_MODEL_TYPES`, `LOGIC_INPUT_COUNT`, `DIP`, `TOGGLE`, `LED`, `HOLE_PITCH`, `dipVisualBounds` and `TOP_FACE` stay exported with their current meaning; the contract derives from them.
+Free Lab does not use the oversized Guided Lab hitboxes (`GATE_HITBOX` is 1.0 × 0.76). A component's hit target is its visual footprint, expanded by at most 0.02 per side, so legally placed neighbours stay separately selectable.
+
+## Trusted versus validated inputs
+
+| Input | Treatment |
+| --- | --- |
+| Scene intents (ids, positions, rotations) | Validated by the state: unknown ids rejected, position must be finite, snapped, on the board and non-overlapping, rotation 0–3 |
+| Connection requests from B's UI | Validated by the engine: known components and ports, output → input, one driver per input, no duplicates, no self-connection, no cycle |
+| Circuit held in the state | Trusted: only validated mutations reach it, and a rejected mutation leaves it unchanged |
+| Evaluation | Total: never throws; unresolved values are `null`; a missing map key means `null` |
+| External or persisted circuits | Not supported in this release |
+
+## Agreements recorded from the execution plan
+
+1. Rotation stored as integer quarter turns (`QuarterTurns`).
+2. Placement bounds = printed top face (x ±1.37, z ±0.87), whole footprint inside; 0.1 grid.
+3. Overlap uses visual footprints with no extra clearance; touching is allowed.
+4. Chips may sit off the centre channel (educational model, no breadboard connectivity).
+5. Proposed port anchors at rotation 0 (component-local x, z), mapped with `localToBoard`: two-input gates `in1` (−0.35, −0.1), `in2` (−0.35, 0.1), `out` (0.35, 0); NOT `in1` (−0.35, 0), `out` (0.35, 0); SWITCH `out` (0.12, 0); LED `in1` (−0.068, 0). These are visual anchors, not DIP pinouts; A checks wire exits, labels and that wires don't appear to float.
+6. Synchronous `FreeLabIntentResult` from move, rotate and toggle.
+7. The unresolved-LED indicator is drawn by A around the existing `LedModel` (which accepts only 0 | 1).
+8. LED colour is a scene default (not stored in the circuit).
+9. `LOGIC_MODEL_TYPES`, `LOGIC_INPUT_COUNT`, `DIP`, `TOGGLE`, `LED`, `HOLE_PITCH`, `dipVisualBounds` and `TOP_FACE` keep their current exports and meaning.
+
+## Review record
+
+| Revision | SHA | Status |
+| --- | --- | --- |
+| Draft 1 | `02744f5` | Published for review |
+| Draft 2 (plan agreements: palette creation, labels, finite/type checks, camera host, hit targets) | this commit | Awaiting Member A (mohammedalrshadi) review |
