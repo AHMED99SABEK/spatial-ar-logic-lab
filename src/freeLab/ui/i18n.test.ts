@@ -39,6 +39,8 @@ describe("Free Lab translations (EN + BM)", () => {
     ...["in1", "in2", "out"].map((p) => `freeLab.ports.${p}`),
     ...Object.keys(ERROR_CODES).map((c) => `freeLab.errors.${c}`),
     "freeLab.signal.high", "freeLab.signal.low", "freeLab.signal.unresolved",
+    // Used by Member A's FreeLabScene (src/freeLab/scene/) after K0.
+    "freeLab.contextLost", "freeLab.reload",
   ];
 
   it("has every runtime-built key in both languages", () => {
