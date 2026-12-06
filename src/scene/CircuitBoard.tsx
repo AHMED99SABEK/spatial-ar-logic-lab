@@ -339,13 +339,18 @@ function GateSocket({
           <meshStandardMaterial color={IC_PINS} roughness={0.25} metalness={0.9} />
         </mesh>
       ))}
-      {/* Readable socket label (P0.04): actual text above the socket. */}
-      <TextLabel
+      {/* Readable socket label (P0.04). G02: kept INSIDE the socket's
+          drop zone (frame z ∈ ±0.31, snap radius 0.55) on its far half,
+          instead of floating in front of the frame where it read as a
+          separate target; hidden once the socket is occupied so it never
+          sits on top of the placed IC (the chip carries its own name). */}
+      {!occupied && <TextLabel
         text={label}
-        width={0.72}
-        position={[0, 0.16, 0.46]}
+        width={0.66}
+        position={[0, 0.12, 0]}
+        renderOrder={2}
         accent={highlighted ? STATE.amber : snapHint ? STATE.amber : occupied ? STATE.teal : STATE.neutral}
-      />
+      />}
       {/* DROP HERE beacon on the required socket (Q008 item 5) */}
       {highlighted && !occupied && (
         <DropHereBeacon />

@@ -171,10 +171,12 @@ export function GateModule({
 
       {/* Readable gate name above the chip (P0.04) — type never depends on
           color/silhouette alone. */}
+      {/* G02: lifted clear of the chip body (top at +0.16) so the
+          name tag never covers the IC. */}
       <TextLabel
         text={GATE_LABEL[gateType]}
         width={0.34}
-        position={[0, 0.26, 0]}
+        position={[0, 0.4, 0]}
         accent={labelAccent}
       />
 

@@ -2386,3 +2386,42 @@ describe("worker entry — routing passthrough", () => {
     expect(wranglerSource).not.toContain("test-worker-entry");
   });
 });
+
+describe("tutor route — Retry-After on 429 (G04)", () => {
+  const now = Date.UTC(2026, 11, 6, 10, 15, 42); // 18 s before the next minute window
+
+  async function deniedResponse(reason: "per-ip" | "global-minute" | "global-daily" | "lifetime") {
+    const response = await handleTutorRoute(postRequest(JSON.stringify(VALID_BODY)), {
+      env: configuredEnv(),
+      upstreamFetch: okUpstream(),
+      limiterBinding: createMockLimiter({ decision: { allowed: false, reason } }),
+      approvedHosts: TEST_APPROVED_HOSTS,
+      now: () => now,
+    });
+    expect(response!.status).toBe(429);
+    return response!;
+  }
+
+  it.each(["per-ip", "global-minute"] as const)("%s → seconds until the next minute window", async (reason) => {
+    expect((await deniedResponse(reason)).headers.get("Retry-After")).toBe("18");
+  });
+
+  it("global-daily → seconds until the next UTC midnight", async () => {
+    const expected = Math.ceil((Date.UTC(2026, 11, 7) - now) / 1000);
+    expect((await deniedResponse("global-daily")).headers.get("Retry-After")).toBe(String(expected));
+  });
+
+  it("lifetime → no Retry-After (the allowance never resets)", async () => {
+    expect((await deniedResponse("lifetime")).headers.get("Retry-After")).toBeNull();
+  });
+
+  it("503 fail-closed responses never advertise a Retry-After", async () => {
+    const response = await handleTutorRoute(postRequest(JSON.stringify(VALID_BODY)), {
+      env: configuredEnv(),
+      upstreamFetch: okUpstream(),
+      approvedHosts: TEST_APPROVED_HOSTS,
+    });
+    expect(response!.status).toBe(503);
+    expect(response!.headers.get("Retry-After")).toBeNull();
+  });
+});

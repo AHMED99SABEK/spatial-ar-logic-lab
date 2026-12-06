@@ -208,6 +208,10 @@ export class HandSessionManager {
   private lastTrackingStatus: TrackingStatus = "unavailable";
   private deferredReleaseTimer: ReturnType<typeof setTimeout> | null = null;
   private readonly deferredReleaseMs: number;
+  /** G03: the user's last requested intents (independent of suspension). */
+  private userIntent: { camera: boolean; tracking: boolean } = { camera: false, tracking: false };
+  /** G03: page hidden (tab switched, phone locked, page frozen/hidden). */
+  private pageHidden = false;
 
   constructor(deferredReleaseMs = 250) {
     this.deferredReleaseMs = deferredReleaseMs;
@@ -260,11 +264,13 @@ export class HandSessionManager {
     return {
       setIntents: (camera, tracking) => {
         if (!isLiveLease()) return;
-        this.reconcile({ camera, tracking });
+        this.userIntent = { camera, tracking };
+        this.reconcile(this.effectiveIntent());
       },
       release: () => {
         if (!isLiveLease()) return;
         this.cb = null;
+        this.userIntent = { camera: false, tracking: false };
         this.leaseGeneration++;
         this.scheduleDeferredRelease();
       },
@@ -279,6 +285,33 @@ export class HandSessionManager {
       if (this.cb !== null) return; // a new lease took over
       this.releaseBundleNow();
     }, this.deferredReleaseMs);
+  }
+
+  /**
+   * G03 (privacy): while the page is hidden — tab in the background, phone
+   * locked, page being frozen/unloaded — the camera and inference are
+   * RELEASED (tracks stopped, so the camera indicator turns off), but the
+   * user's intents are remembered. When the page becomes visible again the
+   * same intents are re-applied through the normal serialized start path
+   * (one owner, one bundle). Lesson progress lives in the store and is
+   * untouched; hosts cancel in-flight hand interaction on the session
+   * change exactly as for a user-initiated camera stop.
+   */
+  setPageHidden(hidden: boolean): void {
+    if (hidden === this.pageHidden) return;
+    this.pageHidden = hidden;
+    // No host → nothing to suspend or resume (never start a camera that
+    // no lease asked for; a released lease already tears down).
+    if (this.cb === null) return;
+    this.reconcile(this.effectiveIntent());
+  }
+
+  isPageHidden(): boolean {
+    return this.pageHidden;
+  }
+
+  private effectiveIntent(): { camera: boolean; tracking: boolean } {
+    return this.pageHidden ? { camera: false, tracking: false } : this.userIntent;
   }
 
   private reconcile(intent: { camera: boolean; tracking: boolean }): void {
@@ -575,5 +608,40 @@ export class HandSessionManager {
   }
 }
 
+/** Minimal document surface used for page-lifecycle binding (testable). */
+export interface PageLifecycleTarget {
+  readonly visibilityState: DocumentVisibilityState | string;
+  addEventListener(type: string, listener: () => void): void;
+  removeEventListener(type: string, listener: () => void): void;
+}
+
+/**
+ * G03: bind page visibility / pagehide / pageshow to the manager's
+ * suspension. Returns an unbind function. Phone lock and tab switching
+ * surface as visibilitychange → "hidden" in mobile and desktop browsers;
+ * pagehide covers navigation away / bfcache entry.
+ */
+export function bindPageLifecycle(
+  manager: HandSessionManager,
+  doc: PageLifecycleTarget,
+  win: Pick<PageLifecycleTarget, "addEventListener" | "removeEventListener"> = doc
+): () => void {
+  const sync = () => manager.setPageHidden(doc.visibilityState === "hidden");
+  const onHide = () => manager.setPageHidden(true);
+  doc.addEventListener("visibilitychange", sync);
+  win.addEventListener("pagehide", onHide);
+  win.addEventListener("pageshow", sync);
+  sync();
+  return () => {
+    doc.removeEventListener("visibilitychange", sync);
+    win.removeEventListener("pagehide", onHide);
+    win.removeEventListener("pageshow", sync);
+  };
+}
+
 /** The app-wide single owner. Bridges lease this instance. */
 export const handSessionManager = new HandSessionManager();
+
+if (typeof document !== "undefined" && typeof window !== "undefined") {
+  bindPageLifecycle(handSessionManager, document, window);
+}

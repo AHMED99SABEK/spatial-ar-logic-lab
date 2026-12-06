@@ -24,6 +24,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   HandSessionManager,
+  bindPageLifecycle,
   previewIsReady,
   type ManagerCallbacks,
   type ManagerCamera,
@@ -543,5 +544,128 @@ describe("Batch A A01: actual-facing announcements", () => {
     await vi.advanceTimersByTimeAsync(10);
 
     expect(h.recorder.facings).toEqual(["environment"]);
+  });
+});
+
+describe("G03: page visibility / phone lock / leaving the lab", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  async function startTracking(h: Harness): Promise<void> {
+    h.setIntents(true, true);
+    h.camera.startDeferred.resolve(makeStream());
+    await vi.advanceTimersByTimeAsync(10);
+    h.tracker.startDeferred.resolve(true);
+    await vi.advanceTimersByTimeAsync(10);
+  }
+
+  it("hidden page releases camera tracks and inference (privacy)", async () => {
+    const h = makeHarness();
+    await startTracking(h);
+    expect(h.recorder.phases.at(-1)).toBe("tracking");
+
+    h.manager.setPageHidden(true);
+    await vi.advanceTimersByTimeAsync(10);
+
+    expect(h.tracker.tracker.stop).toHaveBeenCalled();
+    expect(h.camera.camera.stop).toHaveBeenCalled();
+    expect((h.video as unknown as { srcObject: unknown }).srcObject).toBeNull();
+    expect(h.recorder.phases.at(-1)).toBe("idle");
+  });
+
+  it("visible again restores BOTH independent intents (camera + tracking)", async () => {
+    const h = makeHarness();
+    await startTracking(h);
+    h.manager.setPageHidden(true);
+    await vi.advanceTimersByTimeAsync(10);
+
+    h.manager.setPageHidden(false);
+    await vi.advanceTimersByTimeAsync(10);
+
+    expect(h.camera.camera.start).toHaveBeenCalledTimes(2);
+    expect(h.tracker.tracker.start).toHaveBeenCalledTimes(2);
+    expect(h.recorder.phases.at(-1)).toBe("tracking");
+    expect((h.video as unknown as { srcObject: unknown }).srcObject).not.toBeNull();
+  });
+
+  it("camera-only intent resumes WITHOUT silently enabling tracking", async () => {
+    const h = makeHarness();
+    h.setIntents(true, false);
+    h.camera.startDeferred.resolve(makeStream());
+    await vi.advanceTimersByTimeAsync(10);
+    h.manager.setPageHidden(true);
+    await vi.advanceTimersByTimeAsync(10);
+    h.manager.setPageHidden(false);
+    await vi.advanceTimersByTimeAsync(10);
+
+    expect(h.tracker.tracker.start).not.toHaveBeenCalled();
+    expect(h.recorder.phases.at(-1)).toBe("camera-only");
+  });
+
+  it("intent changes while hidden are remembered but never start the camera until visible", async () => {
+    const h = makeHarness();
+    h.manager.setPageHidden(true);
+    h.setIntents(true, false);
+    await vi.advanceTimersByTimeAsync(10);
+    expect(h.camera.camera.start).not.toHaveBeenCalled();
+
+    h.manager.setPageHidden(false);
+    h.camera.startDeferred.resolve(makeStream());
+    await vi.advanceTimersByTimeAsync(10);
+    expect(h.camera.camera.start).toHaveBeenCalledTimes(1);
+  });
+
+  it("a user who turned the camera off stays off after returning", async () => {
+    const h = makeHarness();
+    await startTracking(h);
+    h.setIntents(false, false);
+    await vi.advanceTimersByTimeAsync(10);
+    h.manager.setPageHidden(true);
+    h.manager.setPageHidden(false);
+    await vi.advanceTimersByTimeAsync(10);
+    expect(h.camera.camera.start).toHaveBeenCalledTimes(1);
+  });
+
+  it("leaving the lab (lease released) tears down, and a later visibility change never restarts it", async () => {
+    const h = makeHarness({ deferredReleaseMs: 50 });
+    await startTracking(h);
+    h.release();
+    await vi.advanceTimersByTimeAsync(60);
+    expect(h.camera.camera.stop).toHaveBeenCalled();
+
+    h.manager.setPageHidden(true);
+    h.manager.setPageHidden(false);
+    await vi.advanceTimersByTimeAsync(10);
+    expect(h.camera.camera.start).toHaveBeenCalledTimes(1);
+  });
+
+  it("bindPageLifecycle maps visibilitychange / pagehide / pageshow onto the manager", () => {
+    const manager = new HandSessionManager(50);
+    const doc = Object.assign(new EventTarget(), { visibilityState: "visible" as string });
+    const win = new EventTarget();
+    const unbind = bindPageLifecycle(manager, doc, win);
+    expect(manager.isPageHidden()).toBe(false);
+
+    doc.visibilityState = "hidden";
+    doc.dispatchEvent(new Event("visibilitychange"));
+    expect(manager.isPageHidden()).toBe(true);
+
+    doc.visibilityState = "visible";
+    doc.dispatchEvent(new Event("visibilitychange"));
+    expect(manager.isPageHidden()).toBe(false);
+
+    win.dispatchEvent(new Event("pagehide"));
+    expect(manager.isPageHidden()).toBe(true);
+    win.dispatchEvent(new Event("pageshow"));
+    expect(manager.isPageHidden()).toBe(false);
+
+    unbind();
+    doc.visibilityState = "hidden";
+    doc.dispatchEvent(new Event("visibilitychange"));
+    expect(manager.isPageHidden()).toBe(false);
   });
 });

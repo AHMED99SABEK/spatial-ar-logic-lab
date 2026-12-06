@@ -852,3 +852,67 @@ normal routes, no shared UI touched):
 reference space, DOM overlay availability (checked at runtime, fallback is
 the plain buttons), or production integration — integration plan and
 hardware results to be reported at the Dec 5 checkpoint.
+
+## D032 — 2026-12-06 — Batch G: stabilization and security
+
+**Context:** revised two-day plan (replaces the full PDF upgrade plan).
+Baseline `07c7473`, 977 tests.
+
+**Decisions:**
+
+- **G01 render loop.** Root cause: the inventory sync effect in
+  `LabScene.tsx` listed the visual `components` array as a dependency and
+  always set a freshly mapped array → every commit re-ran it (measured
+  ≈1 500 React commits/s on an idle workspace, repeated "Maximum update
+  depth exceeded"), and each commit fired two duplicate `components`-keyed
+  announce effects (full `scene.traverse`). Fix: `src/scene/inventoryVisuals.ts`
+  reconciles idempotently (returns the same array when nothing meaningful
+  changed), the effect no longer depends on its own output, and the
+  scene-graph announce is keyed on component membership (ids) only.
+- **G02 framing.** The camera pose stays fixed (clamp bounds and
+  projection tests depend on it); `src/scene/cameraFraming.ts` picks the
+  smallest vertical fov that keeps the content envelope (board, switches,
+  tray, captions) inside the HUD-free area per viewport. Picking raycasts
+  through the same live camera, so interaction geometry stays in sync.
+  Socket labels moved inside their drop zones (hidden once occupied);
+  chip name tags lifted clear of the ICs; LOCKED/"Components" captions
+  moved off the chips; landscape uses the compact dock.
+- **G03 camera lifecycle.** `HandSessionManager.setPageHidden` (bound to
+  `visibilitychange`/`pagehide`/`pageshow`) releases camera tracks and
+  inference while hidden and re-applies the user's remembered independent
+  intents on return through the normal serialized start path. Still the
+  single camera owner; leaving the lab keeps the existing deferred release.
+- **G04 security.** Static assets get headers from `public/_headers`
+  (single source: `worker/securityHeaders.ts`, drift-tested); `/api/*`
+  responses get a `default-src 'none'` CSP plus the common headers.
+  CSP allows `'wasm-unsafe-eval'` (MediaPipe) and the exact hash of the
+  XR probe's inline script — no `unsafe-eval`, no inline scripts.
+  Permissions-Policy keeps camera and WebXR for this origin only. Unknown
+  `/api/*` → JSON 404. 429 responses carry `Retry-After` computed from
+  the limiter's own windows (minute / UTC day); lifetime exhaustion has no
+  Retry-After. Dependency advisory GHSA-37g9-w4hg-h9qr (`ws` < 8.23.0 via
+  miniflare, dev/preview tooling only): `@cloudflare/vite-plugin`
+  1.70.2 → 1.72.1 and `wrangler` 4.169.1 → 4.171.0 (minor, exact pins);
+  `npm audit` clean.
+
+**Not claimed:** physical-phone verification of the lifecycle or hand
+tracking; HTTPS deployment.
+
+## D033 — 2026-12-06 — Approved revised product direction (scope only)
+
+**Decision (approved by the team; implementation starts after Batch G):**
+
+1. Preserve the existing guided laboratory.
+2. Introduce a separate Free Lab.
+3. Support seven basic logic gates.
+4. Support multiple component instances and arbitrary placement order.
+5. Introduce functional pin-to-pin jumper wires and dynamic digital
+   simulation.
+6. Improve realistic electronic models.
+7. Treat pointing and lightweight hand occlusion as optional enhancements.
+8. Postpone full electrical simulation, advanced sequential circuits and
+   full world-anchored gesture-controlled WebXR.
+
+This records approval of scope only; none of it was implemented in Batch G.
+The SDD §1.3 MVP note in AGENTS.md hard rule 5 is superseded for these
+items by this entry.

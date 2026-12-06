@@ -373,7 +373,8 @@ export function WorkspaceView({ onExit }: { onExit: () => void }) {
           (D021 Task D); TutorPanel consumes it once (B2-03). */}
       <div className="pointer-events-none absolute inset-x-2
         bottom-[calc(0.5rem+env(safe-area-inset-bottom))] z-10 flex w-auto flex-col-reverse items-start
-        gap-2 lg:inset-x-auto lg:left-3 lg:bottom-3 lg:max-w-[22rem]">
+        gap-2 lg:inset-x-auto lg:left-3 lg:bottom-3 lg:max-w-[22rem]
+        landscape:inset-x-auto landscape:left-3 landscape:max-w-[22rem]">
         <ComponentTray
           canvasHostRef={cameraHostRef}
           expandedContent={

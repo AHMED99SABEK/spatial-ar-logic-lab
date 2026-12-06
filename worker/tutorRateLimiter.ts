@@ -109,6 +109,28 @@ export type LimiterDecision =
   | { allowed: true; remaining: { minute: number; daily: number; lifetime: number } }
   | { allowed: false; reason: "per-ip" | "global-minute" | "global-daily" | "lifetime" };
 
+/**
+ * G04: accurate Retry-After (seconds) for a denied decision, derived from
+ * the SAME window arithmetic the limiter uses:
+ *  - per-ip / global-minute → until the next epoch-aligned minute window;
+ *  - global-daily → until the next UTC midnight (dayKey is a UTC date);
+ *  - lifetime → null: the allowance never resets, so no retry time exists.
+ * Always ≥ 1 when a reset exists.
+ */
+export function retryAfterSeconds(
+  reason: "per-ip" | "global-minute" | "global-daily" | "lifetime",
+  now: number
+): number | null {
+  if (reason === "lifetime") return null;
+  if (reason === "global-daily") {
+    const d = new Date(now);
+    const nextMidnight = Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() + 1);
+    return Math.max(1, Math.ceil((nextMidnight - now) / 1000));
+  }
+  const nextWindow = minuteKey(now) + WINDOW_MS;
+  return Math.max(1, Math.ceil((nextWindow - now) / 1000));
+}
+
 /** Response envelope: always a 200 JSON with the decision, never an error. */
 export function limiterResponseJson(decision: LimiterDecision): string {
   return JSON.stringify(decision);

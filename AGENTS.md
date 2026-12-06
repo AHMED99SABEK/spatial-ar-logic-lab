@@ -5,25 +5,30 @@ four ILMUcode agents working on this repo. It also defines the agent-to-agent
 mailbox protocol so agents can route questions to each other instead of
 funneling everything through the human team.
 
-## Project status snapshot (2026-12-01, after PR #5 merge)
+## Project status snapshot (2026-12-06, branch `upgrade/final-hackathon`)
 
-The deterministic core and hand-input wiring are DONE and merged to main
-(138 tests, clean build). The remaining work is concentrated in the areas
-below — check `docs/questions/` for open questions addressed to you, and
-`DECISIONS.md` for the reasoning behind prior choices.
+The guided AND → XOR laboratory is feature-complete and browser-verified
+with touch/mouse: full UI flow with EN/BM copy, pre-populated inventory
+tray, physical A/B switches, responsive workspace framing, camera +
+MediaPipe hand tracking (binaries committed), the ILMU-backed Worker tutor
+with a Durable Object rate limiter and local fallback, local persistence,
+and an isolated WebXR prototype (`?xr=surface`). Batch G (D032) fixed the
+idle render loop, workspace usability, the hidden-page camera lifecycle,
+and added security headers. Check `docs/questions/` for open questions and
+`DECISIONS.md` for prior reasoning.
 
-| Member | Owned-scope progress | What's left for THEM |
-|---|---|---|
-| 1 | **0% — critical path, nothing started** | Figma deliverables (SDD §5), Home/Lab Selection/Settings/tutorial/completion screens, Build/Test bottom sheet + inventory UI, floating AI tutor panel, `src/i18n/` EN/BM copy (SDD: non-negotiable), Clean Demo Mode, responsive/accessibility. Q001 has the harness handoff details. |
-| 2 | ~85% | Touch rotate control (SDD 7.3), workspace-handle browser verification, device testing. |
-| 3 | ~70% code, ~20% proven | Download MediaPipe binaries into `public/vision/` (see `public/vision/README.md`), execute `docs/member3-device-tests.md` on real phones, coordinate calibration with scene mapping (Q003). |
-| 4 | ~45% | Real Worker `/api/tutor` per SDD 9.4 (still a 501 stub), ILMU endpoint/model ID confirmation (blocks it — Q002), localStorage persistence (SDD 10.2 — zero in codebase), local fallback explanations (SDD 9.5), wire LessonEngine into the UI in place of the harness's transition logic. |
-| lead | — | Deployment to HTTPS (nothing deployed yet — camera needs it), doc upkeep. |
+**Approved next scope (D033):** Free Lab (separate from the guided lab),
+seven basic gates, multiple instances in any order, functional pin-to-pin
+jumper wires with dynamic digital simulation, more realistic component
+models. Pointing and lightweight hand occlusion are optional. Full
+electrical simulation, advanced sequential circuits and full world-anchored
+gesture-controlled WebXR are postponed. The guided lab must keep working.
 
-**Integration health:** 5 PRs merged, no conflicts, contracts holding.
-`main` always buildable. The full touch lesson is browser-verified; hand
-tracking is wired end-to-end but unproven on hardware (needs the binaries +
-a real phone).
+| Area | Remaining |
+|---|---|
+| Device evidence | Hand tracking + camera lifecycle (tab switch, phone lock) on real phones; record results. |
+| Deployment | HTTPS deployment (camera requires it) — not done; needs explicit approval. |
+| Next scope | Batch H onward per D033 — not started. |
 
 ## Reading order (every session)
 

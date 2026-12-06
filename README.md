@@ -12,42 +12,41 @@ writing code. **Agent rules + inter-agent mailbox:** `AGENTS.md` — every
 coding agent reads it at session start. **Decisions:** `DECISIONS.md`.
 **Exact installed versions:** `TECH_STACK.md`.
 
-## Status
+## Status (2026-12-06, branch `upgrade/final-hackathon`)
 
-- ✅ Scaffold: React 19 + R3F 9 + Vite 8 + Tailwind 4 + TypeScript 5.9 +
-  Cloudflare Workers (static assets + `POST /api/tutor` Worker route),
-  lockfile committed, all peer dependencies verified compatible.
-- ✅ Frozen shared contracts (`src/types/`) + Zustand store skeleton.
-- ✅ **Member 2 (3D scene + spatial interaction) merged** (PR #2): procedural
-  board, gates, sockets, snap validation, touch input through the shared
-  SceneController.
-- ✅ **Member 3 (camera + vision pipeline) merged** (PR #3): CameraService,
-  HandTrackerService, GestureRecognizer, OneEuroFilter. MediaPipe binaries
-  still need downloading into `public/vision/` (see its README).
-- ✅ **Member 4 (evaluator + lesson engine) merged** (PRs #1, #4):
-  CircuitEvaluator, LessonEngine with extensive tests.
-- ✅ **Day 4 hand-input integration merged** (PR #5): HandInputBridge +
-  HandReticle wire the vision pipeline into the scene; touch fallback
-  verified in the browser (SDD 13.5).
-- 🔲 **Member 1 (UI/Figma/i18n) — not started; critical path.** Figma
-  deliverables, real screens, bottom sheet, tutor panel, EN/BM copy.
-- 🔲 Worker `/api/tutor` still a 501 stub — blocked on ILMU endpoint/model
-  confirmation (see `docs/questions/Q002`).
-- 🔲 No deployment yet (camera requires HTTPS); no real-device tests run.
-- 🔲 Hand tracking wired end-to-end but never run with a real hand.
+The guided AND → XOR laboratory is complete end to end and browser-verified
+with touch/mouse input:
 
-**138 tests passing, production build clean** (verified after PR #5).
+- ✅ Home, lab selection, lesson intro, camera setup, gesture tutorial,
+  workspace, completion — EN/BM copy (`src/i18n/`).
+- ✅ 3D workspace: pre-populated AND/XOR inventory tray, sockets with snap
+  validation, physical A/B toggle switches, live traces + output LED from
+  the deterministic evaluator, board lock/reposition, responsive framing
+  (phone portrait/landscape, desktop).
+- ✅ Camera + MediaPipe hand tracking (binaries committed in
+  `public/vision/`), independent camera / tracking controls, Auto /
+  Mirrored / Unmirrored preview; camera and inference are released while
+  the page is hidden (tab switch, phone lock) and restored on return.
+- ✅ Worker `POST /api/tutor`: ILMU provider, SQLite Durable Object rate
+  limiter (per-IP, global per-minute/daily, lifetime), fail-closed, local
+  fallback explanations; security headers on all responses, JSON 404 for
+  unknown `/api/*`, accurate `Retry-After` on 429.
+- ✅ Isolated WebXR surface-placement prototype at `?xr=surface`.
+- 🔲 Physical-device verification of hand tracking and the camera
+  lifecycle; HTTPS deployment.
+
+Approved next scope (D033): a separate Free Lab with the seven basic gates,
+multiple instances, jumper wires and dynamic digital simulation.
+
+**Tests:** 1021 passing, production build clean (`npm run build` = typecheck + full Vitest suite + Vite build; verified 2026-12-06).
 
 ## Branch layout
 
 | Branch | Contents |
 |---|---|
-| `main` | Everything merged: contracts, store, scene/interaction, vision pipeline, hand-input bridge, evaluator + LessonEngine. Always buildable. |
-| `design-frontend` | Member 1's branch — created, no commits yet. |
-| `member4/logic-ai-backend` | Member 4's branch — merged through PR #4; refresh from main before next PR. |
-| `feature/spatial-hand-integration` | Merged via PR #5; safe to delete. |
-| `feature/spatial-scene` | Member 2's original branch — kept as history backup, fully merged; do not open PRs from it. |
-| `feature/spatial-scene-v2` | Merged via PR #2; safe to delete. |
+| `main` | Last merged release (PR #17). Always buildable. |
+| `demo/professor-prototype` | Demo checkpoint `07c7473`. |
+| `upgrade/final-hackathon` | Batch G stabilization + security on top of `07c7473`. |
 
 ## Quick start
 
@@ -64,17 +63,19 @@ Secrets: copy `.dev.vars.example` → `.dev.vars` and fill in the confirmed
 hackathon ILMU endpoint/model/key. Never commit `.dev.vars` or put keys in
 `VITE_*` variables.
 
-## Try the scene today
+## Try the lab
 
 ```bash
 npm run dev
 ```
 
-**Spawn AND** / **Spawn XOR** buttons spawn gates in staging → drag a gate
-with mouse/touch onto the highlighted socket → release to snap. Wrong gate
-near a socket = red rejection + return to staging; release in empty space =
-cancel. A/B toggles drive the live signal traces and LED from the
-deterministic evaluator.
+Start Lab → Enter Laboratory → Continue → (enable the camera or continue
+with touch) → skip or complete the gesture tutorial. In the workspace,
+drag the AND IC from the Components tray into Slot 1, then the XOR IC into
+Slot 2, and flip the A/B switches to test the circuit. A wrong gate near a
+socket shows a red rejection and returns to the tray. The isolated WebXR
+prototype is at `/?xr=surface`; the WebXR capability probe is at
+`/xr-probe.html`.
 
 ## Repository ownership map
 

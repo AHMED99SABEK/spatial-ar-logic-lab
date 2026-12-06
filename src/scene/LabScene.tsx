@@ -46,6 +46,12 @@ import { WorkspaceHandle, type HandleVisualState } from "./WorkspaceHandle";
 import { useT } from "../i18n";
 import { bindContextLossRecovery, registerResource } from "./sceneResources";
 import { hoveredGateId, gateStateWithHover } from "./hoverLayout";
+import { framingFov } from "./cameraFraming";
+import {
+  reconcileInventoryVisuals,
+  sceneGraphMembershipKey,
+  type SceneVisualComponent,
+} from "./inventoryVisuals";
 import {
   handFrameToViewport,
   hasValidDimensions,
@@ -54,15 +60,6 @@ import {
   type ViewportMapping,
 } from "./handViewport";
 
-interface SceneVisualComponent {
-  id: string;
-  gateType: "AND" | "XOR" | "OR" | "NOT";
-  position: [number, number, number];
-  yaw: number;
-  state: GateVisualState;
-  /** Live drag follow (no smoothing) vs eased motion (placement/return). */
-  dragging: boolean;
-}
 
 /**
  * Camera pose (Q008 usability pass): elevated position over the board with
@@ -372,32 +369,17 @@ export function LabScene({
     controller.syncInventory(trayPlacements, occupancy);
     // Mirror the controller's (possibly corrected) entity list into the
     // visual layer: add missing instances, drop strays the sync removed.
+    // G01: the reconcile is idempotent — it returns the SAME array when
+    // nothing meaningful changed, so React bails out (no commit). The
+    // visual list is deliberately NOT a dependency of this effect (it used
+    // to be, which re-ran the sync after every commit → render loop).
     const authoritative = controller.getState().components;
-    const byId = new Map(components.map((c) => [c.id, c]));
-    componentsVisualRef.current = authoritative.map((c) => {
-      const visual = byId.get(c.id);
-      return {
-        id: c.id,
-        gateType: c.gateType,
-        position: [...c.position] as [number, number, number],
-        yaw: c.yaw,
-        state: visual?.state ?? "idle",
-        dragging: visual?.dragging ?? false,
-      };
-    });
-    setComponents(componentsVisualRef.current.map((c) => ({ ...c })));
-    // A04 requirement 6: the announce fires AFTER this setState commits (the
-    // components-keyed effect below re-announces post-mount anyway).
-  }, [controller, trayPlacements, sockets, components]);
+    setComponents((prev) => reconcileInventoryVisuals(prev, authoritative) as SceneVisualComponent[]);
+  }, [controller, trayPlacements, sockets]);
 
-  // A04 requirement 6: newly spawned gates must be selectable IMMEDIATELY.
-  // This effect is keyed on the components list and runs AFTER React has
-  // mounted the new GateModule group into the three.js scene graph — the
-  // announce is therefore strictly post-mount (a pre-mount announce would
-  // refresh the cache against a scene that lacks the gate). The bridge's
-  // 1 s sweep remains as a backstop.
+  // Hover lookup reads the latest committed visual list from a ref.
   useEffect(() => {
-    canvasAnnounceRef.current?.();
+    componentsVisualRef.current = components;
   }, [components]);
 
   useEffect(() => {
@@ -602,14 +584,16 @@ export function LabScene({
   );
 
   // A04 requirement 6: newly spawned gates must be selectable IMMEDIATELY.
-  // This effect is keyed on the components list and runs AFTER React has
-  // mounted the new GateModule group into the three.js scene graph — the
-  // announce is therefore strictly post-mount (a pre-mount announce would
-  // refresh the cache against a scene that lacks the gate). The bridge's
-  // 1 s sweep remains as a backstop.
+  // This effect runs AFTER React has mounted the new GateModule group into
+  // the three.js scene graph — the announce is therefore strictly
+  // post-mount. G01: keyed on component MEMBERSHIP (ids), not the full
+  // list — drags, eases and visual-state changes reuse the same groups and
+  // never need a scene-graph traversal. The bridge's 1 s sweep remains as
+  // a backstop.
+  const membershipKey = sceneGraphMembershipKey(components);
   useEffect(() => {
     canvasAnnounceRef.current?.();
-  }, [components]);
+  }, [membershipKey]);
 
   // Expose the command channel + hand-frame entry point to the outside.
   useEffect(() => {
@@ -704,6 +688,7 @@ export function LabScene({
           // Tap on empty space: not an error; hover clears naturally.
         }}
       >
+        <CameraFraming />
         <SceneLights />
         <group
           position={workspace.position}
@@ -918,6 +903,28 @@ function RoomEnvironmentSetup() {
  * Lives inside the Canvas: performs real raycast hit tests against cached
  * interactive objects and converts pointer events to InteractionFrames.
  */
+/**
+ * G02: responsive framing — adapts ONLY the vertical fov to the canvas size
+ * (pose fixed) so the board fills the HUD-free area on desktop and the A/B
+ * switches are not clipped on narrow phones. Picking raycasts through this
+ * same live camera, so interaction geometry stays in sync.
+ */
+function CameraFraming() {
+  const camera = useThree((s) => s.camera);
+  const width = useThree((s) => s.size.width);
+  const height = useThree((s) => s.size.height);
+  const invalidate = useThree((s) => s.invalidate);
+  useEffect(() => {
+    if (!(camera instanceof THREE.PerspectiveCamera)) return;
+    const fov = framingFov(width, height);
+    if (Math.abs(camera.fov - fov) < 0.01) return;
+    camera.fov = fov;
+    camera.updateProjectionMatrix();
+    invalidate();
+  }, [camera, width, height, invalidate]);
+  return null;
+}
+
 function SceneBridge({
   controller,
   boardMatrices,
