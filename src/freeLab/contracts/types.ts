@@ -154,6 +154,7 @@ export type FreeLabErrorCode =
   | "invalid-rotation"
   // connections
   | "duplicate-connection-id"
+  | "unknown-connection"
   | "wrong-direction"
   | "self-connection"
   | "input-already-driven"
