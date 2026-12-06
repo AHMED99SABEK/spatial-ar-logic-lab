@@ -20,6 +20,7 @@ import { GestureTutorialView } from "../components/lab/GestureTutorialView";
 import { WorkspaceView } from "../components/lab/WorkspaceView";
 import { SettingsView } from "../components/lab/SettingsView";
 import { FreeLabView } from "../freeLab/ui/FreeLabView";
+import { FreeLabScene } from "../freeLab/scene/FreeLabScene";
 
 export type AppView =
   | "home"
@@ -203,7 +204,7 @@ export function AppShell() {
               onExit={() => setView("lab-select")}
             />
           )}
-          {view === "free-lab" && <FreeLabView onExit={() => setView("lab-select")} />}
+          {view === "free-lab" && <FreeLabView Scene={FreeLabScene} sceneHostsCamera onExit={() => setView("lab-select")} />}
           {view === "settings" && (
             <SettingsView onBack={() => setView(settingsReturn)} />
           )}

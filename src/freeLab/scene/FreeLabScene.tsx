@@ -34,6 +34,7 @@ import { HandInputBridge } from "../../scene/HandInputBridge";
 import { handFrameToViewport, hasValidDimensions, isWithinViewport } from "../../scene/handViewport";
 import { SceneLights, VideoBackdrop } from "../../scene/SceneBackdrop";
 import { SIMULATOR_SURFACE } from "../../scene/palette";
+import { useT } from "../../i18n";
 import { bindContextLossRecovery } from "../../scene/sceneResources";
 import { Breadboard } from "../../scene/models/Breadboard";
 import { Wire } from "../../scene/models/Wire";
@@ -99,6 +100,7 @@ const REJECTED_CUE_MS = 900;
 
 export function FreeLabScene(props: FreeLabSceneProps) {
   const { circuit, evaluation, selectedComponentId, interaction } = props;
+  const t = useT();
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const workspaceRef = useRef<THREE.Group | null>(null);
@@ -233,9 +235,9 @@ export function FreeLabScene(props: FreeLabSceneProps) {
           </Canvas>
           {contextLost && (
             <div role="alert" className="pointer-events-auto absolute inset-x-3 top-3 z-10 rounded-lg border border-[#F87171]/60 bg-[#151F30]/95 p-3 text-sm text-[#F1F5F9]">
-              3D context lost. Reload the page to recover.
+              {t("freeLab.contextLost")}
               <button type="button" className="btn ml-3" onClick={() => window.location.reload()}>
-                Reload
+                {t("freeLab.reload")}
               </button>
             </div>
           )}
