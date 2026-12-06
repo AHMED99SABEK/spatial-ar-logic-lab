@@ -153,3 +153,63 @@ export function pickComponentAt(point: BoardPosition, components: readonly FreeL
   }
   return best;
 }
+
+// ── Ray picking (I4) ─────────────────────────────────────────────────────
+
+/**
+ * Height (board-local Y) at which a part is picked: roughly its visible
+ * top, so a tap on a tall chip or a switch bat lands inside its target
+ * despite the tilted, perspective view.
+ */
+export function pickHeight(type: FreeLabComponentType): number {
+  if (type === "SWITCH") return 0.2;
+  if (type === "LED") return 0.17;
+  return GATE_SEAT_Y + DIP.bodyBottomY + DIP.body.height; // package top
+}
+
+export type Vec3Like = readonly [number, number, number];
+
+/** Point where a board-local ray crosses the plane y = h (null if it never does). */
+export function rayAtHeight(origin: Vec3Like, dir: Vec3Like, h: number): BoardPosition | null {
+  if (Math.abs(dir[1]) < 1e-9) return null;
+  const t = (h - origin[1]) / dir[1];
+  if (!(t >= 0) || !Number.isFinite(t)) return null;
+  return { x: origin[0] + dir[0] * t, z: origin[2] + dir[2] * t };
+}
+
+/**
+ * The component a board-local ray points at. Each part is tested at its own
+ * pick height against its hit target; among hits, the nearest footprint
+ * centre wins (dense layouts stay individually selectable).
+ */
+export function pickAlongRay(origin: Vec3Like, dir: Vec3Like, components: readonly FreeLabComponent[]): FreeLabComponent | null {
+  let best: FreeLabComponent | null = null;
+  let bestDistance = Infinity;
+  for (const c of components) {
+    if (!isRenderable(c)) continue;
+    const p = rayAtHeight(origin, dir, pickHeight(c.type));
+    if (!p) continue;
+    const r = hitRect(c.type, c.position, c.rotation);
+    if (p.x < r.minX || p.x > r.maxX || p.z < r.minZ || p.z > r.maxZ) continue;
+    const d = Math.hypot(p.x - c.position.x, p.z - c.position.z);
+    if (d < bestDistance) {
+      best = c;
+      bestDistance = d;
+    }
+  }
+  return best;
+}
+
+// ── Drag preview (I4) ────────────────────────────────────────────────────
+
+/** The circuit as drawn: the dragged part sits at its snapped preview position. */
+export function withPreview(
+  circuit: FreeLabCircuit,
+  preview: { readonly id: ComponentId; readonly position: BoardPosition } | null
+): FreeLabCircuit {
+  if (!preview) return circuit;
+  return {
+    ...circuit,
+    components: circuit.components.map((c) => (c.id === preview.id ? { ...c, position: preview.position } : c)),
+  };
+}

@@ -45,9 +45,9 @@ export interface FreeLabPartProps {
   selected: boolean;
   /** LED only: the engine's lit state (null = unresolved). */
   ledSignal?: Signal;
-  /** Optional visual nudge while dragging (board-local, I4). */
-  dragOffset?: { x: number; z: number } | null;
-  /** Placement preview is invalid (I4): dims the part. */
+  /** Being dragged (I4): the part floats slightly above the board. */
+  lifted?: boolean;
+  /** Placement preview is invalid or a move was just rejected (I4). */
   invalid?: boolean;
 }
 
@@ -132,24 +132,29 @@ function PartModel({ component, ledSignal, invalid }: { component: FreeLabCompon
   );
 }
 
+/** Height a dragged part floats above its seat. */
+export const DRAG_LIFT = 0.08;
+
 /**
- * One placed component. The outer group carries the board position (plus
- * an optional drag offset); the rotated inner group carries the model so
+ * One placed component. The outer group carries the board position (the
+ * live drag preview while dragging); the rotated inner group carries the model so
  * labels and brackets stay upright and axis-aligned with the footprint.
  */
-export const FreeLabPart = memo(function FreeLabPart({ component, selected, ledSignal, dragOffset, invalid = false }: FreeLabPartProps) {
-  const x = component.position.x + (dragOffset?.x ?? 0);
-  const z = component.position.z + (dragOffset?.z ?? 0);
+export const FreeLabPart = memo(function FreeLabPart({ component, selected, ledSignal, lifted = false, invalid = false }: FreeLabPartProps) {
   const label = labelFor(component, ledSignal);
-  const lift = dragOffset ? 0.08 : 0;
+  const lift = lifted ? DRAG_LIFT : 0;
   return (
-    <group name={`free-lab-part:${component.id}`} position={[x, lift, z]} userData={{ freeLabComponentId: component.id }}>
+    <group
+      name={`free-lab-part:${component.id}`}
+      position={[component.position.x, lift, component.position.z]}
+      userData={{ freeLabComponentId: component.id }}
+    >
       <group position={[0, seatY(component.type), 0]} rotation={[0, quarterTurnsToRadians(component.rotation), 0]}>
         <PartModel component={component} ledSignal={ledSignal} invalid={invalid} />
       </group>
       {selected && <SelectionBrackets component={component} />}
       <TextLabel
-        text={selected ? `▸ ${label.text}` : label.text}
+        text={invalid ? `✕ ${label.text}` : selected ? `▸ ${label.text}` : label.text}
         width={0.34}
         position={[0, labelY(component.type), 0]}
         accent={invalid ? STATE.amber : selected ? MARKER_COLORS.selected : label.accent}
