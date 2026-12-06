@@ -27,7 +27,7 @@ import { isQuarterTurns } from "../contracts/placement";
 import type { FreeLabSceneProps } from "../contracts/scene";
 import type { ComponentId } from "../contracts/types";
 import type { InteractionFrame } from "../../types/interaction";
-import { BOARD, WORKSPACE_HOME, WORKSPACE_TILT_RAD } from "../../scene/boardLayout";
+import { BOARD, WORKSPACE_HOME } from "../../scene/boardLayout";
 import { DEFAULT_CAMERA } from "../../scene/cameraFraming";
 import { ContactShadow } from "../../scene/ContactShadow";
 import { HandInputBridge } from "../../scene/HandInputBridge";
@@ -40,10 +40,10 @@ import { Wire } from "../../scene/models/Wire";
 import { FreeLabInteraction, type HandPointerFrame } from "./FreeLabInteraction";
 import { FreeLabPart } from "./FreeLabParts";
 import type { DragPreview, GestureEffect } from "./gestureMachine";
-import { freeLabFramingFov } from "./freeLabFraming";
+import { FREE_LAB_TILT_RAD, freeLabFramingFov } from "./freeLabFraming";
 import { ledSignal, renderableComponents, wireSpecs, withPreview } from "./sceneLayout";
 
-const DESK_ROTATION: [number, number, number] = [WORKSPACE_TILT_RAD, 0, 0];
+const DESK_ROTATION: [number, number, number] = [FREE_LAB_TILT_RAD, 0, 0];
 
 /** Adapts only the vertical fov to the pane size (pose stays fixed). */
 function FreeLabCameraFraming() {

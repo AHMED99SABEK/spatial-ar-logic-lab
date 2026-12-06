@@ -35,7 +35,7 @@ export function seatY(type: FreeLabComponentType): number {
 export function labelY(type: FreeLabComponentType): number {
   if (type === "SWITCH") return toggleTopY() + 0.1;
   if (type === "LED") return 0.36;
-  return GATE_SEAT_Y + 0.2;
+  return GATE_SEAT_Y + 0.42;
 }
 
 // ── Defensive filtering (the state is the only validator) ────────────────

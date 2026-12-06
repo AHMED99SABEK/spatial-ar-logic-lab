@@ -10,7 +10,7 @@ import type {
 } from "../contracts/types";
 import { BREADBOARD_TOP_Y, DIP, LED, TOGGLE } from "../../scene/models/componentSpecs";
 import { WIRE_RADIUS } from "../../scene/models/wireCurve";
-import { MAX_FOV, MIN_FOV } from "../../scene/cameraFraming";
+import { MAX_FOV } from "../../scene/cameraFraming";
 import { HOLE_Y, SWITCH_TERMINAL, boardPortAnchor, localPortAnchor } from "./portAnchors";
 import {
   GATE_SEAT_Y,
@@ -24,7 +24,7 @@ import {
   seatY,
   wireSpecs,
 } from "./sceneLayout";
-import { freeLabEnvelopeFits, freeLabFramingFov } from "./freeLabFraming";
+import { FREE_LAB_MIN_FOV, freeLabEnvelopeFits, freeLabFramingFov } from "./freeLabFraming";
 
 const EMPTY_EVAL: FreeLabEvaluation = { ports: {}, unresolved: {}, connections: {}, leds: {}, errors: [] };
 
@@ -185,7 +185,7 @@ describe("framing", () => {
     ["desktop", 860, 650],
   ])("fits the whole board in the %s scene pane", (_name, w, h) => {
     const fov = freeLabFramingFov(w, h);
-    expect(fov).toBeGreaterThanOrEqual(MIN_FOV);
+    expect(fov).toBeGreaterThanOrEqual(FREE_LAB_MIN_FOV);
     expect(fov).toBeLessThan(MAX_FOV);
     expect(freeLabEnvelopeFits(fov, w, h)).toBe(true);
   });
