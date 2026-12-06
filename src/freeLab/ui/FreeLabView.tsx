@@ -14,6 +14,7 @@ import { useSessionIntents } from "../../components/lab/useSessionIntents";
 import { useT } from "../../i18n";
 import { useFreeLabStore } from "../state";
 import { ConnectionsPanel } from "./ConnectionsPanel";
+import { ExplanationCard } from "./ExplanationCard";
 import { InspectorPanel } from "./InspectorPanel";
 import { PalettePanel } from "./PalettePanel";
 import { errorText } from "./text";
@@ -62,6 +63,8 @@ export function FreeLabView({ onExit, Scene, sceneHostsCamera = false }: FreeLab
   const onMove = useCallback<FreeLabSceneProps["onMove"]>((id, p) => store().moveComponent(id, p), [store]);
   const onRotate = useCallback<FreeLabSceneProps["onRotate"]>((id, r) => store().rotateComponent(id, r), [store]);
   const onToggleSwitch = useCallback<FreeLabSceneProps["onToggleSwitch"]>((id) => store().toggleSwitch(id), [store]);
+  // J3: Member A's pointing gesture (or any scene inspect) opens the local
+  // explanation card for that part and its details panel.
   const onInspect = useCallback((id: string) => {
     store().select(id);
     store().inspect(id);
@@ -179,12 +182,15 @@ export function FreeLabView({ onExit, Scene, sceneHostsCamera = false }: FreeLab
             className="min-h-0 flex-1 overflow-y-auto p-3">
             {tab === "parts" && <PalettePanel onSelectPart={() => setTab("selected")} />}
             {tab === "selected" && (
-              <InspectorPanel
-                onWireFrom={() => {
-                  if (selectedId) store().setConnectSource({ componentId: selectedId, portId: "out" });
-                  setTab("wires");
-                }}
-              />
+              <div className="flex flex-col gap-4">
+                <ExplanationCard />
+                <InspectorPanel
+                  onWireFrom={() => {
+                    if (selectedId) store().setConnectSource({ componentId: selectedId, portId: "out" });
+                    setTab("wires");
+                  }}
+                />
+              </div>
             )}
             {tab === "wires" && <ConnectionsPanel />}
           </div>

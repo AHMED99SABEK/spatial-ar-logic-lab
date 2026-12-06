@@ -1,4 +1,4 @@
-import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Cable, RotateCcw, RotateCw, Trash2 } from "lucide-react";
+import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, BookOpen, Cable, RotateCcw, RotateCw, Trash2 } from "lucide-react";
 import { PLACEMENT_GRID, PORTS } from "../contracts";
 import { Button, IconButton } from "../../components/ui";
 import { useT } from "../../i18n";
@@ -51,6 +51,14 @@ export function InspectorPanel({ onWireFrom }: { onWireFrom: () => void }) {
       </dl>
 
       <div className="flex flex-wrap gap-2">
+        <Button
+          variant="secondary"
+          icon={<BookOpen className="size-4" aria-hidden />}
+          onClick={() => actions.inspect(c.id)}
+          data-action="explain"
+        >
+          {t("freeLab.explain.open")}
+        </Button>
         {c.type === "SWITCH" && (
           <Button onClick={() => actions.toggleSwitch(c.id)} data-action="toggle">
             {t("freeLab.inspector.toggle")}

@@ -115,7 +115,10 @@ export const useFreeLabStore = create<FreeLabStoreState>((set, get) => {
 
     select(id) {
       const exists = id === null || get().model.circuit.components.some((c) => c.id === id);
-      set({ selectedId: exists ? id : null });
+      const selectedId = exists ? id : null;
+      // An open explanation belongs to the part it was opened for.
+      const inspectedId = get().inspectedId === selectedId ? get().inspectedId : null;
+      set({ selectedId, inspectedId });
     },
     inspect(id) {
       const exists = id === null || get().model.circuit.components.some((c) => c.id === id);
