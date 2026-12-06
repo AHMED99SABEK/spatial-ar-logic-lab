@@ -1,8 +1,8 @@
 /**
- * Procedural Digital Logic Lab board — Member 2 (SDD 8.1), Phase C
- * restyle (P0.03/P0.04): ivory breadboard on a green PCB carrier, copper
- * traces, readable canvas-texture labels, and TRELLIS.2 GLB skins for the
- * toggle switches and LED (with procedural fallbacks).
+ * Procedural Digital Logic Lab board — Member 2 (SDD 8.1).
+ * Batch H: realistic breadboard (H01), procedural toggle switches and LED
+ * from the shared component library (H02/H03) and automatically generated
+ * jumper wires for the guided circuit (H04).
  *
  * All socket/staging coordinates and interactive hitboxes are unchanged
  * from the geometry-hardened Phase B state — this pass is visual only.
@@ -13,7 +13,6 @@ import * as THREE from "three";
 import { useFrame } from "@react-three/fiber";
 import type { SocketId, SocketOccupancy } from "../types/circuit";
 import {
-  BOARD,
   LED_POS,
   SOCKET_ANCHORS,
   SOCKET_LABELS,
@@ -21,103 +20,21 @@ import {
   SWITCH_B_POS,
   SWITCH_HITBOX,
 } from "./boardLayout";
-import { BREADBOARD, PCB, STATE, TRACE } from "./palette";
+import { BREADBOARD, STATE } from "./palette";
 import { registerResource } from "./sceneResources";
 import { TextLabel } from "./TextLabel";
-import { MODEL_URLS, cloneModelSkin, useModelSkin, type ModelSkin } from "./useModelSkin";
+import { Breadboard } from "./models/Breadboard";
+import { BREADBOARD_TOP_Y } from "./models/componentSpecs";
+import { guidedWires } from "./models/guidedWiring";
+import { LedModel } from "./models/LedModel";
+import { ToggleSwitchModel } from "./models/ToggleSwitchModel";
+import { Wire } from "./models/Wire";
 
 /** Scene-local interaction kind for the A/B toggle switches (Batch C).
  *  The FROZEN InteractionTarget union is untouched: the bridge's hit test
  *  converts this userData kind into the scene-local switch target the
  *  controller understands, exactly as it does for components. */
 export type SwitchId = "a" | "b";
-
-/** Breadboard top-face texture: hole grid + power rails, drawn on canvas
- * so the ivory board reads as real hardware at mobile distance. */
-function makeBreadboardTexture(): THREE.CanvasTexture {
-  const canvas = document.createElement("canvas");
-  canvas.width = 512;
-  canvas.height = 512;
-  const ctx = canvas.getContext("2d");
-  const texture = new THREE.CanvasTexture(canvas);
-  if (!ctx) return registerResource(texture);
-
-  ctx.fillStyle = BREADBOARD.color;
-  ctx.fillRect(0, 0, 512, 512);
-
-  // Hole grid: 5-hole groups (classic breadboard strips). Board maps
-  // 2.8 x 1.8 units to the texture; spacing tuned to stay visible.
-  ctx.fillStyle = BREADBOARD.holeColor;
-  const cols = 28;
-  const rows = 18;
-  const dx = 512 / (cols + 1);
-  const dy = 512 / (rows + 1);
-  for (let c = 0; c < cols; c++) {
-    for (let r = 0; r < rows; r++) {
-      // Groups of 5 with a channel between groups.
-      const inGroup = r % 6 < 5;
-      if (!inGroup) continue;
-      ctx.beginPath();
-      ctx.arc(dx * (c + 1), dy * (r + 1), 5, 0, Math.PI * 2);
-      ctx.fill();
-    }
-  }
-
-  // Power rails along the long edges.
-  ctx.fillStyle = BREADBOARD.railPositive;
-  ctx.fillRect(0, 6, 512, 8);
-  ctx.fillStyle = BREADBOARD.railGround;
-  ctx.fillRect(0, 498, 512, 8);
-
-  texture.anisotropy = 4;
-  texture.colorSpace = THREE.SRGBColorSpace;
-  return registerResource(texture);
-}
-
-function SignalTrace({
-  from,
-  to,
-  active,
-}: {
-  from: readonly [number, number, number];
-  to: readonly [number, number, number];
-  active: boolean;
-}) {
-  const geometry = useMemo(() => {
-    const curve = new THREE.LineCurve3(
-      new THREE.Vector3(...from),
-      new THREE.Vector3(...to)
-    );
-    return new THREE.TubeGeometry(curve, 4, 0.03, 8, false);
-  }, [from, to]);
-
-  const material = useMemo(
-    () =>
-      new THREE.MeshStandardMaterial({
-        color: new THREE.Color(active ? TRACE.active : TRACE.idle),
-        emissive: new THREE.Color(active ? TRACE.active : "#000000"),
-        emissiveIntensity: active ? TRACE.activeEmissive : 0,
-        roughness: TRACE.roughness,
-        metalness: TRACE.metalness,
-      }),
-    [active]
-  );
-
-  return <mesh geometry={geometry} material={material} />;
-}
-
-function SkinNode({ skin, rotation }: { skin: ModelSkin; rotation?: [number, number, number] }) {
-  const clone = useMemo(() => cloneModelSkin(skin), [skin]);
-  const group = useRef<THREE.Group>(null);
-  useMemo(() => {
-    if (rotation && group.current) group.current.rotation.set(...rotation);
-  }, [rotation]);
-  return (
-    <group ref={group} rotation={rotation}>
-      <primitive object={clone.root} />
-    </group>
-  );
-}
 
 export type SwitchVisualState = "idle" | "hover" | "engaged";
 
@@ -140,19 +57,6 @@ function InputSwitch({
   /** "a" | "b" — the interaction id used by userData + hit testing. */
   switchId: SwitchId;
 }) {
-  const skin = useModelSkin(
-    useMemo(() => ({ url: MODEL_URLS.toggleSwitch, targetWidth: 0.3 }), [])
-  );
-  // Tilt the bat toward on/off; the GLB's local +Y is up along the bat.
-  const batRef = useRef<THREE.Group>(null);
-  useFrame((_, delta) => {
-    const bat = batRef.current;
-    if (!bat) return;
-    // ±25° throw around Z; eased so the flip reads as a physical toggle.
-    const target = value ? -0.44 : 0.44;
-    bat.rotation.z += (target - bat.rotation.z) * Math.min(1, delta * 12);
-  });
-
   // Batch C engagement feedback — color + geometry, never color alone:
   // hover/engagement brightens the pad outline AND adds a halo ring.
   const accent =
@@ -178,29 +82,13 @@ function InputSwitch({
 
   return (
     <group position={position as [number, number, number]}>
-      {/* Mount pad on the board — emissive-tinged while hovered/engaged */}
-      <mesh position={[0, 0.01, 0]} material={padMaterial}>
-        <boxGeometry args={[0.34, 0.04, 0.26]} />
+      {/* Mount plate on the breadboard — emissive-tinged while hovered/engaged */}
+      <mesh position={[0, BREADBOARD_TOP_Y + 0.003, 0]} material={padMaterial}>
+        <boxGeometry args={[0.3, 0.006, 0.23]} />
       </mesh>
-      {skin ? (
-        <group ref={batRef} position={[0, 0.03, 0]}>
-          <SkinNode skin={skin} />
-        </group>
-      ) : (
-        // Procedural fallback toggle
-        <group ref={batRef} position={[0, 0.06, 0]}>
-          <mesh position={[0, 0.04, 0]}>
-            <cylinderGeometry args={[0.035, 0.05, 0.08, 12]} />
-            <meshStandardMaterial color="#8a9296" roughness={0.3} metalness={0.85} />
-          </mesh>
-          <mesh position={[0, 0.13, 0]} rotation={[0, 0, value ? -0.3 : 0.3]}>
-            <boxGeometry args={[0.05, 0.18, 0.05]} />
-            <meshStandardMaterial color={STATE.red} roughness={0.35} />
-          </mesh>
-        </group>
-      )}
+      <ToggleSwitchModel value={value} />
       {showHalo && (
-        <mesh position={[0, 0.05, 0]} rotation={[-Math.PI / 2, 0, 0]}>
+        <mesh position={[0, BREADBOARD_TOP_Y + 0.01, 0]} rotation={[-Math.PI / 2, 0, 0]}>
           <ringGeometry args={[0.26, 0.36, 24]} />
           <meshBasicMaterial color={accent} transparent opacity={0.55} toneMapped={false} />
         </mesh>
@@ -231,42 +119,10 @@ function InputSwitch({
 }
 
 function OutputLed({ on }: { on: boolean }) {
-  const skin = useModelSkin(useMemo(() => ({ url: MODEL_URLS.led, targetWidth: 0.14 }), []));
-  const emissiveMaterial = useMemo(
-    () =>
-      new THREE.MeshStandardMaterial({
-        color: new THREE.Color(on ? STATE.teal : "#3f4a52"),
-        emissive: new THREE.Color(on ? STATE.teal : "#000000"),
-        emissiveIntensity: on ? 1.1 : 0,
-        roughness: 0.15,
-        metalness: 0,
-      }),
-    [on]
-  );
-
   return (
     <group position={LED_POS as [number, number, number]}>
-      {skin ? (
-        <SkinNode skin={skin} />
-      ) : (
-        <>
-          <mesh position={[0, 0.07, 0]} material={emissiveMaterial}>
-            <cylinderGeometry args={[0.08, 0.08, 0.14, 16]} />
-          </mesh>
-          <mesh position={[0, 0, 0]}>
-            <cylinderGeometry args={[0.1, 0.1, 0.04, 16]} />
-            <meshStandardMaterial color="#B9C3C6" roughness={0.3} metalness={0.8} />
-          </mesh>
-        </>
-      )}
-      {/* Halo: subtle light pool when ON — readable state beyond the
-          dome's own emissive (SDD 19.9). */}
-      {on && (
-        <mesh position={[0, 0.16, 0]} rotation={[-Math.PI / 2, 0, 0]}>
-          <ringGeometry args={[0.1, 0.24, 24]} />
-          <meshBasicMaterial color={STATE.teal} transparent opacity={0.35} toneMapped={false} />
-        </mesh>
-      )}
+      {/* H03: lit state is the evaluator's final output bit, nothing else. */}
+      <LedModel output={on ? 1 : 0} color="red" />
       <TextLabel text="Y" width={0.22} position={[0, 0.42, 0]} accent={on ? STATE.teal : STATE.neutral} />
     </group>
   );
@@ -315,7 +171,9 @@ function GateSocket({
   });
 
   const outlineColor = occupied ? STATE.teal : highlighted || snapHint ? STATE.amber : STATE.neutral;
-  const outlineOpacity = highlighted ? 0.95 : snapHint ? 0.8 : occupied ? 0.25 : 0.12;
+  // H01: translucent fill so the breadboard holes stay visible; the
+  // outline line carries the strong state cue.
+  const outlineOpacity = highlighted ? 0.55 : snapHint ? 0.5 : occupied ? 0.18 : 0.1;
 
   return (
     <group
@@ -323,22 +181,21 @@ function GateSocket({
       position={position as [number, number, number]}
       name={`socket:${socketId}`}
     >
-      {/* Silkscreen outline frame (amber when it's the objective) */}
-      <mesh position={[0, 0.04, 0]}>
-        <boxGeometry args={[0.78, 0.02, 0.62]} />
+      {/* H01: drop-zone footprint printed ON the breadboard surface where
+          the chip straddles the centre channel (amber when it's the
+          objective). Same 0.78 × 0.62 extent as before. */}
+      <mesh position={[0, SOCKET_SURFACE_Y, 0]} rotation={[-Math.PI / 2, 0, 0]} renderOrder={1}>
+        <planeGeometry args={[0.78, 0.62]} />
         <meshBasicMaterial
           color={outlineColor}
           transparent
           opacity={outlineOpacity}
+          depthWrite={false}
         />
       </mesh>
-      {/* Contact pads */}
-      {[-0.28, 0.28].map((x) => (
-        <mesh key={x} position={[x, 0.03, 0]}>
-          <boxGeometry args={[0.1, 0.04, 0.44]} />
-          <meshStandardMaterial color={IC_PINS} roughness={0.25} metalness={0.9} />
-        </mesh>
-      ))}
+      <lineSegments position={[0, SOCKET_SURFACE_Y + 0.001, 0]} rotation={[-Math.PI / 2, 0, 0]} geometry={socketOutlineGeometry()}>
+        <lineBasicMaterial color={outlineColor} transparent opacity={Math.min(1, outlineOpacity + 0.45)} />
+      </lineSegments>
       {/* Readable socket label (P0.04). G02: kept INSIDE the socket's
           drop zone (frame z ∈ ±0.31, snap radius 0.55) on its far half,
           instead of floating in front of the frame where it read as a
@@ -359,7 +216,14 @@ function GateSocket({
   );
 }
 
-const IC_PINS = "#B9C3C6";
+/** Socket-local Y of the breadboard surface (socket anchors float above it). */
+const SOCKET_SURFACE_Y = BREADBOARD_TOP_Y - SOCKET_ANCHORS[0].position[1] + 0.002;
+
+let SOCKET_OUTLINE: THREE.EdgesGeometry | null = null;
+function socketOutlineGeometry(): THREE.EdgesGeometry {
+  SOCKET_OUTLINE ??= registerResource(new THREE.EdgesGeometry(new THREE.PlaneGeometry(0.78, 0.62)));
+  return SOCKET_OUTLINE;
+}
 
 /**
  * "DROP HERE" indicator: a floating amber plate above the required socket,
@@ -435,60 +299,20 @@ export function CircuitBoard({
 }: CircuitBoardProps) {
   const socket1 = SOCKET_ANCHORS[0];
   const socket2 = SOCKET_ANCHORS[1];
-  const breadboardTexture = useMemo(() => makeBreadboardTexture(), []);
+  const wires = useMemo(
+    () => guidedWires({ inputA, inputB, andOutput, finalOutput }),
+    [inputA, inputB, andOutput, finalOutput]
+  );
 
   return (
     <group>
-      {/* PCB carrier: green substrate slightly larger than the breadboard */}
-      <mesh position={[0, -0.02, 0]}>
-        <boxGeometry args={[BOARD.width + 0.12, BOARD.thickness, BOARD.height + 0.12]} />
-        <meshStandardMaterial color={PCB.color} roughness={PCB.roughness} metalness={PCB.metalness} />
-      </mesh>
-      {/* Ivory breadboard top with hole-grid texture */}
-      <mesh position={[0, BOARD.thickness / 2 + 0.005, 0]}>
-        <boxGeometry args={[BOARD.width, 0.04, BOARD.height]} />
-        <meshStandardMaterial
-          color={BREADBOARD.color}
-          roughness={BREADBOARD.roughness}
-          metalness={0.05}
-          map={breadboardTexture}
-        />
-      </mesh>
-      {/* Breadboard side walls (visible at the tilted viewing angle) */}
-      <mesh position={[0, BOARD.thickness / 2 - 0.03, 0]}>
-        <boxGeometry args={[BOARD.width + 0.02, BOARD.thickness, BOARD.height + 0.02]} />
-        <meshStandardMaterial color={BREADBOARD.sideColor} roughness={0.8} metalness={0.02} />
-      </mesh>
+      <Breadboard />
 
-      {/* Decorative copper traces (static) */}
-      {[-0.6, 0, 0.6].map((z) => (
-        <mesh key={z} position={[0, BOARD.thickness / 2 + 0.04, z]}>
-          <boxGeometry args={[BOARD.width - 0.3, 0.01, 0.04]} />
-          <meshStandardMaterial color={TRACE.idle} roughness={TRACE.roughness} metalness={TRACE.metalness} />
-        </mesh>
+      {/* H04: automatically generated jumper wires; each carries the
+          evaluator value it is given (never recomputed here). */}
+      {wires.map((w) => (
+        <Wire key={w.id} start={w.start} end={w.end} color={w.color} signal={w.signal} />
       ))}
-
-      {/* Signal traces: A,B → slot1; slot1 out + B → slot2; slot2 → LED */}
-      <SignalTrace
-        from={[-0.95, BOARD.thickness / 2 + 0.05, 0.35]}
-        to={[-0.65, BOARD.thickness / 2 + 0.05, 0.28]}
-        active={inputA === 1}
-      />
-      <SignalTrace
-        from={[-0.95, BOARD.thickness / 2 + 0.05, -0.35]}
-        to={[-0.65, BOARD.thickness / 2 + 0.05, -0.28]}
-        active={inputB === 1}
-      />
-      <SignalTrace
-        from={[-0.3, BOARD.thickness / 2 + 0.05, 0]}
-        to={[0.35, BOARD.thickness / 2 + 0.05, 0]}
-        active={andOutput === 1}
-      />
-      <SignalTrace
-        from={[1.1, BOARD.thickness / 2 + 0.05, 0]}
-        to={[1.25, BOARD.thickness / 2 + 0.05, 0]}
-        active={finalOutput === 1}
-      />
 
       <InputSwitch
         position={SWITCH_A_POS}

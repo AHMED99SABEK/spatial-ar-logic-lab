@@ -43,10 +43,12 @@ import { CircuitBoard } from "./CircuitBoard";
 import { GateModule, type GateVisualState } from "./GateModule";
 import { InventoryTray, slotStateFor } from "./InventoryTray";
 import { WorkspaceHandle, type HandleVisualState } from "./WorkspaceHandle";
+import { ContactShadow } from "./ContactShadow";
 import { useT } from "../i18n";
-import { bindContextLossRecovery, registerResource } from "./sceneResources";
+import { bindContextLossRecovery } from "./sceneResources";
 import { hoveredGateId, gateStateWithHover } from "./hoverLayout";
 import { framingFov } from "./cameraFraming";
+import { pickHitTarget, type RayHitCandidate } from "./hitPriority";
 import {
   reconcileInventoryVisuals,
   sceneGraphMembershipKey,
@@ -796,67 +798,6 @@ function VideoBackdrop({ videoElement, mirrored }: { videoElement: HTMLVideoElem
   return <div ref={hostRef} className="absolute inset-0" />;
 }
 
-/** Batch E01: one shared soft contact-shadow texture (radial-gradient
- *  canvas). Cheap fake shadows ground the board and gates WITHOUT shadow
- *  maps — the SDD 7.5 performance budget stays intact. Registered in the
- *  scene resource registry for explicit disposal. */
-let CONTACT_SHADOW_TEXTURE: THREE.CanvasTexture | null = null;
-function contactShadowTexture(): THREE.CanvasTexture {
-  if (CONTACT_SHADOW_TEXTURE) return CONTACT_SHADOW_TEXTURE;
-  const canvas = document.createElement("canvas");
-  canvas.width = 128;
-  canvas.height = 128;
-  const ctx = canvas.getContext("2d");
-  if (ctx) {
-    const g = ctx.createRadialGradient(64, 64, 8, 64, 64, 62);
-    g.addColorStop(0, "rgba(0,0,0,0.38)");
-    g.addColorStop(0.55, "rgba(0,0,0,0.16)");
-    g.addColorStop(1, "rgba(0,0,0,0)");
-    ctx.fillStyle = g;
-    ctx.fillRect(0, 0, 128, 128);
-  }
-  CONTACT_SHADOW_TEXTURE = registerResource(new THREE.CanvasTexture(canvas));
-  return CONTACT_SHADOW_TEXTURE;
-}
-
-/** Shared shadow material — same lifetime as the shared texture (E04). */
-let CONTACT_SHADOW_MATERIAL: THREE.MeshBasicMaterial | null = null;
-function contactShadowMaterial(texture: THREE.CanvasTexture): THREE.MeshBasicMaterial {
-  if (CONTACT_SHADOW_MATERIAL) return CONTACT_SHADOW_MATERIAL;
-  CONTACT_SHADOW_MATERIAL = registerResource(
-    new THREE.MeshBasicMaterial({
-      map: texture,
-      transparent: true,
-      opacity: 0.42,
-      depthWrite: false,
-      toneMapped: false,
-    })
-  );
-  return CONTACT_SHADOW_MATERIAL;
-}
-
-/** One shadow blob: a horizontal plane slightly above the given surface.
- *  The material is SHARED (one per app, cached with the texture) — repeated
- *  scene mounts re-use it instead of leaking registry entries (E04 review
- *  fix). Per-instance opacity is applied through mesh-level color
- *  multiplication is not needed here: the single board shadow uses the
- *  shared default opacity. */
-function ContactShadow({
-  position,
-  size,
-}: {
-  position: [number, number, number];
-  size: [number, number];
-}) {
-  const texture = useMemo(() => contactShadowTexture(), []);
-  const material = useMemo(() => contactShadowMaterial(texture), [texture]);
-  return (
-    <mesh position={position} rotation={[-Math.PI / 2, 0, 0]} material={material} renderOrder={-1}>
-      <planeGeometry args={size} />
-    </mesh>
-  );
-}
-
 function SceneLights() {
   return (
     <>
@@ -869,9 +810,13 @@ function SceneLights() {
           Batch E01: contact shadows are FAKE (gradient planes), not shadow
           maps — depth grounding without the SDD 7.5 shadow-budget cost. */}
       <RoomEnvironmentSetup />
-      <hemisphereLight args={["#f2f4f5", "#3a3f42", 1.1]} />
-      <directionalLight position={[0, 6, 4]} intensity={1.3} />
-      <directionalLight position={[-4, 3, -2]} intensity={0.35} color="#e8dcc8" />
+      {/* H05: warm key from upper front-right gives the rounded board
+          edges, chip packages and chrome bats readable shading; cool sky /
+          warm bench hemisphere keeps the ivory surface from flattening.
+          Same light count as before (no extra shader cost). */}
+      <hemisphereLight args={["#eef3f7", "#4a4238", 0.95]} />
+      <directionalLight position={[2.5, 6, 5]} intensity={1.45} color="#fff4e6" />
+      <directionalLight position={[-4, 3, -2]} intensity={0.4} color="#dfe8f2" />
     </>
   );
 }
@@ -1023,28 +968,45 @@ const BOARD_PLANE_TMP = new THREE.Plane();
     (pointer: { x: number; y: number }): HitTestResult | null => {
       raycaster.setFromCamera(new THREE.Vector2(pointer.x, pointer.y), camera);
       const hits = raycaster.intersectObjects(interactiveCache.current, true);
+      // H06: collect nearest-first candidates; a socket-locked gate's
+      // oversized hitbox must not shadow switch B behind it (hitPriority).
+      const lockedIds = new Set(
+        controller.getState().components.filter((c) => c.locked).map((c) => c.id)
+      );
+      const candidates: RayHitCandidate[] = [];
       for (const hit of hits) {
         let obj: THREE.Object3D | null = hit.object;
         while (obj && !obj.userData?.interactionKind) obj = obj.parent;
         if (!obj) continue;
         if (obj.userData.interactionKind === "workspace-handle") {
-          return { target: { kind: "workspace-handle", id: "workspace-perimeter" }, depth: hit.distance };
-        }
-        if (obj.userData.interactionKind === "component") {
-          return { target: { kind: "component", id: obj.userData.interactionId as string }, depth: hit.distance };
-        }
-        if (obj.userData.interactionKind === "input-switch") {
+          candidates.push({
+            result: { target: { kind: "workspace-handle", id: "workspace-perimeter" }, depth: hit.distance },
+            lockedComponent: false,
+          });
+        } else if (obj.userData.interactionKind === "component") {
+          const id = obj.userData.interactionId as string;
+          candidates.push({
+            result: { target: { kind: "component", id }, depth: hit.distance },
+            lockedComponent: lockedIds.has(id),
+          });
+        } else if (obj.userData.interactionKind === "input-switch") {
           // Batch C: the scene-local switch target (id "a" | "b" — from
           // userData, never trusted blindly; unknown ids hit nothing).
           const switchId = obj.userData.switchId;
           if (switchId === "a" || switchId === "b") {
-            return { target: { kind: "input-switch", id: switchId }, depth: hit.distance };
+            candidates.push({
+              result: { target: { kind: "input-switch", id: switchId }, depth: hit.distance },
+              lockedComponent: false,
+            });
           }
         }
+        // First non-locked candidate decides; stop scanning early.
+        const last = candidates[candidates.length - 1];
+        if (last && !last.lockedComponent) break;
       }
-      return null;
+      return pickHitTarget(candidates);
     },
-    [camera, raycaster]
+    [camera, raycaster, controller]
   );
 
   // Drag mapping (P0.02): the pointer ray intersects a HORIZONTAL world

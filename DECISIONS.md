@@ -916,3 +916,26 @@ tracking; HTTPS deployment.
 This records approval of scope only; none of it was implemented in Batch G.
 The SDD §1.3 MVP note in AGENTS.md hard rule 5 is superseded for these
 items by this entry.
+
+## D034 — 2026-12-06 — Batch H: procedural component library (visual realism)
+
+**Decision:** all board components render from one procedural library in
+`src/scene/models/` (shared geometry/materials, no new assets or
+dependencies). The TRELLIS.2 GLB skins are no longer used by the scene
+(`useModelSkin.ts` and `public/models/*.glb` are left in place, unused).
+
+- **Logic modules (AND/OR/NOT/NAND/NOR/XOR/XNOR)** are *abstract
+  educational modules* drawn as a generic DIP-14 package. They do NOT
+  reproduce a physical 74-series pinout: one module = one gate; its
+  inputs/outputs are logical ports. The marking says so
+  ("EDU LOGIC MODULE · 1 GATE"). Free Lab (Batch I) consumes
+  `LogicChipModel` + `LOGIC_MODEL_TYPES`.
+- **Breadboard** is visual only: no hole-to-hole connectivity.
+- **Wires** (`Wire`, `wireCurve`) are generated from caller-supplied
+  endpoints and carry the evaluator's net value; never grabbable, no
+  physics/snapping/inventory. Batch I supplies endpoints from its graph.
+- **LED** lit state is the evaluator output bit only; glow is emissive +
+  additive sprites (no bloom, no extra lights).
+- Interaction hitboxes, socket anchors, staging/tray positions and camera
+  framing are unchanged; tests assert the visible geometry stays inside the
+  hitboxes.
