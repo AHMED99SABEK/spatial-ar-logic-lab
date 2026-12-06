@@ -36,7 +36,7 @@ The Guided Lab contracts in `src/types/` (GateType, SocketId, CircuitResult, Tut
 
 ## FreeLabScene contract
 
-Export: `export function FreeLabScene(props: FreeLabSceneProps)` in `src/freeLab/scene/FreeLabScene.tsx` (Member A). Member B's screen in `src/freeLab/ui/` imports it from that path and owns screen composition. Until A's scene is published, B uses a test-only harness, never a competing production scene.
+Export: `export function FreeLabScene(props: FreeLabSceneProps)` in `src/freeLab/scene/FreeLabScene.tsx` (Member A). Member B's screen in `src/freeLab/ui/` imports it from that path and owns screen composition.
 
 - **Props:** `circuit`, `evaluation`, `selectedComponentId`, `interaction` (`enabled`, `cameraEnabled`, `trackingEnabled`, `reducedMotion`).
 - **Intents:** `onSelect`, `onMove`, `onRotate`, `onToggleSwitch`, `onInspect`. Move, rotate and toggle return a synchronous `FreeLabIntentResult` computed from the state's latest value, so a rejected drag can snap back in the same frame.
@@ -72,7 +72,7 @@ Free Lab does not use the oversized Guided Lab hitboxes (`GATE_HITBOX` is 1.0 ×
 2. Placement bounds = printed top face (x ±1.37, z ±0.87), whole footprint inside; 0.1 grid.
 3. Overlap uses visual footprints with no extra clearance; touching is allowed.
 4. Chips may sit off the centre channel (educational model, no breadboard connectivity).
-5. Port anchors are visual geometry owned by Member A (`src/freeLab/scene/portAnchors.ts`), computed with `localToBoard`. They are not part of this contract, and Member B's engine, state and UI never consume them. (The temporary 2D preview in `src/freeLab/ui/` uses its own rough anchors and is deleted at K0.) A attaches gate inputs and outputs at end pins, the switch at an output terminal and the LED at its anode lead, with every anchor inside the derived footprint.
+5. Port anchors are visual geometry owned by Member A (`src/freeLab/scene/portAnchors.ts`), computed with `localToBoard`. They are not part of this contract, and Member B's engine, state and UI never consume them. A attaches gate inputs and outputs at end pins, the switch at an output terminal and the LED at its anode lead, with every anchor inside the derived footprint.
 6. Synchronous `FreeLabIntentResult` from move, rotate and toggle.
 7. The unresolved-LED indicator is drawn by A around the existing `LedModel` (which accepts only 0 | 1).
 8. LED colour is a scene default (not stored in the circuit).

@@ -3,9 +3,8 @@
  *
  * Composes the scene slot, the parts palette, the selected-part inspector
  * and the connect panel around the one authoritative store. The scene
- * receives only FreeLabSceneProps. Until K0, the slot holds the temporary
- * 2D adapter; at integration it becomes Member A's FreeLabScene and
- * `sceneHostsCamera` turns on the camera/hand toggles.
+ * (Member A's FreeLabScene, passed in by AppShell) receives only
+ * FreeLabSceneProps; `sceneHostsCamera` turns on the camera/hand toggles.
  */
 import { useCallback, useEffect, useMemo, useState, type ComponentType } from "react";
 import { ArrowLeft, Camera, CameraOff, Hand, RotateCcw } from "lucide-react";
@@ -17,7 +16,6 @@ import { useFreeLabStore } from "../state";
 import { ConnectionsPanel } from "./ConnectionsPanel";
 import { InspectorPanel } from "./InspectorPanel";
 import { PalettePanel } from "./PalettePanel";
-import { TemporarySceneAdapter } from "./TemporarySceneAdapter";
 import { errorText } from "./text";
 
 type Tab = "parts" | "selected" | "wires";
@@ -37,13 +35,13 @@ function usePrefersReducedMotion(): boolean {
 
 export interface FreeLabViewProps {
   onExit: () => void;
-  /** The scene implementation. Default: the temporary 2D adapter (pre-K0). */
-  Scene?: ComponentType<FreeLabSceneProps>;
+  /** The scene implementation (Member A's FreeLabScene). */
+  Scene: ComponentType<FreeLabSceneProps>;
   /** True once the scene hosts the camera backdrop and hand input. */
   sceneHostsCamera?: boolean;
 }
 
-export function FreeLabView({ onExit, Scene = TemporarySceneAdapter, sceneHostsCamera = false }: FreeLabViewProps) {
+export function FreeLabView({ onExit, Scene, sceneHostsCamera = false }: FreeLabViewProps) {
   const t = useT();
   const [tab, setTab] = useState<Tab>("parts");
   const [dialogOpen, setDialogOpen] = useState(false);

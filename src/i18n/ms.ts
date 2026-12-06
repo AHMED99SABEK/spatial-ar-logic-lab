@@ -419,8 +419,7 @@ trackingOff: "Penjejakan tangan dimatikan — teruskan dengan Seterusnya, atau g
     close: "Tutup",
     contextLost: "Paparan 3D terputus. Muat semula halaman untuk memulihkannya.",
     reload: "Muat semula",
-    scenePending: "Pratonton 2D. Adegan 3D akan disambungkan di sini selepas integrasi.",
-    boardAria: "Papan Makmal Bebas, pandangan atas",
+    boardAria: "Papan Makmal Bebas",
     tabs: { parts: "Komponen", selected: "Dipilih", wires: "Wayar" },
     palette: {
       heading: "Tambah komponen",
