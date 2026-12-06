@@ -19,6 +19,7 @@ import { CameraSetupView } from "../components/lab/CameraSetupView";
 import { GestureTutorialView } from "../components/lab/GestureTutorialView";
 import { WorkspaceView } from "../components/lab/WorkspaceView";
 import { SettingsView } from "../components/lab/SettingsView";
+import { FreeLabView } from "../freeLab/ui/FreeLabView";
 
 export type AppView =
   | "home"
@@ -27,6 +28,7 @@ export type AppView =
   | "camera-setup"
   | "tutorial"
   | "workspace"
+  | "free-lab"
   | "settings";
 
 /** Explicit theme choice; module-scoped so it survives view changes (the
@@ -134,7 +136,7 @@ export function AppShell() {
         <div
           className={`relative flex min-h-dvh w-full flex-col bg-app pt-[env(safe-area-inset-top)]
             pb-[env(safe-area-inset-bottom)] ${
-              view === "workspace"
+              view === "workspace" || view === "free-lab"
                 ? "max-w-none"
                 : view === "home" || view === "lab-select"
                   ? "max-w-none md:max-w-[64rem] md:my-6 md:min-h-0 md:rounded-xl md:shadow-elevation-3 md:border md:border-border"
@@ -163,6 +165,7 @@ export function AppShell() {
             <LabSelectView
               onBack={() => setView("home")}
               onOpenLab={() => setView(firstLabEntry ? "intro" : "workspace")}
+              onOpenFreeLab={() => setView("free-lab")}
               onOpenSettings={() => {
                 setSettingsReturn("lab-select");
                 setView("settings");
@@ -200,6 +203,7 @@ export function AppShell() {
               onExit={() => setView("lab-select")}
             />
           )}
+          {view === "free-lab" && <FreeLabView onExit={() => setView("lab-select")} />}
           {view === "settings" && (
             <SettingsView onBack={() => setView(settingsReturn)} />
           )}
