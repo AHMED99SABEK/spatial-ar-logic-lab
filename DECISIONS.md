@@ -965,3 +965,32 @@ contract `96ccfa7` (PR #18).
   `src/vision/`; B owns `src/freeLab/{contracts,engine,state,ui}`,
   navigation and translations.
 - Not merged into `main` or `demo/professor-prototype`; not deployed.
+
+## D036 — 2026-12-06 — J1 hand occlusion and J2 point-to-learn (Free Lab)
+
+**Decision:** both optional D033 items ship in the Free Lab only, owned by
+Member A, with no change to the frozen contracts.
+
+- **Landmark side channel:** `src/vision/handLandmarkChannel.ts`. The
+  tracker publishes the 21 landmarks of each ACCEPTED observation (the
+  same one that produced the InteractionFrame) and clears them on hand
+  loss or teardown. `InteractionFrame` is unchanged.
+- **J1 occlusion** (`src/scene/HandOcclusionOverlay.tsx`): a 2D canvas
+  above the WebGL canvas redraws the live camera pixels inside a
+  hand-shaped mask. No depth estimation: the camera-relative scene always
+  has the real hand in front. It runs only while camera and tracking are
+  on, uses the same video→canvas mapping and mirroring as the hand
+  pointer, and has `pointer-events: none`.
+- **J2 point-to-learn** (`src/freeLab/scene/pointGesture.ts`):
+  - A pointing pose aims with the index fingertip.
+  - A steady 700 ms dwell on one part calls the contract's `onInspect`
+    once, with a filling ring as feedback.
+  - It is never active mid-pinch or mid-drag, or while input is disabled.
+  - Member B's J3 shows the explanation, with an "Explain" button as the
+    touch/mouse equivalent.
+- **MediaPipe telemetry:** while tracking runs, `@mediapipe/tasks-vision`
+  tries to POST usage logs to `odml.pa.googleapis.com`. The existing CSP
+  `connect-src` blocks it, and it stays blocked: no data leaves the page,
+  and the camera path stays first-party.
+- **Pending (K1):** real-hand calibration of the pointing thresholds and
+  the occlusion margin on phones and laptop cameras. Not yet performed.
