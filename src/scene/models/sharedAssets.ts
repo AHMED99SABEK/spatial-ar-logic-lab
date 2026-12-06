@@ -155,8 +155,16 @@ export function glowMaterial(color: LedColor, kind: "halo" | "pool"): THREE.Spri
   );
 }
 
-/** Wire insulation: matte PVC; HIGH signal adds a faint emissive lift. */
+/** Opacity of a wire whose signal the evaluator could not resolve. */
+export const UNRESOLVED_WIRE_OPACITY = 0.38;
+
+/**
+ * Wire insulation: matte PVC; HIGH signal adds a faint emissive lift.
+ * Batch I3: an unresolved signal (null) renders translucent, so it never
+ * reads as LOW (opaque, no glow) or HIGH (opaque, glowing).
+ */
 export function wireMaterial(color: string, signal: 0 | 1 | null): THREE.MeshStandardMaterial {
+  const unresolved = signal === null;
   return shared(
     `mat:wire:${color}:${signal ?? "-"}`,
     () =>
@@ -166,8 +174,16 @@ export function wireMaterial(color: string, signal: 0 | 1 | null): THREE.MeshSta
         metalness: 0.02,
         emissive: new THREE.Color(signal === 1 ? color : "#000000"),
         emissiveIntensity: signal === 1 ? 0.45 : 0,
+        transparent: unresolved,
+        opacity: unresolved ? UNRESOLVED_WIRE_OPACITY : 1,
+        depthWrite: !unresolved,
       })
   );
+}
+
+/** Flat unlit marker material (selection brackets, unresolved rings). */
+export function markerMaterial(color: string): THREE.MeshBasicMaterial {
+  return shared(`mat:marker:${color}`, () => new THREE.MeshBasicMaterial({ color, toneMapped: false }));
 }
 
 // --- Geometries --------------------------------------------------------------
@@ -293,6 +309,45 @@ export function ledLeadsGeometry(): THREE.BufferGeometry {
 }
 
 /** Unit plane lying flat (XZ) — reused by glow pools and shadows. */
+/** Brass screw terminal post (radius/height in scene units). */
+export function terminalPostGeometry(radius: number, height: number): THREE.BufferGeometry {
+  return shared(`geo:terminal:${radius}:${height}`, () => new THREE.CylinderGeometry(radius, radius, height, 16));
+}
+
+/** Flat ring lying in the XZ plane. */
+export function flatRingGeometry(inner: number, outer: number): THREE.BufferGeometry {
+  return shared(`geo:ring:${inner}:${outer}`, () => {
+    const g = new THREE.RingGeometry(inner, outer, 40);
+    g.rotateX(-Math.PI / 2);
+    return g;
+  });
+}
+
+/**
+ * Four L-shaped corner brackets framing a w × d rectangle on the XZ plane
+ * (selection outline: shape, not colour alone). One merged geometry.
+ */
+export function cornerBracketsGeometry(width: number, depth: number, arm: number, bar: number): THREE.BufferGeometry {
+  const key = `geo:brackets:${width.toFixed(3)}:${depth.toFixed(3)}:${arm}:${bar}`;
+  return shared(key, () => {
+    const parts: THREE.BufferGeometry[] = [];
+    for (const sx of [-1, 1]) {
+      for (const sz of [-1, 1]) {
+        const cx = (sx * width) / 2;
+        const cz = (sz * depth) / 2;
+        const along = new THREE.BoxGeometry(arm, bar, bar);
+        along.translate(cx - (sx * arm) / 2, 0, cz);
+        const across = new THREE.BoxGeometry(bar, bar, arm);
+        across.translate(cx, 0, cz - (sz * arm) / 2);
+        parts.push(along, across);
+      }
+    }
+    const merged = mergeGeometries(parts);
+    for (const p of parts) p.dispose();
+    return merged;
+  });
+}
+
 export function flatUnitPlane(): THREE.BufferGeometry {
   return shared("geo:flatUnit", () => {
     const g = new THREE.PlaneGeometry(1, 1);

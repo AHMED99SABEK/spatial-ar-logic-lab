@@ -939,3 +939,29 @@ dependencies). The TRELLIS.2 GLB skins are no longer used by the scene
 - Interaction hitboxes, socket anchors, staging/tray positions and camera
   framing are unchanged; tests assert the visible geometry stays inside the
   hitboxes.
+
+## D035 — 2026-12-06 — K0: Free Lab integration and ownership exception
+
+**Decision:** `upgrade/free-lab-integration` is created from
+`upgrade/final-hackathon` (b8291b4) and merges, with `--no-ff`, Member B's
+`upgrade/free-lab-engine` at 3c6224e and then Member A's
+`upgrade/free-lab-scene` at 7b61011. Both descend from the approved I0
+contract `96ccfa7` (PR #18).
+
+- **Ownership exception (approved by both members on PR #18):** Member A,
+  as integration captain, changes exactly one line in B-owned
+  `src/app/AppShell.tsx` on the integration branch, plus its import:
+  `<FreeLabView Scene={FreeLabScene} sceneHostsCamera onExit={...} />`.
+  Member B acknowledged this ("AppShell: ack") on PR #18, 2026-12-06.
+  Member A's acknowledgement: the I0 review and K0 plan comments on PR #18.
+  No other B-owned file is edited by A.
+- `FreeLabScene` uses B's `freeLab.contextLost` / `freeLab.reload` keys
+  (EN + BM, added by B in 3c6224e) for its context-lost alert.
+- Member B removes `TemporarySceneAdapter.tsx`, `previewGeometry.ts` and
+  the `scenePending` key after K0 by an ordinary merge of the integration
+  branch into the engine branch; A merges that cleanup back.
+- Ownership after K0 stays as in the execution plan: A owns
+  `src/freeLab/scene/`, `src/scene/`, `src/interaction/`, `src/camera/`,
+  `src/vision/`; B owns `src/freeLab/{contracts,engine,state,ui}`,
+  navigation and translations.
+- Not merged into `main` or `demo/professor-prototype`; not deployed.
