@@ -15,6 +15,10 @@
  * snaps back (props unchanged) with a brief "✕" cue. Pointer/touch works
  * with no camera; a hand pinch feeds the same gesture machine.
  *
+ * J1/J2: while hand tracking runs, the real hand is redrawn over the board
+ * (HandOcclusionOverlay), and an index-finger pointing pose aims at parts;
+ * a steady point fills a ring and then calls `onInspect` once.
+ *
  * Camera: Member B's screen owns the camera/tracking toggles
  * (`interaction.cameraEnabled` / `trackingEnabled`); this scene hosts the
  * backdrop through the existing HandInputBridge, which leases the app's
@@ -36,6 +40,7 @@ import { handFrameToViewport, hasValidDimensions, isWithinViewport } from "../..
 import { SceneLights, VideoBackdrop } from "../../scene/SceneBackdrop";
 import { SIMULATOR_SURFACE } from "../../scene/palette";
 import { useT } from "../../i18n";
+import { latestHandLandmarks } from "../../vision/handLandmarkChannel";
 import { bindContextLossRecovery } from "../../scene/sceneResources";
 import { Breadboard } from "../../scene/models/Breadboard";
 import { Wire } from "../../scene/models/Wire";
@@ -43,6 +48,7 @@ import { FreeLabInteraction, type HandPointerFrame } from "./FreeLabInteraction"
 import { FreeLabPart } from "./FreeLabParts";
 import type { DragPreview, GestureEffect } from "./gestureMachine";
 import { FREE_LAB_TILT_RAD, freeLabFramingFov } from "./freeLabFraming";
+import { DWELL_IDLE, isPointingPose, pointingTip, stepDwell, type DwellState } from "./pointGesture";
 import { ledSignal, renderableComponents, wireSpecs, withPreview } from "./sceneLayout";
 
 const DESK_ROTATION: [number, number, number] = [FREE_LAB_TILT_RAD, 0, 0];
@@ -64,12 +70,19 @@ function FreeLabCameraFraming() {
   return null;
 }
 
+/** Part aimed at by a pointing hand, with quantised dwell progress (J2). */
+interface PointedPart {
+  readonly id: ComponentId;
+  readonly progress: number;
+}
+
 interface BoardContentsProps extends Pick<FreeLabSceneProps, "circuit" | "evaluation" | "selectedComponentId"> {
   preview: DragPreview | null;
   rejectedId: ComponentId | null;
+  pointed: PointedPart | null;
 }
 
-function FreeLabBoardContents({ circuit, evaluation, selectedComponentId, preview, rejectedId }: BoardContentsProps) {
+function FreeLabBoardContents({ circuit, evaluation, selectedComponentId, preview, rejectedId, pointed }: BoardContentsProps) {
   // The dragged part (and its wires) follow the snapped preview position;
   // everything else renders exactly what the props say.
   const shown = useMemo(() => withPreview(circuit, preview), [circuit, preview]);
@@ -87,6 +100,7 @@ function FreeLabBoardContents({ circuit, evaluation, selectedComponentId, previe
           ledSignal={c.type === "LED" ? ledSignal(evaluation, c.id) : undefined}
           lifted={preview?.id === c.id}
           invalid={(preview?.id === c.id && !preview.valid) || rejectedId === c.id}
+          pointProgress={pointed?.id === c.id ? pointed.progress : undefined}
         />
       ))}
       {wires.map((w) => (
@@ -98,6 +112,10 @@ function FreeLabBoardContents({ circuit, evaluation, selectedComponentId, previe
 
 /** How long a rejected drop keeps its "✕" cue after snapping back. */
 const REJECTED_CUE_MS = 900;
+/** Landmark samples older than this are not used for pointing (ms). */
+const POINT_SAMPLE_MAX_AGE_MS = 160;
+/** Dwell progress is quantised to this many steps (bounds re-renders). */
+const POINT_PROGRESS_STEPS = 12;
 
 export function FreeLabScene(props: FreeLabSceneProps) {
   const { circuit, evaluation, selectedComponentId, interaction } = props;
@@ -112,6 +130,8 @@ export function FreeLabScene(props: FreeLabSceneProps) {
   const [contextLost, setContextLost] = useState(false);
   const [preview, setPreview] = useState<DragPreview | null>(null);
   const [rejectedId, setRejectedId] = useState<ComponentId | null>(null);
+  const [pointed, setPointed] = useState<PointedPart | null>(null);
+  const dwellRef = useRef<DwellState>(DWELL_IDLE);
 
   // Intents and circuit are read at event time through a ref (never a
   // stale closure); B's intents read the store's latest state themselves.
@@ -148,6 +168,17 @@ export function FreeLabScene(props: FreeLabSceneProps) {
     if (!result.accepted) setRejectedId(id);
   }, []);
 
+  // J2: dwell on a pointed part → the contract's onInspect (once per dwell).
+  const onPoint = useCallback((hitId: ComponentId | null) => {
+    const step = stepDwell(dwellRef.current, hitId, performance.now());
+    dwellRef.current = step.state;
+    const next = step.pointedId
+      ? { id: step.pointedId, progress: Math.round(step.progress * POINT_PROGRESS_STEPS) / POINT_PROGRESS_STEPS }
+      : null;
+    setPointed((prev) => (prev?.id === next?.id && prev?.progress === next?.progress ? prev : next));
+    if (step.inspect) propsRef.current.onInspect(step.inspect);
+  }, []);
+
   const getComponents = useCallback(() => renderableComponents(propsRef.current.circuit), []);
   const getSelectedId = useCallback(() => propsRef.current.selectedComponentId, []);
 
@@ -174,7 +205,11 @@ export function FreeLabScene(props: FreeLabSceneProps) {
       handInputRef.current?.(null);
       return;
     }
-    handInputRef.current?.({ x: point.x, y: point.y, grab: frame.grabActive });
+    // J2: the tracker publishes the landmarks of this same observation just
+    // before the frame; a pointing pose aims with the index fingertip.
+    const sample = frame.grabActive ? null : latestHandLandmarks(POINT_SAMPLE_MAX_AGE_MS);
+    const tip = sample && isPointingPose(sample.landmarks) ? handFrameToViewport(pointingTip(sample.landmarks), mapping) : null;
+    handInputRef.current?.({ x: point.x, y: point.y, grab: frame.grabActive, point: tip && isWithinViewport(tip) ? tip : null });
   }, []);
 
   return (
@@ -222,6 +257,7 @@ export function FreeLabScene(props: FreeLabSceneProps) {
                 selectedComponentId={selectedComponentId}
                 preview={preview}
                 rejectedId={rejectedId}
+                pointed={pointed}
               />
             </group>
             <FreeLabInteraction
@@ -231,6 +267,7 @@ export function FreeLabScene(props: FreeLabSceneProps) {
               enabled={interaction.enabled}
               onEffects={onEffects}
               onRotateSelected={onRotateSelected}
+              onPoint={onPoint}
               registerHandInput={registerHandInput}
             />
           </Canvas>

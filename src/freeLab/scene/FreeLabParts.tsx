@@ -20,6 +20,7 @@ import { LogicChipModel } from "../../scene/models/LogicChipModel";
 import { ToggleSwitchModel } from "../../scene/models/ToggleSwitchModel";
 import {
   cornerBracketsGeometry,
+  flatArcGeometry,
   flatRingGeometry,
   markerMaterial,
   standardMaterial,
@@ -34,11 +35,15 @@ const noRaycast = () => null;
 export const MARKER_COLORS = {
   selected: "#0b6bcb",
   unresolved: STATE.amber,
+  pointed: STATE.teal,
 } as const;
 
 const SELECTION_GAP = 0.03;
 const SELECTION_ARM = 0.07;
 const SELECTION_BAR = 0.012;
+const POINT_RING_GAP = 0.06;
+const POINT_RING_WIDTH = 0.025;
+const POINT_TRACK_COLOR = "#cbd5e1";
 
 export interface FreeLabPartProps {
   component: FreeLabComponent;
@@ -49,6 +54,8 @@ export interface FreeLabPartProps {
   lifted?: boolean;
   /** Placement preview is invalid or a move was just rejected (I4). */
   invalid?: boolean;
+  /** J2: aimed at by a pointing hand; 0..1 dwell progress toward "explain". */
+  pointProgress?: number;
 }
 
 function SwitchTerminal() {
@@ -92,6 +99,22 @@ function SelectionBrackets({ component }: { component: FreeLabComponent }) {
       position={[0, BREADBOARD_TOP_Y + SELECTION_BAR / 2 + 0.002, 0]}
       raycast={noRaycast}
     />
+  );
+}
+
+/** Track ring + filling arc around a part the learner is pointing at (J2). */
+function PointDwellRing({ component, progress }: { component: FreeLabComponent; progress: number }) {
+  const r = footprintRect(component.type, { x: 0, z: 0 }, component.rotation);
+  const outer = Math.max(r.maxX - r.minX, r.maxZ - r.minZ) / 2 + POINT_RING_GAP;
+  const inner = outer - POINT_RING_WIDTH;
+  const y = BREADBOARD_TOP_Y + 0.006;
+  return (
+    <group name="point-dwell">
+      <mesh geometry={flatRingGeometry(inner, outer)} material={markerMaterial(POINT_TRACK_COLOR)} position={[0, y, 0]} raycast={noRaycast} />
+      {progress > 0 && (
+        <mesh geometry={flatArcGeometry(inner, outer, progress)} material={markerMaterial(MARKER_COLORS.pointed)} position={[0, y + 0.002, 0]} raycast={noRaycast} />
+      )}
+    </group>
   );
 }
 
@@ -140,7 +163,7 @@ export const DRAG_LIFT = 0.08;
  * live drag preview while dragging); the rotated inner group carries the model so
  * labels and brackets stay upright and axis-aligned with the footprint.
  */
-export const FreeLabPart = memo(function FreeLabPart({ component, selected, ledSignal, lifted = false, invalid = false }: FreeLabPartProps) {
+export const FreeLabPart = memo(function FreeLabPart({ component, selected, ledSignal, lifted = false, invalid = false, pointProgress }: FreeLabPartProps) {
   const label = labelFor(component, ledSignal);
   const lift = lifted ? DRAG_LIFT : 0;
   return (
@@ -153,6 +176,7 @@ export const FreeLabPart = memo(function FreeLabPart({ component, selected, ledS
         <PartModel component={component} ledSignal={ledSignal} invalid={invalid} />
       </group>
       {selected && <SelectionBrackets component={component} />}
+      {pointProgress !== undefined && <PointDwellRing component={component} progress={pointProgress} />}
       <TextLabel
         text={invalid ? `✕ ${label.text}` : selected ? `▸ ${label.text}` : label.text}
         width={0.34}

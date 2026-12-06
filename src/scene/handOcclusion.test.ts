@@ -87,3 +87,13 @@ describe("hand landmark channel", () => {
     expect(latestHandLandmarks(1000)?.landmarks[0].x).toBe(0.5);
   });
 });
+
+describe("dwell arc geometry", () => {
+  it("quantises progress so only a bounded set of arcs is cached", async () => {
+    const { flatArcGeometry } = await import("./models/sharedAssets");
+    expect(flatArcGeometry(0.4, 0.43, 0.49)).toBe(flatArcGeometry(0.4, 0.43, 0.51));
+    expect(flatArcGeometry(0.4, 0.43, 0.25)).not.toBe(flatArcGeometry(0.4, 0.43, 0.5));
+    expect(flatArcGeometry(0.4, 0.43, 0)).toBe(flatArcGeometry(0.4, 0.43, 1 / 24));
+    expect(flatArcGeometry(0.4, 0.43, 2)).toBe(flatArcGeometry(0.4, 0.43, 1));
+  });
+});

@@ -324,6 +324,21 @@ export function flatRingGeometry(inner: number, outer: number): THREE.BufferGeom
 }
 
 /**
+ * Flat ring arc (XZ plane) covering `fraction` of a full turn, starting at
+ * 12 o'clock and running clockwise as seen from above. `fraction` is
+ * quantised to `steps` so at most `steps` geometries are ever cached.
+ */
+export function flatArcGeometry(inner: number, outer: number, fraction: number, steps = 12): THREE.BufferGeometry {
+  const k = Math.max(1, Math.min(steps, Math.round(Math.max(0, Math.min(1, fraction)) * steps)));
+  return shared(`geo:arc:${inner}:${outer}:${k}/${steps}`, () => {
+    const theta = (k / steps) * Math.PI * 2;
+    const g = new THREE.RingGeometry(inner, outer, Math.max(4, Math.ceil(40 * (k / steps))), 1, Math.PI / 2 - theta, theta);
+    g.rotateX(-Math.PI / 2);
+    return g;
+  });
+}
+
+/**
  * Four L-shaped corner brackets framing a w × d rectangle on the XZ plane
  * (selection outline: shape, not colour alone). One merged geometry.
  */
