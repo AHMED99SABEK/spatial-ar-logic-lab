@@ -31,6 +31,7 @@ import { BOARD, WORKSPACE_HOME } from "../../scene/boardLayout";
 import { DEFAULT_CAMERA } from "../../scene/cameraFraming";
 import { ContactShadow } from "../../scene/ContactShadow";
 import { HandInputBridge } from "../../scene/HandInputBridge";
+import { HandOcclusionOverlay } from "../../scene/HandOcclusionOverlay";
 import { handFrameToViewport, hasValidDimensions, isWithinViewport } from "../../scene/handViewport";
 import { SceneLights, VideoBackdrop } from "../../scene/SceneBackdrop";
 import { SIMULATOR_SURFACE } from "../../scene/palette";
@@ -233,6 +234,12 @@ export function FreeLabScene(props: FreeLabSceneProps) {
               registerHandInput={registerHandInput}
             />
           </Canvas>
+          {/* J1: the real hand is redrawn over the 3D board while tracking. */}
+          <HandOcclusionOverlay
+            videoElement={videoRef.current}
+            mirrored={mirrored}
+            active={interaction.cameraEnabled && interaction.trackingEnabled}
+          />
           {contextLost && (
             <div role="alert" className="pointer-events-auto absolute inset-x-3 top-3 z-10 rounded-lg border border-[#F87171]/60 bg-[#151F30]/95 p-3 text-sm text-[#F1F5F9]">
               {t("freeLab.contextLost")}
