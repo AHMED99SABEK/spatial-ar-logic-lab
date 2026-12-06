@@ -147,6 +147,7 @@ export type FreeLabErrorCode =
   | "unknown-type"
   | "unknown-port"
   // placement
+  | "board-full" // no legal free cell left for a new component
   | "invalid-position" // x or z is not a finite number
   | "off-grid"
   | "out-of-bounds"
