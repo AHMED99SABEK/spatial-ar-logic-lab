@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import * as THREE from "three";
-import { BOARD, SOCKET_ANCHORS } from "../../scene/boardLayout";
-import { BREADBOARD_TOP_Y, LOGIC_MODEL_TYPES } from "../../scene/models/componentSpecs";
+import { BOARD } from "../../scene/boardLayout";
+import { DIP, HOLE_PITCH, LED, LOGIC_MODEL_TYPES, TOGGLE, dipVisualBounds } from "../../scene/models/componentSpecs";
+import { TOP_FACE } from "../../scene/models/breadboardLayout";
 import {
   FREE_LAB_COMPONENT_TYPES,
   FREE_LAB_GATE_TYPES,
@@ -69,18 +70,23 @@ describe("I0 component and port contract", () => {
   });
 });
 
-describe("I0 coordinate system matches Member A's confirmed values", () => {
-  it("derives dimensions from Batch H constants", () => {
-    expect(BOARD.width).toBe(2.8);
-    expect(BOARD.height).toBe(1.8);
-    expect(BREADBOARD_TOP_Y).toBeCloseTo(0.085);
-    expect(SOCKET_ANCHORS[0].position[1]).toBeCloseTo(0.24); // seated chip origin
-    expect(PLACEMENT_GRID).toBe(0.1);
-    expect(footprintOf("AND").width).toBeCloseTo(0.7);
-    expect(footprintOf("AND").depth).toBeCloseTo(0.372);
-    expect(footprintOf("SWITCH").width).toBeCloseTo(0.24);
-    expect(footprintOf("SWITCH").depth).toBeCloseTo(0.17);
-    expect(footprintOf("LED").width).toBeCloseTo(0.136);
+describe("I0 coordinate system is derived from Batch H constants", () => {
+  // Assert the DERIVATION, not today's numbers, so Member A can tune model
+  // geometry (names and meanings stay fixed) without breaking the contract.
+  it("derives the grid, bounds and footprints from Member A's model specs", () => {
+    expect(PLACEMENT_GRID).toBe(HOLE_PITCH);
+    expect(PLACEMENT_BOUNDS).toEqual({
+      minX: -TOP_FACE.width / 2,
+      maxX: TOP_FACE.width / 2,
+      minZ: -TOP_FACE.depth / 2,
+      maxZ: TOP_FACE.depth / 2,
+    });
+    const dip = dipVisualBounds();
+    for (const gate of FREE_LAB_GATE_TYPES) {
+      expect(footprintOf(gate)).toEqual({ width: DIP.body.width, depth: dip.max[2] - dip.min[2] });
+    }
+    expect(footprintOf("SWITCH")).toEqual({ width: TOGGLE.housing.width, depth: TOGGLE.housing.depth });
+    expect(footprintOf("LED")).toEqual({ width: LED.flangeRadius * 2, depth: LED.flangeRadius * 2 });
   });
 
   it("keeps the placement area inside the board", () => {
@@ -108,9 +114,10 @@ describe("I0 coordinate system matches Member A's confirmed values", () => {
   it("swaps footprint width and depth on odd quarter turns", () => {
     const r0 = footprintRect("XOR", { x: 0, z: 0 }, 0);
     const r1 = footprintRect("XOR", { x: 0, z: 0 }, 1);
-    expect(r0.maxX - r0.minX).toBeCloseTo(0.7);
-    expect(r1.maxX - r1.minX).toBeCloseTo(0.372);
-    expect(r1.maxZ - r1.minZ).toBeCloseTo(0.7);
+    const f = footprintOf("XOR");
+    expect(r0.maxX - r0.minX).toBeCloseTo(f.width);
+    expect(r1.maxX - r1.minX).toBeCloseTo(f.depth);
+    expect(r1.maxZ - r1.minZ).toBeCloseTo(f.width);
   });
 });
 
