@@ -1,4 +1,4 @@
-import { ArrowLeft, Bot, CircuitBoard, Hand, Settings, SignalHigh } from "lucide-react";
+import { ArrowLeft, Bot, CircuitBoard, Hand, Settings, SignalHigh, Shapes } from "lucide-react";
 import { useT } from "../../i18n";
 import { Button, IconButton } from "../ui";
 import { CircuitHero } from "./CircuitHero";
@@ -14,10 +14,13 @@ import { CircuitHero } from "./CircuitHero";
 export function LabSelectView({
   onBack,
   onOpenLab,
+  onOpenFreeLab,
   onOpenSettings,
 }: {
   onBack: () => void;
   onOpenLab: () => void;
+  /** Free Lab (D033): a separate open-build laboratory. */
+  onOpenFreeLab: () => void;
   onOpenSettings: () => void;
 }) {
   const t = useT();
@@ -132,6 +135,33 @@ export function LabSelectView({
               {t("labSelect.circuitLab.enter")}
             </Button>
           </div>
+        </article>
+      </div>
+
+      {/* Free Lab (D033): separate open-build laboratory */}
+      <div className="relative z-10 flex justify-center px-4 pb-6">
+        <article
+          className="flex w-full max-w-[56rem] flex-col gap-3 rounded-lg border border-border bg-surface p-4
+            shadow-elevation-1 md:flex-row md:items-center md:p-5"
+        >
+          <div className="min-w-0 flex-1">
+            <div className="flex flex-wrap items-center gap-2.5">
+              <h2 className="text-subtitle font-semibold tracking-tight text-text-primary">
+                {t("labSelect.freeLab.title")}
+              </h2>
+              <span className="flex items-center gap-1.5 rounded-full border border-primary/25 bg-primary-soft
+                px-2.5 py-1 text-caption font-semibold text-primary">
+                <Shapes className="size-3.5" aria-hidden />
+                {t("labSelect.freeLab.badge")}
+              </span>
+            </div>
+            <p className="mt-1.5 text-body leading-relaxed text-text-secondary">
+              {t("labSelect.freeLab.description")}
+            </p>
+          </div>
+          <Button size="lg" variant="secondary" onClick={onOpenFreeLab} className="md:shrink-0">
+            {t("labSelect.freeLab.enter")}
+          </Button>
         </article>
       </div>
     </div>
