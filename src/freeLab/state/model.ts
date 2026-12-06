@@ -95,29 +95,68 @@ function rowOrder(): number[] {
 }
 
 /**
- * Deterministic first legal free grid cell for a new component at rotation 0,
- * or null when the board is full. Prefers, in order: a gap around the part
- * and room to rotate it a quarter turn; then any legal cell.
+ * Preferred layout slots (board-local, rotation 0), tried in order before
+ * the general scan, so a typical circuit reads left to right with room for
+ * wires: switches in a left lane, chips in two middle columns, LEDs in a
+ * right lane. Rows ±0.4 line up across lanes, so a half adder's wires run
+ * mostly straight. Every slot leaves room to rotate the part in place.
  */
+const SWITCH_LANE_X = -1.2;
+const LED_LANE_X = 1.2;
+const LANE_ROWS = [-0.4, 0.4, 0, -0.7, 0.7];
+const GATE_SLOTS: readonly BoardPosition[] = [
+  { x: -0.4, z: -0.4 }, { x: -0.4, z: 0.4 },
+  { x: 0.5, z: -0.4 }, { x: 0.5, z: 0.4 },
+  { x: -0.4, z: 0 }, { x: 0.5, z: 0 },
+];
+
+export function preferredSlots(type: FreeLabComponentType): readonly BoardPosition[] {
+  if (type === "SWITCH") return LANE_ROWS.map((z) => ({ x: SWITCH_LANE_X, z }));
+  if (type === "LED") return LANE_ROWS.map((z) => ({ x: LED_LANE_X, z }));
+  return GATE_SLOTS;
+}
+
+/**
+ * Deterministic first legal free grid cell for a new component at rotation 0,
+ * or null when the board is full. Order: the type's preferred layout slots;
+ * then a scan keeping a gap around the part and room to rotate it; then any
+ * legal cell.
+ */
+export interface FreeCell {
+  readonly position: BoardPosition;
+  readonly rotation: QuarterTurns;
+}
+
 export function findFreeCell(
   type: FreeLabComponentType,
   components: readonly FreeLabComponent[]
-): BoardPosition | null {
+): FreeCell | null {
+  const fits = (position: BoardPosition, rotation: QuarterTurns) =>
+    validatePlacement({ id: "\u0000new", type, position, rotation }, components).ok;
+  for (const slot of preferredSlots(type)) {
+    const position = snapToGrid(slot);
+    if (fits(position, 0)) return { position, rotation: 0 };
+  }
   const rows = rowOrder();
   const cols = columnOrder(type);
-  for (const gap of [AUTO_PLACE_GAP, 0]) {
+  // Roomy pass: a gap around the part and room to rotate it in place.
+  for (const x of cols) {
+    for (const z of rows) {
+      const position = snapToGrid({ x, z });
+      if (!fits(position, 0) || !isInsideBounds(footprintRect(type, position, 1))) continue;
+      const r = footprintRect(type, position, 0);
+      const g = AUTO_PLACE_GAP;
+      const padded = { minX: r.minX - g, maxX: r.maxX + g, minZ: r.minZ - g, maxZ: r.maxZ + g };
+      if (components.some((c) => rectsOverlap(padded, footprintRect(c.type, c.position, c.rotation)))) continue;
+      return { position, rotation: 0 };
+    }
+  }
+  // Tight passes: any legal cell, flat first, then turned a quarter.
+  for (const rotation of [0, 1] as const) {
     for (const x of cols) {
       for (const z of rows) {
         const position = snapToGrid({ x, z });
-        const candidate = { id: "\u0000new", type, position, rotation: 0 as const };
-        if (!validatePlacement(candidate, components).ok) continue;
-        if (gap > 0) {
-          if (!isInsideBounds(footprintRect(type, position, 1))) continue;
-          const r = footprintRect(type, position, 0);
-          const padded = { minX: r.minX - gap, maxX: r.maxX + gap, minZ: r.minZ - gap, maxZ: r.maxZ + gap };
-          if (components.some((c) => rectsOverlap(padded, footprintRect(c.type, c.position, c.rotation)))) continue;
-        }
-        return position;
+        if (fits(position, rotation)) return { position, rotation };
       }
     }
   }
@@ -134,17 +173,18 @@ export function addComponent(model: FreeLabModel, type: FreeLabComponentType): M
   if (model.circuit.components.length >= FREE_LAB_MAX_COMPONENTS) {
     return fail([{ code: "component-limit", componentIds: [] }]);
   }
-  const position = findFreeCell(type, model.circuit.components);
-  if (!position) return fail([{ code: "board-full", componentIds: [] }]);
+  const cell = findFreeCell(type, model.circuit.components);
+  if (!cell) return fail([{ code: "board-full", componentIds: [] }]);
+  const { position, rotation } = cell;
   const id = `c${model.nextComponent}`;
   const n = (model.labelCounts[type] ?? 0) + 1;
   const label = `${LABEL_PREFIX[type]} ${n}`;
   const component: FreeLabComponent =
     type === "SWITCH"
-      ? { id, label, type, position, rotation: 0, value: 0 }
+      ? { id, label, type, position, rotation, value: 0 }
       : type === "LED"
-        ? { id, label, type, position, rotation: 0 }
-        : { id, label, type, position, rotation: 0 };
+        ? { id, label, type, position, rotation }
+        : { id, label, type, position, rotation };
   const circuit = { ...model.circuit, components: [...model.circuit.components, component] };
   return {
     ok: true,

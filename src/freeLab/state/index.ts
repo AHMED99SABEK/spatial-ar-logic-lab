@@ -8,9 +8,11 @@ export {
   deleteComponent,
   disconnect,
   findFreeCell,
+  preferredSlots,
   moveComponent,
   rotateComponent,
   toggleSwitch,
+  type FreeCell,
   type FreeLabModel,
   type ModelResult,
 } from "./model";

@@ -5,6 +5,7 @@ import {
   connectionRows,
   destinationOptions,
   findFreeCell,
+  preferredSlots,
   sourceOptions,
   useFreeLabStore,
 } from "./index";
@@ -41,6 +42,35 @@ describe("I2 component creation", () => {
     expect(Math.max(...sw.map((c) => c.position.x))).toBeLessThan(Math.min(...led.map((c) => c.position.x)));
   });
 
+  it("lays a half adder out in readable lanes: switches left, chips in the middle, LEDs right", () => {
+    const ids = (["XOR", "AND", "SWITCH", "SWITCH", "LED", "LED"] as const).map(add);
+    expect(ids.map((id) => comp(id).position)).toEqual([
+      { x: -0.4, z: -0.4 }, { x: -0.4, z: 0.4 },
+      { x: -1.2, z: -0.4 }, { x: -1.2, z: 0.4 },
+      { x: 1.2, z: -0.4 }, { x: 1.2, z: 0.4 },
+    ]);
+  });
+
+  it("keeps every preferred slot legal together and rotatable in place", () => {
+    const all: FreeLabComponent[] = [];
+    for (const type of ["SWITCH", "AND", "LED"] as const) {
+      for (const [i, position] of preferredSlots(type).entries()) {
+        all.push({ id: `${type}${i}`, label: "x", type, position, rotation: 0 } as FreeLabComponent);
+      }
+    }
+    for (const c of all) {
+      expect(validatePlacement(c, all)).toEqual({ ok: true });
+      expect(validatePlacement({ ...c, rotation: 1 }, [])).toEqual({ ok: true });
+    }
+  });
+
+  it("falls back to scanning, turning chips if needed, once the preferred slots are taken", () => {
+    for (let i = 0; i < 8; i++) add("NOT");
+    const parts = S().model.circuit.components;
+    expect(parts).toHaveLength(8);
+    for (const c of parts) expect(validatePlacement(c, parts)).toEqual({ ok: true });
+  });
+
   it("selects the new part", () => {
     const id = add("NOT");
     expect(S().selectedId).toBe(id);
@@ -69,11 +99,11 @@ describe("I2 move, rotate, toggle", () => {
   it("snaps moves to the grid and rejects overlaps against the LATEST state", () => {
     const a = add("AND");
     const b = add("OR");
-    expect(S().moveComponent(a, { x: 0.04, z: 0.51 })).toEqual({ accepted: true });
-    expect(comp(a).position).toEqual({ x: 0, z: 0.5 });
+    expect(S().moveComponent(a, { x: 0.54, z: 0.01 })).toEqual({ accepted: true });
+    expect(comp(a).position).toEqual({ x: 0.5, z: 0 });
     // Two intents in the same tick: the second must see the first's result.
     const before = comp(b).position;
-    expect(S().moveComponent(b, { x: 0.1, z: 0.5 })).toMatchObject({ accepted: false, errors: [{ code: "overlap" }] });
+    expect(S().moveComponent(b, { x: 0.6, z: 0 })).toMatchObject({ accepted: false, errors: [{ code: "overlap" }] });
     expect(comp(b).position).toEqual(before);
     expect(S().lastErrors[0].code).toBe("overlap");
   });
