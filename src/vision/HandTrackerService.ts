@@ -7,6 +7,7 @@ import { CameraService } from "../camera/CameraService";
 import type { TrackingStatus } from "../types/app";
 import { DEFAULT_GESTURE_CONFIG, GestureRecognizer, GestureConfig } from "./GestureRecognizer";
 import { Landmark } from "./HandPostureMath";
+import { publishHandLandmarks } from "./handLandmarkChannel";
 
 /**
  * HandTrackerService — Member 3 owns this module.
@@ -938,6 +939,8 @@ export class HandTrackerService {
     // R2-03: recheck ownership AFTER the external status callback — if it
     // cancelled or superseded tracking, no stale frame may be emitted.
     if (generation !== this.generation || !this.loopRunning) return;
+    // J1: the same accepted observation feeds the occlusion side channel.
+    publishHandLandmarks(acceptedHand && validHand ? lm : null);
     this.callbacks?.onFrame(frame);
   }
 
@@ -998,6 +1001,7 @@ export class HandTrackerService {
     this.startup = null;
     const wasRunning = this.loopRunning;
     this.loopRunning = false;
+    publishHandLandmarks(null); // J1: no stale hand after teardown
     this.pendingTeardownNotification = wasRunning;
     this.cancelPendingCallbacks();
     this.cancelWatchdog();

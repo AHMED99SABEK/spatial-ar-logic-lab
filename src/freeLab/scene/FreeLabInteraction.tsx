@@ -21,6 +21,8 @@ export interface HandPointerFrame {
   readonly x: number;
   readonly y: number;
   readonly grab: boolean;
+  /** J2: index fingertip (canvas-normalized) while the hand holds a pointing pose. */
+  readonly point?: { readonly x: number; readonly y: number } | null;
 }
 
 export interface FreeLabInteractionProps {
@@ -34,6 +36,8 @@ export interface FreeLabInteractionProps {
   onEffects: (effects: readonly GestureEffect[]) => void;
   /** Keyboard rotate request for the selected part (+1 = counter-clockwise). */
   onRotateSelected: (id: ComponentId, delta: 1 | -1) => void;
+  /** J2: part under a pointing fingertip (null = not pointing / nothing hit). */
+  onPoint: (id: ComponentId | null) => void;
   /** Receives the hand-frame entry point (null on unmount). */
   registerHandInput: (handler: ((frame: HandPointerFrame | null) => void) | null) => void;
 }
@@ -49,6 +53,7 @@ export function FreeLabInteraction({
   enabled,
   onEffects,
   onRotateSelected,
+  onPoint,
   registerHandInput,
 }: FreeLabInteractionProps) {
   const camera = useThree((s) => s.camera);
@@ -57,8 +62,8 @@ export function FreeLabInteraction({
   const handDownRef = useRef(false);
   const enabledRef = useRef(enabled);
   enabledRef.current = enabled;
-  const callbacks = useRef({ getComponents, getSelectedId, onEffects, onRotateSelected });
-  callbacks.current = { getComponents, getSelectedId, onEffects, onRotateSelected };
+  const callbacks = useRef({ getComponents, getSelectedId, onEffects, onRotateSelected, onPoint });
+  callbacks.current = { getComponents, getSelectedId, onEffects, onRotateSelected, onPoint };
 
   useEffect(() => {
     const canvas = gl.domElement;
@@ -143,16 +148,26 @@ export function FreeLabInteraction({
     canvas.addEventListener("lostpointercapture", onUp);
     canvas.addEventListener("keydown", onKey);
 
+    /** J2: pointing only aims while no gesture is in progress. */
+    const aim = (frame: HandPointerFrame) => {
+      const idle = stateRef.current.phase === "idle" && !frame.grab && enabledRef.current;
+      const ray = idle && frame.point ? boardRay(frame.point.x, frame.point.y) : null;
+      const hit = ray ? pickAlongRay(ray.origin, ray.dir, callbacks.current.getComponents()) : null;
+      callbacks.current.onPoint(hit?.id ?? null);
+    };
+
     registerHandInput((frame) => {
       if (!frame) {
         if (handDownRef.current) feed("cancel", "hand", 0, 0);
         handDownRef.current = false;
+        callbacks.current.onPoint(null);
         return;
       }
       if (frame.grab && !handDownRef.current) feed("down", "hand", frame.x, frame.y);
       else if (frame.grab) feed("move", "hand", frame.x, frame.y);
       else if (handDownRef.current) feed("up", "hand", frame.x, frame.y);
       handDownRef.current = frame.grab;
+      aim(frame);
     });
 
     return () => {
