@@ -5,7 +5,8 @@
  * the camera and the virtual board. Occlusion therefore needs no depth:
  * redraw the camera's own hand pixels ON TOP of the 3D canvas, inside a
  * mask shaped like the hand (palm polygon + round-capped finger bones built
- * from the 21 MediaPipe landmarks). The mask uses the SAME video→canvas
+ * from the 21 MediaPipe landmarks; L1.2 tightened it to separate finger,
+ * fingertip and palm widths). The mask uses the SAME video→canvas
  * mapping as the hand pointer (handViewport.ts: object-cover + mirroring),
  * so mask, video backdrop and reticle can never disagree.
  */
@@ -24,15 +25,38 @@ export const HAND_BONES: readonly (readonly [number, number])[] = [
 /** Palm outline: wrist, thumb base, index/middle/ring/pinky knuckles. */
 export const PALM_OUTLINE: readonly number[] = [0, 1, 2, 5, 9, 13, 17];
 
-/** Finger thickness as a fraction of the palm length (wrist → middle knuckle). */
-export const FINGER_WIDTH_RATIO = 0.3;
-/** Extra mask margin (px) so inference latency does not expose a halo. */
-export const MASK_MARGIN_PX = 3;
+/**
+ * L1.2 calibration. Widths are fractions of the palm length (wrist → middle
+ * knuckle), so the mask scales with the apparent hand size. Real-device
+ * testing showed the J1 values (one 0.30 width for every bone and the palm
+ * edge, plus a 3 px margin) cut out a visible band of background around the
+ * fingers and palm, so the mask now uses three tighter widths.
+ */
+/** Finger bones (proximal and middle phalanges, and the thumb). */
+export const FINGER_WIDTH_RATIO = 0.2;
+/** Distal phalanges: fingertips taper. */
+export const FINGERTIP_WIDTH_RATIO = 0.16;
+/** Padding added around the palm polygon on each side. */
+export const PALM_PAD_RATIO = 0.07;
+/** Extra margin (px, each side) so tracker latency does not expose a halo. */
+export const MASK_MARGIN_PX = 1;
+
+/** Distal bones (ending at a fingertip landmark). */
+const TIP_BONES = new Set(["3-4", "7-8", "11-12", "15-16", "19-20"]);
+
+export interface MaskBone {
+  readonly a: readonly [number, number];
+  readonly b: readonly [number, number];
+  /** Stroke width (px) for this bone, round-capped. */
+  readonly width: number;
+}
 
 export interface HandMask {
   readonly palm: readonly (readonly [number, number])[];
-  readonly bones: readonly { readonly a: readonly [number, number]; readonly b: readonly [number, number] }[];
-  /** Stroke width (px) for the bones. */
+  /** Stroke width (px) used to round the palm outline (half of it pads the palm). */
+  readonly palmStroke: number;
+  readonly bones: readonly MaskBone[];
+  /** Widest bone stroke (px). */
   readonly width: number;
   readonly bounds: { readonly minX: number; readonly minY: number; readonly maxX: number; readonly maxY: number };
 }
@@ -51,8 +75,24 @@ export function handMask(landmarks: readonly Landmark[] | null, mapping: Viewpor
   }
   const palmLength = Math.hypot(pts[9][0] - pts[0][0], pts[9][1] - pts[0][1]);
   if (!(palmLength > 1)) return null;
-  const width = palmLength * FINGER_WIDTH_RATIO + 2 * MASK_MARGIN_PX;
-  const half = width / 2;
+  const fingerWidth = palmLength * FINGER_WIDTH_RATIO + 2 * MASK_MARGIN_PX;
+  const tipWidth = palmLength * FINGERTIP_WIDTH_RATIO + 2 * MASK_MARGIN_PX;
+  const palmStroke = 2 * (palmLength * PALM_PAD_RATIO + MASK_MARGIN_PX);
+
+  const bones: MaskBone[] = HAND_BONES.map(([i, j]) => {
+    const a = pts[i];
+    const tip = TIP_BONES.has(`${i}-${j}`);
+    if (!tip) return { a, b: pts[j], width: fingerWidth };
+    // A round cap would overshoot the fingertip landmark by half the width:
+    // end the segment early so the cap ends at the tip (plus the margin).
+    const dx = pts[j][0] - a[0];
+    const dy = pts[j][1] - a[1];
+    const len = Math.hypot(dx, dy);
+    const back = len > 0 ? Math.min((tipWidth / 2 - MASK_MARGIN_PX) / len, 0.5) : 0;
+    return { a, b: [pts[j][0] - dx * back, pts[j][1] - dy * back] as const, width: tipWidth };
+  });
+
+  const half = Math.max(fingerWidth, palmStroke) / 2;
   const xs = pts.map((p) => p[0]);
   const ys = pts.map((p) => p[1]);
   const bounds = {
@@ -66,8 +106,9 @@ export function handMask(landmarks: readonly Landmark[] | null, mapping: Viewpor
   }
   return {
     palm: PALM_OUTLINE.map((i) => pts[i]),
-    bones: HAND_BONES.map(([a, b]) => ({ a: pts[a], b: pts[b] })),
-    width,
+    palmStroke,
+    bones,
+    width: fingerWidth,
     bounds,
   };
 }

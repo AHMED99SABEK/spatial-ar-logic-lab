@@ -12,7 +12,11 @@ import { useEffect, useRef } from "react";
 import { latestHandLandmarks } from "../vision/handLandmarkChannel";
 import { coverRect, handMask, type HandMask } from "./handOcclusion";
 
-/** Samples older than this are treated as "no hand" (≈ 4–5 tracker frames). */
+/**
+ * Samples older than this are treated as "no hand" (≈ 4–5 tracker frames).
+ * An explicit loss is immediate: the tracker publishes null on the first
+ * frame without an accepted hand, and the next animation frame clears.
+ */
 export const OCCLUSION_MAX_AGE_MS = 160;
 const MAX_DPR = 1.5;
 
@@ -34,14 +38,20 @@ function traceMask(ctx: CanvasRenderingContext2D, mask: HandMask): void {
   mask.palm.forEach(([x, y], i) => (i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y)));
   ctx.closePath();
   ctx.fill();
-  ctx.lineWidth = mask.width;
-  ctx.stroke(); // rounds the palm outline by the finger width
-  ctx.beginPath();
-  for (const { a, b } of mask.bones) {
-    ctx.moveTo(a[0], a[1]);
-    ctx.lineTo(b[0], b[1]);
+  ctx.lineWidth = mask.palmStroke;
+  ctx.stroke(); // pads the palm outline by half the palm stroke
+  // One path per bone width (fingers, fingertips): two strokes per frame.
+  const widths = [...new Set(mask.bones.map((bone) => bone.width))];
+  for (const width of widths) {
+    ctx.beginPath();
+    for (const { a, b, width: w } of mask.bones) {
+      if (w !== width) continue;
+      ctx.moveTo(a[0], a[1]);
+      ctx.lineTo(b[0], b[1]);
+    }
+    ctx.lineWidth = width;
+    ctx.stroke();
   }
-  ctx.stroke();
 }
 
 export function HandOcclusionOverlay({ videoElement, mirrored, active }: HandOcclusionOverlayProps) {
