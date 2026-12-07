@@ -1,0 +1,21 @@
+# Normalise text to LF in the repository and in working trees on every OS.
+# Cloudflare reads public/_headers line by line; a CRLF checkout on Windows
+# would put a stray "\r" into header values.
+* text=auto eol=lf
+
+# Explicitly LF-only files that are served or parsed byte-for-byte
+public/_headers      text eol=lf
+public/xr-probe.html text eol=lf
+*.sh                 text eol=lf
+
+# Binary assets: never diff or convert
+*.wasm   binary
+*.task   binary
+*.glb    binary
+*.png    binary
+*.jpg    binary
+*.jpeg   binary
+*.webp   binary
+*.ico    binary
+*.woff   binary
+*.woff2  binary
