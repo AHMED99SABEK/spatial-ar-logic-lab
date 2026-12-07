@@ -28,6 +28,7 @@ phone or laptop browser.
 - [Testing](#testing)
 - [Deploying to Cloudflare](#deploying-to-cloudflare)
 - [Team and contributions](#team-and-contributions)
+- [AI-assisted development](#ai-assisted-development)
 - [Known limitations](#known-limitations)
 - [Project documentation](#project-documentation)
 
@@ -316,6 +317,14 @@ split into four roles (see the [team plan](docs/spec/Spatial_AR_Logic_Lab_4_Memb
 | **mohammedalrshadi** ([@mohammedalrshadi](https://github.com/mohammedalrshadi)) | UI/UX journey and screens (home, lab selection, camera setup, gesture tutorial, workspace, tutor panel); Batch G stabilization and security headers; procedural electronic component library; Free Lab 3D workspace, interactions, mobile framing, hand occlusion and point-to-learn; Free Lab integration and RC1 report |
 | **Adnan Ghadhban** ([@AdnSoft](https://github.com/AdnSoft)) | Circuit evaluator tests and lesson progression engine; AI tutor client, local fallback and Worker backend with the ILMU provider; distributed Durable Object rate limiting; UI redesign (PR #13); camera and MediaPipe lifecycle hardening, gesture and tracking-loss stability; IC inventory and physical A/B switches |
 | **Mohamed Salah** ([@msalah49](https://github.com/msalah49)) | Camera service, hand tracking and gesture recognition (first implementation); camera experience and gesture tutorial; spatial realism and WebXR lifecycle improvements (PRs #16 and #17) |
+
+## AI-assisted development
+
+- **ChatGPT** was used as a project coordinator and reviewer, helping the team plan tasks, coordinate integration, review code and technical decisions, and troubleshoot issues.
+- **Claude Code** was used to assist with targeted implementation improvements, code modifications, bug fixes and repository organization.
+- **ILMU Code** supported development during the hackathon, while the application's live AI tutor uses the ILMU API.
+
+The student team remained responsible for project decisions, integration, testing and deployment.
 
 ## Known limitations
 
