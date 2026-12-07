@@ -41,6 +41,8 @@ describe("Free Lab translations (EN + BM)", () => {
     "freeLab.signal.high", "freeLab.signal.low", "freeLab.signal.unresolved",
     // Used by Member A's FreeLabScene (src/freeLab/scene/) after K0.
     "freeLab.contextLost", "freeLab.reload",
+    // L2: tutor suggestions are looked up from tutor/suggestions.ts.
+    ...["start", "circuit", "ledOff", "missing", "selected", "halfAdder", "fullAdder", "nandNor", "simplify"].map((k) => `freeLab.tutor.suggest.${k}`),
   ];
 
   it("has every runtime-built key in both languages", () => {

@@ -7,7 +7,7 @@
  * FreeLabSceneProps; `sceneHostsCamera` turns on the camera/hand toggles.
  */
 import { useCallback, useEffect, useMemo, useState, type ComponentType } from "react";
-import { ArrowLeft, Camera, CameraOff, Hand, RotateCcw } from "lucide-react";
+import { ArrowLeft, Bot, Camera, CameraOff, Hand, MessageCircleQuestion, RotateCcw } from "lucide-react";
 import type { FreeLabSceneProps } from "../contracts";
 import { Dialog, DialogClose, DialogContent, DialogTrigger, Button, IconButton } from "../../components/ui";
 import { useSessionIntents } from "../../components/lab/useSessionIntents";
@@ -15,11 +15,13 @@ import { useT } from "../../i18n";
 import { useFreeLabStore } from "../state";
 import { ConnectionsPanel } from "./ConnectionsPanel";
 import { ExplanationCard } from "./ExplanationCard";
+import { FreeLabTutorPanel } from "./FreeLabTutorPanel";
 import { InspectorPanel } from "./InspectorPanel";
 import { PalettePanel } from "./PalettePanel";
 import { errorText } from "./text";
+import { useFreeLabTutor } from "./useFreeLabTutor";
 
-type Tab = "parts" | "selected" | "wires";
+type Tab = "parts" | "selected" | "wires" | "tutor";
 
 function usePrefersReducedMotion(): boolean {
   const query = "(prefers-reduced-motion: reduce)";
@@ -45,6 +47,15 @@ export interface FreeLabViewProps {
 export function FreeLabView({ onExit, Scene, sceneHostsCamera = false }: FreeLabViewProps) {
   const t = useT();
   const [tab, setTab] = useState<Tab>("parts");
+  // L2: the tutor session lives as long as the Free Lab screen (leaving
+  // the lab cancels any pending request); the Tutor tab only shows it.
+  const tutor = useFreeLabTutor();
+  const [tabBeforeTutor, setTabBeforeTutor] = useState<Tab>("parts");
+  const openTutor = useCallback(() => {
+    if (tab !== "tutor") setTabBeforeTutor(tab);
+    setTab("tutor");
+  }, [tab]);
+  const closeTutor = useCallback(() => setTab(tabBeforeTutor === "tutor" ? "parts" : tabBeforeTutor), [tabBeforeTutor]);
   const [dialogOpen, setDialogOpen] = useState(false);
   const reducedMotion = usePrefersReducedMotion();
   const { intents, setCameraOn, setTrackingOn } = useSessionIntents(sceneHostsCamera);
@@ -89,7 +100,9 @@ export function FreeLabView({ onExit, Scene, sceneHostsCamera = false }: FreeLab
     { id: "parts", label: t("freeLab.tabs.parts") },
     { id: "selected", label: t("freeLab.tabs.selected") },
     { id: "wires", label: t("freeLab.tabs.wires") },
+    { id: "tutor", label: t("freeLab.tabs.tutor") },
   ];
+  const selectedLabel = circuit.components.find((c) => c.id === selectedId)?.label ?? null;
 
   return (
     <div className="flex h-dvh w-full flex-col overflow-hidden bg-app" data-screen="free-lab">
@@ -119,6 +132,14 @@ export function FreeLabView({ onExit, Scene, sceneHostsCamera = false }: FreeLab
             </IconButton>
           </>
         )}
+        <IconButton
+          aria-label={tab === "tutor" ? t("freeLab.tutor.close") : t("freeLab.tutor.open")}
+          aria-pressed={tab === "tutor"}
+          data-tutor-toggle
+          onClick={() => (tab === "tutor" ? closeTutor() : openTutor())}
+        >
+          <Bot className={`size-5 ${tab === "tutor" ? "text-primary" : ""}`} aria-hidden />
+        </IconButton>
         <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
           <DialogTrigger asChild>
             <IconButton aria-label={t("freeLab.reset")}>
@@ -169,7 +190,7 @@ export function FreeLabView({ onExit, Scene, sceneHostsCamera = false }: FreeLab
                 id={`free-lab-tab-${x.id}`}
                 aria-selected={tab === x.id}
                 aria-controls="free-lab-tabpanel"
-                onClick={() => setTab(x.id)}
+                onClick={() => (x.id === "tutor" ? openTutor() : setTab(x.id))}
                 className={`min-h-11 flex-1 rounded-md text-body font-semibold ${
                   tab === x.id ? "bg-primary-soft text-primary" : "text-text-secondary hover:bg-surface-raised"
                 }`}
@@ -194,9 +215,26 @@ export function FreeLabView({ onExit, Scene, sceneHostsCamera = false }: FreeLab
                     setTab("wires");
                   }}
                 />
+                {selectedLabel && (
+                  <button
+                    type="button"
+                    data-action="ask-tutor-selected"
+                    disabled={tutor.busy}
+                    onClick={() => {
+                      openTutor();
+                      tutor.ask("explain-selected", t("freeLab.tutor.askAboutPart", { label: selectedLabel }));
+                    }}
+                    className="flex min-h-11 items-center justify-center gap-2 rounded-md border border-primary/40 bg-primary-soft px-3
+                      text-body font-semibold text-primary hover:bg-primary-soft/70 disabled:opacity-50"
+                  >
+                    <MessageCircleQuestion className="size-4" aria-hidden />
+                    {t("freeLab.tutor.askAboutPart", { label: selectedLabel })}
+                  </button>
+                )}
               </div>
             )}
             {tab === "wires" && <ConnectionsPanel />}
+            {tab === "tutor" && <FreeLabTutorPanel session={tutor} onClose={closeTutor} />}
           </div>
         </aside>
       </div>
