@@ -95,8 +95,13 @@ available in English and Bahasa Melayu.
 - MediaPipe hand tracking in the browser: pinch to pick up and drag parts
   (both labs).
 - Free Lab only: **hand occlusion** (your hand is drawn in front of the
-  board) and **point-to-learn** (hold a pointing finger over a part for
-  0.7 s to open its explanation).
+  board, with a mask fitted to the fingers and palm) and **point-to-learn**
+  (hold a pointing finger over a part for 0.7 s to open its explanation).
+- Free Lab only: **hands-free parts tray.** With hand tracking on, point at
+  the small "Parts" handle in the corner for 0.7 s (or pinch it) to open the
+  tray, point at one of the nine parts and pinch to add it, then pinch the
+  new part to move it. One pinch adds one part; the tray also works with a
+  tap or click.
 - The camera and inference stop when the page is hidden (tab switch, phone
   lock) and resume on return. If tracking is lost mid-drag, the gesture is
   cancelled after a short grace period.
@@ -268,13 +273,14 @@ If any required value is missing or invalid, `/api/tutor` returns `503`.
 
 ```bash
 npm run typecheck   # tsc -b
-npm run test        # Vitest: 51 files, 1,200 tests
+npm run test        # Vitest: 52 files, 1,238 tests
 npm run build       # typecheck + tests + production build
 ```
 
 The unit and integration tests cover the circuit evaluator and lesson
 engine, the Free Lab contracts, engine, store and explanations (EN and BM),
-3D layout and hit-box geometry, hand-gesture maths, camera and tracker
+3D layout and hit-box geometry, hand-gesture maths, the hands-free parts
+tray and hand-occlusion mask, camera and tracker
 lifecycles, the tutor client and validation, the Worker route, security
 headers and the Durable Object rate limiter.
 
@@ -332,8 +338,10 @@ The student team remained responsible for project decisions, integration, testin
   phones (permission flow, mirroring, front/rear cameras, tab switch and
   phone lock, pinch accuracy, occlusion quality) have not yet been checked
   systematically; automated checks used a simulated camera.
-- **Pointing and occlusion thresholds are uncalibrated.** They were tuned
-  against synthetic hand landmarks only.
+- **Hand-gesture thresholds are only partly calibrated.** The occlusion mask
+  was tightened after one round of real-device feedback; the pointing pose,
+  dwell times and the parts tray were tested with synthetic hand landmarks
+  and a simulated camera only.
 - **The AI tutor is in the Guided Lab only.** Free Lab explanations are
   local, pre-written text driven by the engine's results.
 - **Free Lab scope:** combinational logic only — values are 0, 1 or

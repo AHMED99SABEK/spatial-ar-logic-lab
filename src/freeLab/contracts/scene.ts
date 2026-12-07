@@ -12,14 +12,17 @@
  * through these intents, which the authoritative state validates against
  * its LATEST state (never a stale React closure).
  *
- * New components are added by Member B's palette (auto-placed at the first
- * legal free grid cell), not by the scene. The scene moves, rotates,
- * selects, toggles and inspects components that already exist.
+ * New components are placed by the authoritative state at the first legal
+ * free grid cell: from Member B's palette, or (L1.1) from the scene's
+ * gesture tray through `onAdd`. The scene moves, rotates, selects, toggles
+ * and inspects components that already exist; it never chooses where a new
+ * one goes or decides whether it fits.
  */
 import type {
   BoardPosition,
   ComponentId,
   FreeLabCircuit,
+  FreeLabComponentType,
   FreeLabEvaluation,
   FreeLabValidationError,
   QuarterTurns,
@@ -50,6 +53,12 @@ export interface FreeLabSceneIntents {
   onToggleSwitch(componentId: ComponentId): FreeLabIntentResult;
   /** Ask for an explanation of a component (optional Batch J3). */
   onInspect(componentId: ComponentId): void;
+  /**
+   * L1.1: add a new part of `type` (the scene's gesture tray). The state
+   * places it at the first legal free cell, enforces the component limit and
+   * answers synchronously; an accepted part arrives as new props (selected).
+   */
+  onAdd(type: FreeLabComponentType): FreeLabIntentResult;
 }
 
 /**

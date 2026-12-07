@@ -1022,3 +1022,42 @@ README audience and proof of use). No history was rewritten.
   remaining `GuidedLabScreen.tsx` was later replaced) and
   `member4/q017-member2-prioritized-review` 099ef82 (an earlier draft of the
   Q017 mailbox note; the final version is in `docs/questions/`).
+
+## D038 — 2026-12-07 — L1: hands-free parts tray and tighter hand occlusion
+
+**Context:** in the Free Lab, a learner using hand tracking could move parts
+but had to touch the Parts tab to add one. Real-device testing also showed
+the J1 hand mask cut out a visible band of background around fingers and
+palm. Member A's L1 tasks were reassigned to Member B (owner authorisation
+covers Member A's scene files for these tasks).
+
+**Decision (L1.1):** a compact tray in the top-left corner of the Free Lab
+scene, shown only while hand tracking is on (`GestureTray.tsx`, pure logic
+in `gestureTray.ts`).
+- Open deliberately: a pointing pose held on the handle for 700 ms (the J2
+  pose detector), or a pinch on the handle. An open hand resting there does
+  nothing.
+- Add: point at (or hover the pinch point over) a part; the rising edge of a
+  pinch adds it through a new scene intent `onAdd(type)` →
+  `useFreeLabStore.addComponent`, the same action as the palette (lane
+  auto-placement, board-full and component-limit checks). The tray then
+  closes; another part needs a deliberate re-open.
+- One pinch = at most one part: only a pinch that starts from a seen open
+  hand counts; the tray owns the whole pinch (and every frame while open),
+  and those frames reach the board as an open, non-pointing hand, so no
+  drag, switch toggle or point-to-learn dwell can fire underneath.
+- Tracking loss clears hover/dwell/pinch; a pinch already held when tracking
+  returns is ignored; the tray closes after 1.5 s without a hand or 10 s
+  idle. Opened by tap/click, it stays open until closed or used.
+- No new store, camera owner or gesture recogniser; mouse/touch, the Parts
+  tab and all board gestures are unchanged.
+
+**Decision (L1.2):** the occlusion mask uses separate widths, as fractions of
+palm length: fingers 0.20, fingertips 0.16 (segment shortened so the round
+cap ends at the tip landmark), palm padding 0.07 per side; margin 1 px (was
+one 0.30 width for everything + 3 px). Mapping, mirroring and the
+immediate clear on tracker loss are unchanged. No segmentation model, no
+second camera stream.
+
+**Not verified:** real-hand accuracy of the tray and of the new mask widths;
+tests use synthetic landmarks and Chrome's fake camera.

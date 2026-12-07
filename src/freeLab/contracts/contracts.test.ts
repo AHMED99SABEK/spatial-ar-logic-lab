@@ -207,6 +207,7 @@ describe("I0 scene contract shape", () => {
       onRotate: () => ({ accepted: true }),
       onToggleSwitch: () => ({ accepted: true }),
       onInspect: () => {},
+      onAdd: () => ({ accepted: false, errors: [{ code: "component-limit", componentIds: [] }] }),
     };
     expect(props.onMove("s1", { x: 1, z: 0 })).toMatchObject({ accepted: false });
     expect(props.evaluation.leds.l1).toBe(1);
