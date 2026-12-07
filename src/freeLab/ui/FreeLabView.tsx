@@ -63,6 +63,9 @@ export function FreeLabView({ onExit, Scene, sceneHostsCamera = false }: FreeLab
   const onMove = useCallback<FreeLabSceneProps["onMove"]>((id, p) => store().moveComponent(id, p), [store]);
   const onRotate = useCallback<FreeLabSceneProps["onRotate"]>((id, r) => store().rotateComponent(id, r), [store]);
   const onToggleSwitch = useCallback<FreeLabSceneProps["onToggleSwitch"]>((id) => store().toggleSwitch(id), [store]);
+  // L1.1: the scene's gesture tray adds parts through the same store action
+  // as the palette (auto-placement, capacity and validation in one place).
+  const onAdd = useCallback<FreeLabSceneProps["onAdd"]>((type) => store().addComponent(type), [store]);
   // J3: Member A's pointing gesture (or any scene inspect) opens the local
   // explanation card for that part and its details panel.
   const onInspect = useCallback((id: string) => {
@@ -150,6 +153,7 @@ export function FreeLabView({ onExit, Scene, sceneHostsCamera = false }: FreeLab
             onRotate={onRotate}
             onToggleSwitch={onToggleSwitch}
             onInspect={onInspect}
+            onAdd={onAdd}
           />
         </section>
 

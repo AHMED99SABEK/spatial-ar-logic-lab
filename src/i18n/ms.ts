@@ -421,6 +421,17 @@ trackingOff: "Penjejakan tangan dimatikan — teruskan dengan Seterusnya, atau g
     reload: "Muat semula",
     boardAria: "Papan Makmal Bebas",
     tabs: { parts: "Komponen", selected: "Dipilih", wires: "Wayar" },
+    tray: {
+      handle: "Komponen",
+      openAria: "Buka dulang komponen",
+      closeAria: "Tutup dulang komponen",
+      groupAria: "Komponen yang boleh ditambah",
+      addAria: "Tambah {name}",
+      switchShort: "SW",
+      hint: "Tuding pada komponen, kemudian cubit untuk menambahnya.",
+      full: "Papan sudah penuh. Buang satu komponen dahulu.",
+      added: "{name} ditambah. Cubit untuk mengalihkannya.",
+    },
     palette: {
       heading: "Tambah komponen",
       hint: "Komponen baharu diletakkan di ruang kosong pada papan.",
