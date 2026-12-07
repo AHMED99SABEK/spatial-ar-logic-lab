@@ -1,7 +1,27 @@
+# Dependencies and build output
 node_modules/
 dist/
-.dev.vars
 .wrangler/
+tsconfig.tsbuildinfo
+*.tsbuildinfo
+
+# Secrets — never commit real credentials (see .dev.vars.example)
+.dev.vars
+.dev.vars.*
+!.dev.vars.example
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Local editor / OS files
 *.local
 .DS_Store
-tsconfig.tsbuildinfo
+Thumbs.db
+
+# Test and tooling output
+coverage/
+test-results/
+playwright-report/
+*.log

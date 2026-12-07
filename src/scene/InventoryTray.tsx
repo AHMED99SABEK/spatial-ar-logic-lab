@@ -38,10 +38,12 @@ function TrayPad({
   position,
   state,
   caption,
+  arrangement,
 }: {
   position: readonly [number, number, number];
   state: TraySlotState;
   caption: string;
+  arrangement: TrayLayout["arrangement"];
 }) {
   const pulseRef = useRef<THREE.Group>(null);
   useFrame((_, delta) => {
@@ -87,8 +89,17 @@ function TrayPad({
       {caption !== "AND" && caption !== "XOR" ? (
         <TextLabel
           text={caption}
-          width={0.68}
-          position={[0, 0.02, TRAY_PAD_SIZE.depth / 2 - 0.08]}
+          width={0.62}
+          // G02: never over the locked chip's body or pins. Below-board row:
+          // in front of the pad (toward the camera). Beside column: the
+          // locked XOR pad is the FAR pad, so the caption stacks above the
+          // chip's name tag instead of falling into the gap over the AND
+          // chip.
+          position={
+            arrangement === "below"
+              ? [0, -0.3, TRAY_PAD_SIZE.depth / 2 + 0.14]
+              : [0, 0.62, 0]
+          }
           accent={STATE.neutral}
         />
       ) : state === "empty" ? (
@@ -110,8 +121,14 @@ export function InventoryTray({ layout, andState, xorState, label, lockedCaption
   // horizontally disjoint from the chip centers.
   const titlePosition: [number, number, number] =
     layout.arrangement === "beside"
-      ? [layout.slotAnd[0], 0.62, layout.slotAnd[2]]
-      : [0, 0.02, 1.13];
+      ? // G02: in front of the column's near (AND) pad — below it on
+        // screen, clear of both chips, their name tags and the LOCKED
+        // caption (which stacks above the far XOR chip).
+        [layout.slotAnd[0], 0.05, layout.slotAnd[2] + TRAY_PAD_SIZE.depth / 2 + 0.14]
+      : // G02: in front of the AND pad (the pad that is never lesson-
+        // locked, so it never competes with the LOCKED caption under XOR),
+        // low on the board plane so it never overlaps a chip.
+        [layout.slotAnd[0], 0.05, layout.slotAnd[2] + TRAY_PAD_SIZE.depth / 2 + 0.14];
 
   return (
     <group name="inventory-tray">
@@ -120,11 +137,13 @@ export function InventoryTray({ layout, andState, xorState, label, lockedCaption
         position={layout.slotAnd}
         state={andState}
         caption={andState === "locked" ? lockedCaption : "AND"}
+        arrangement={layout.arrangement}
       />
       <TrayPad
         position={layout.slotXor}
         state={xorState}
         caption={xorState === "locked" ? lockedCaption : "XOR"}
+        arrangement={layout.arrangement}
       />
     </group>
   );

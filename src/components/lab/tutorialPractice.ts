@@ -72,6 +72,8 @@ export class TutorialPracticeController {
   private lostFrames = 0;
   /** True while the pinch is holding the object (grab engagement). */
   private holding = false;
+  // A pinch must begin after an observed open hand; never acquire mid-pinch.
+  private pinchArmed = false;
   private completed = false;
   /** Counts of genuine learner actions (for honest feedback). */
   private stats = { grabs: 0, releases: 0, successes: 0, cancels: 0, retries: 0 };
@@ -118,6 +120,7 @@ export class TutorialPracticeController {
     this.obj = TutorialPracticeController.initialObject(this.cfg);
     this.lostFrames = 0;
     this.holding = false;
+    this.pinchArmed = false;
     this.completed = false;
     this.stats = { grabs: 0, releases: 0, successes: 0, cancels: 0, retries: 0 };
   }
@@ -142,11 +145,22 @@ export class TutorialPracticeController {
     // gesture tutorial (it is gesture practice, not a mouse shortcut).
     const handPresent = frame !== null && frame.source === "hand" && frame.confidence > 0;
 
+    // Once successful, keep the result stable until explicit reset.
+    if (this.completed) return this.state();
     if (!handPresent) {
+      this.pinchArmed = false;
       return this.handleHandLost();
     }
+    const recovering = this.lostFrames > 0;
     this.lostFrames = 0;
-
+    // An open hand returning after a gap is NOT an observed release.
+    if (recovering && this.holding && !frame.grabActive) {
+      this.stats.cancels++;
+      this.backToSpawn("lost");
+      return this.state();
+    }
+    const freshPinch = frame.grabActive && this.pinchArmed;
+    this.pinchArmed = !frame.grabActive;
     const p = frame.normalizedPointer;
 
     if (this.holding) {
@@ -174,8 +188,8 @@ export class TutorialPracticeController {
     // Not holding: hover detection over the object at spawn.
     if (dist(p, this.obj.position) <= this.obj.grabRadius) {
       this.obj.phase = "hover";
-      if (frame.grabActive) {
-        // Genuine pinch ACQUIRED the object.
+      if (freshPinch) {
+        // Genuine fresh pinch ACQUIRED the object.
         this.holding = true;
         this.stats.grabs++;
         this.obj.phase = "dragging";
@@ -207,6 +221,7 @@ export class TutorialPracticeController {
 
   /** Explicit cancel (user pressed Retry / Skip / navigation) — always safe. */
   cancel(): void {
+    this.pinchArmed = false;
     if (this.holding) {
       this.stats.cancels++;
       this.backToSpawn("idle");

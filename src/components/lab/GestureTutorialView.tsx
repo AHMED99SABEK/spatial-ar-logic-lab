@@ -72,17 +72,17 @@ export function GestureTutorialView({
   const [gestureDone, setGestureDone] = useState<Set<Step>>(new Set());
   const [showCompletion, setShowCompletion] = useState(false);
 
-  // D01/D02: store-backed independent intents. `practiceLive` is the view's
-  // opt-in: mounting the tutorial NEVER starts hardware by itself (SDD
-  // §2.3); the user's toggle forwards the (persisting) store intents to
-  // the bridge.
+  // D01/D02: forward the shared session intents to the bridge. These
+  // intents default to off and are armed by explicit user actions. An
+  // already-authorized camera session can therefore survive navigation
+  // from setup into the tutorial.
   const {
     intents,
     mode,
     setCameraOn,
     setTrackingOn,
     cameraFailed,
-  } = useSessionIntents(false);
+  } = useSessionIntents(true);
   // Practice is LIVE exactly when the store intents say camera+tracking
   // are on — a single source of truth (no local flag that can diverge from
   // the toggles or from other screens' session intents).
@@ -102,6 +102,16 @@ export function GestureTutorialView({
   // D04: honest tracking-loss signal for feedback (from the store status,
   // mirrored by the bridge) — never advances or completes practice.
   const trackingLost = trackingStatus === "lost";
+  const cancelPractice = useCallback(() => {
+    practiceRef.current.cancel();
+    setPractice(practiceRef.current.state());
+    setPinchLive(false);
+    const dot = document.getElementById("gesture-tutorial-dot");
+    if (dot) dot.style.opacity = "0";
+  }, []);
+  useEffect(() => {
+    if (trackingLost || !practiceLive || cameraFailed) cancelPractice();
+  }, [trackingLost, practiceLive, cameraFailed, cancelPractice]);
 
   // Pinch state sampled from real frames at UI rate (drives the pinch
   // illustration's thumb gap). DOM-level updates handle the live cursor.
@@ -124,7 +134,11 @@ export function GestureTutorialView({
   // object for retry — they never complete a step.
   const onFrame = useCallback(
     (frame: InteractionFrame) => {
-      if (frame.source !== "hand") return; // pointer frames are not gesture feedback
+      if (frame.source !== "hand" || !practiceLive) return;
+      if (frame.confidence <= 0) {
+        cancelPractice();
+        return;
+      }
 
       // Live dot via direct DOM updates (high-frequency; no re-renders).
       const dot = document.getElementById("gesture-tutorial-dot");
@@ -162,7 +176,7 @@ export function GestureTutorialView({
 
       setPractice(after);
     },
-    [step, markComplete]
+    [step, markComplete, practiceLive, cancelPractice]
   );
 
   // The bridge is active only while tracking could be live; frames route to
@@ -372,7 +386,7 @@ export function GestureTutorialView({
 
                 {/* D04 recovery: tracker failure keeps the camera but loses
                     gestures — honest camera-only notice with touch fallback. */}
-                {cameraWarm && !cameraFailed && phase === "camera-only" && (
+                {practiceLive && !cameraFailed && phase === "camera-only" && trackingStatus === "unavailable" && (
                   <p role="status" className="mt-2 flex items-start gap-2 text-caption text-warning">
                     <CircleAlert className="mt-0.5 size-4 shrink-0" aria-hidden />
                     {t("tutorial.feedback.trackerFailed")}
@@ -444,6 +458,7 @@ export function GestureTutorialView({
         cameraEnabled={intents.cameraEnabled}
         trackingEnabled={intents.trackingEnabled}
         onPhaseChange={setPhase}
+        onHandInputCancel={cancelPractice}
       >
         <span aria-hidden />
       </HandInputBridge>

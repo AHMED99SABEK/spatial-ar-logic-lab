@@ -80,13 +80,15 @@ export interface TextLabelProps {
   width?: number;
   position: [number, number, number];
   accent?: string;
+  /** G02: draw after translucent geometry it sits inside (socket frames). */
+  renderOrder?: number;
 }
 
 /**
  * Camera-facing label sprite. `width` defaults to the socket-label size
  * (0.72); single-letter labels pass a smaller width.
  */
-export function TextLabel({ text, width = 0.72, position, accent }: TextLabelProps) {
+export function TextLabel({ text, width = 0.72, position, accent, renderOrder }: TextLabelProps) {
   const texture = useMemo(() => labelTexture(text, { accent }), [text, accent]);
   const material = useMemo(
     () =>
@@ -97,5 +99,5 @@ export function TextLabel({ text, width = 0.72, position, accent }: TextLabelPro
   );
   useMemo(() => () => disposeResource(material), [material]);
   const height = (width * CANVAS_H) / CANVAS_W;
-  return <sprite scale={[width, height, 1]} position={position} material={material} />;
+  return <sprite scale={[width, height, 1]} position={position} material={material} renderOrder={renderOrder} />;
 }

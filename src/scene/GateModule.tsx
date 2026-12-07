@@ -1,98 +1,45 @@
 /**
- * Gate modules (AND / XOR / OR / NOT) — Member 2, Phase C restyle (P0.03).
- * Each gate renders as a TRELLIS.2-generated DIP IC (visual skin) over the
- * unchanged procedural hitbox. If the GLB is unavailable, a procedural
- * graphite DIP package with silver leads renders instead — identical
- * silhouette, same interaction geometry.
+ * Gate modules — Member 2. Batch H02: every gate renders the shared
+ * procedural LogicChipModel (abstract educational module drawn as a
+ * generic DIP package) over the UNCHANGED invisible interaction hitbox,
+ * so drag/snap/hit-test behaviour is identical to the pre-H build.
  *
- * The gate name itself is a readable label (P0.04) so type no longer
- * depends on color or silhouette alone (SDD 19.9).
+ * The gate name is printed on the package AND shown as a floating label
+ * (P0.04) so type never depends on colour or silhouette alone (SDD 19.9).
+ * H05: a soft contact shadow stays on the surface below the chip while it
+ * is carried, scaling/fading with height (per-frame, no React state).
  */
 
 import * as THREE from "three";
-import { useEffect, useMemo, useRef } from "react";
+import { useRef } from "react";
 import { useFrame } from "@react-three/fiber";
 import type { GateType } from "../types/circuit";
-import { GATE_SIZE } from "./boardLayout";
-import { IC, STATE } from "./palette";import { TextLabel } from "./TextLabel";
-import { MODEL_URLS, cloneModelSkin, cloneModelSkinWithOpacity, useModelSkin, type ModelSkin } from "./useModelSkin";
+import { BOARD } from "./boardLayout";
+import { STATE } from "./palette";
+import { TextLabel } from "./TextLabel";
+import { LogicChipModel } from "./models/LogicChipModel";
+import { BREADBOARD_TOP_Y, GATE_HITBOX } from "./models/componentSpecs";
+import { flatUnitPlane } from "./models/sharedAssets";
+import { contactShadowMaterial, contactShadowTexture } from "./ContactShadow";
 
 // Shared temp vector: no per-frame allocations in the render loop (SDD 7.5).
 const POSITION_TMP = new THREE.Vector3();
 
 export type GateVisualState = "idle" | "hover" | "grabbed" | "snap-ok" | "snap-bad" | "locked" | "invalid-flash" | "inventory-locked";
 
-const GATE_LABEL: Record<GateType, string> = {
-  AND: "AND",
-  XOR: "XOR",
-  OR: "OR",
-  NOT: "NOT",
-};
-
-/** GLB target footprint: fills the existing hitbox width. */
-const SKIN_TARGET_WIDTH = GATE_SIZE.width + 0.24;
-
-function gateModelUrl(type: GateType): string | null {
-  if (type === "AND") return MODEL_URLS.andIc;
-  if (type === "XOR") return MODEL_URLS.xorIc;
-  // OR / NOT have no generated model yet — procedural DIP fallback.
-  return null;
+/** Surface height below a gate (board-local): breadboard top on the board,
+ *  the tray/bench plane off it. */
+export function surfaceYBelow(x: number, z: number): number {
+  const onBoard = Math.abs(x) <= BOARD.width / 2 && Math.abs(z) <= BOARD.height / 2;
+  return onBoard ? BREADBOARD_TOP_Y + 0.003 : 0.012;
 }
 
-/**
- * Procedural fallback: graphite DIP package with silver leads, notch at
- * the -Z edge. Mirrors the GLB's proportions so a fallback swap is not
- * visually jarring. `opacity` < 1 renders the inventory-locked dimming.
- */
-function ProceduralDip({ opacity }: { opacity?: number }) {
-  const bodyH = 0.1;
-  const transparent = opacity !== undefined;
-  return (
-    <group>
-      <mesh>
-        <boxGeometry args={[GATE_SIZE.width, bodyH, GATE_SIZE.depth]} />
-        <meshStandardMaterial color={IC.body} roughness={IC.roughness} metalness={0.1} transparent={transparent} opacity={opacity ?? 1} />
-      </mesh>
-      {/* Notch (half-cylinder cut illusion: darker inset at -Z edge) */}
-      <mesh position={[0, bodyH / 2 - 0.01, -GATE_SIZE.depth / 2 - 0.005]} rotation={[Math.PI / 2, 0, 0]}>
-        <cylinderGeometry args={[0.045, 0.045, 0.02, 12, 1, false, 0, Math.PI]} />
-        <meshStandardMaterial color="#12181c" roughness={0.85} metalness={0.05} />
-      </mesh>
-      {/* Silver leads: two rows along X */}
-      {[-0.16, -0.05, 0.06, 0.17].map((x) =>
-        [GATE_SIZE.depth / 2, -GATE_SIZE.depth / 2].map((z) => (
-          <mesh key={`${x}:${z}`} position={[x, -0.01, z + (z > 0 ? 0.06 : -0.06)]}>
-            <boxGeometry args={[0.03, 0.03, 0.16]} />
-            <meshStandardMaterial color={IC.pins} roughness={0.25} metalness={0.92} />
-          </mesh>
-        ))
-      )}
-    </group>
-  );
+/** Shadow footprint scale for a chip at `height` above its surface. */
+export function gateShadowScale(height: number): number {
+  return 1 + Math.min(0.6, Math.max(0, height) * 1.2);
 }
 
-function ModelSkinNode({ skin, opacity }: { skin: ModelSkin; opacity?: number }) {
-  // Clone per mount: multiple gates can share one GLB, and a three.js
-  // object can only live under one parent. The clone shares geometry and
-  // materials with the cached root, so memory stays flat. Batch B: when a
-  // clone needs transparency (inventory-locked dimming), its shared
-  // materials are cloned once per mount so the tint never leaks into the
-  // other gate or the cached root.
-  const clone = useMemo(
-    () => (opacity !== undefined ? cloneModelSkinWithOpacity(skin, opacity) : cloneModelSkin(skin)),
-    [skin, opacity]
-  );
-  const group = useRef<THREE.Group>(null);
-  useEffect(() => {
-    const host = group.current;
-    if (!host) return;
-    host.add(clone.root);
-    return () => {
-      host.remove(clone.root);
-    };
-  }, [clone]);
-  return <group ref={group} />;
-}
+const SHADOW_SIZE = { width: 0.95, depth: 0.55 } as const;
 
 export interface GateModuleProps {
   gateType: GateType;
@@ -122,13 +69,7 @@ export function GateModule({
   lockedOpacity,
 }: GateModuleProps) {
   const groupRef = useRef<THREE.Group>(null);
-  const modelUrl = gateModelUrl(gateType);
-  const skin = useModelSkin(
-    useMemo(
-      () => ({ url: modelUrl, targetWidth: SKIN_TARGET_WIDTH }),
-      [modelUrl]
-    )
-  );
+  const shadowRef = useRef<THREE.Mesh>(null);
   useFrame((_, delta) => {
     const group = groupRef.current;
     if (!group) return;
@@ -145,6 +86,13 @@ export function GateModule({
       // Live drag: follow the pointer exactly.
       group.position.set(position[0], position[1], position[2]);
       group.rotation.y = yaw;
+    }
+    const shadow = shadowRef.current;
+    if (shadow) {
+      const surface = surfaceYBelow(group.position.x, group.position.z);
+      shadow.position.y = surface - group.position.y;
+      const s = gateShadowScale(group.position.y - surface - 0.16);
+      shadow.scale.set(SHADOW_SIZE.width * s, 1, SHADOW_SIZE.depth * s);
     }
   });
 
@@ -163,18 +111,23 @@ export function GateModule({
       name={`gate:${interactionId}`}
       userData={{ interactionKind: "component", interactionId, gateType }}
     >
-      {skin ? (
-        <ModelSkinNode skin={skin} opacity={lockedOpacity} />
-      ) : (
-        <ProceduralDip opacity={lockedOpacity} />
-      )}
+      <LogicChipModel type={gateType} opacity={lockedOpacity} />
+      <mesh
+        ref={shadowRef}
+        geometry={flatUnitPlane()}
+        material={contactShadowMaterial(contactShadowTexture())}
+        renderOrder={-1}
+        raycast={() => null}
+      />
 
       {/* Readable gate name above the chip (P0.04) — type never depends on
           color/silhouette alone. */}
+      {/* H02: the package top sits at −0.02 (seated pins touch the
+          breadboard); the tag floats just above it, never over the body. */}
       <TextLabel
-        text={GATE_LABEL[gateType]}
+        text={gateType}
         width={0.34}
-        position={[0, 0.26, 0]}
+        position={[0, 0.2, 0]}
         accent={labelAccent}
       />
 
@@ -182,7 +135,7 @@ export function GateModule({
           unchanged from the pre-skin geometry so drag/snap behavior is
           identical with or without GLBs. */}
       <mesh position={[0, 0, 0]} visible={false}>
-        <boxGeometry args={[GATE_SIZE.width + 0.5, GATE_SIZE.height + 0.45, GATE_SIZE.depth + 0.4]} />
+        <boxGeometry args={[GATE_HITBOX.width, GATE_HITBOX.height, GATE_HITBOX.depth]} />
         <meshBasicMaterial />
       </mesh>
     </group>

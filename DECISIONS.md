@@ -852,3 +852,173 @@ normal routes, no shared UI touched):
 reference space, DOM overlay availability (checked at runtime, fallback is
 the plain buttons), or production integration — integration plan and
 hardware results to be reported at the Dec 5 checkpoint.
+
+## D032 — 2026-12-06 — Batch G: stabilization and security
+
+**Context:** revised two-day plan (replaces the full PDF upgrade plan).
+Baseline `07c7473`, 977 tests.
+
+**Decisions:**
+
+- **G01 render loop.** Root cause: the inventory sync effect in
+  `LabScene.tsx` listed the visual `components` array as a dependency and
+  always set a freshly mapped array → every commit re-ran it (measured
+  ≈1 500 React commits/s on an idle workspace, repeated "Maximum update
+  depth exceeded"), and each commit fired two duplicate `components`-keyed
+  announce effects (full `scene.traverse`). Fix: `src/scene/inventoryVisuals.ts`
+  reconciles idempotently (returns the same array when nothing meaningful
+  changed), the effect no longer depends on its own output, and the
+  scene-graph announce is keyed on component membership (ids) only.
+- **G02 framing.** The camera pose stays fixed (clamp bounds and
+  projection tests depend on it); `src/scene/cameraFraming.ts` picks the
+  smallest vertical fov that keeps the content envelope (board, switches,
+  tray, captions) inside the HUD-free area per viewport. Picking raycasts
+  through the same live camera, so interaction geometry stays in sync.
+  Socket labels moved inside their drop zones (hidden once occupied);
+  chip name tags lifted clear of the ICs; LOCKED/"Components" captions
+  moved off the chips; landscape uses the compact dock.
+- **G03 camera lifecycle.** `HandSessionManager.setPageHidden` (bound to
+  `visibilitychange`/`pagehide`/`pageshow`) releases camera tracks and
+  inference while hidden and re-applies the user's remembered independent
+  intents on return through the normal serialized start path. Still the
+  single camera owner; leaving the lab keeps the existing deferred release.
+- **G04 security.** Static assets get headers from `public/_headers`
+  (single source: `worker/securityHeaders.ts`, drift-tested); `/api/*`
+  responses get a `default-src 'none'` CSP plus the common headers.
+  CSP allows `'wasm-unsafe-eval'` (MediaPipe) and the exact hash of the
+  XR probe's inline script — no `unsafe-eval`, no inline scripts.
+  Permissions-Policy keeps camera and WebXR for this origin only. Unknown
+  `/api/*` → JSON 404. 429 responses carry `Retry-After` computed from
+  the limiter's own windows (minute / UTC day); lifetime exhaustion has no
+  Retry-After. Dependency advisory GHSA-37g9-w4hg-h9qr (`ws` < 8.23.0 via
+  miniflare, dev/preview tooling only): `@cloudflare/vite-plugin`
+  1.70.2 → 1.72.1 and `wrangler` 4.169.1 → 4.171.0 (minor, exact pins);
+  `npm audit` clean.
+
+**Not claimed:** physical-phone verification of the lifecycle or hand
+tracking; HTTPS deployment.
+
+## D033 — 2026-12-06 — Approved revised product direction (scope only)
+
+**Decision (approved by the team; implementation starts after Batch G):**
+
+1. Preserve the existing guided laboratory.
+2. Introduce a separate Free Lab.
+3. Support seven basic logic gates.
+4. Support multiple component instances and arbitrary placement order.
+5. Introduce functional pin-to-pin jumper wires and dynamic digital
+   simulation.
+6. Improve realistic electronic models.
+7. Treat pointing and lightweight hand occlusion as optional enhancements.
+8. Postpone full electrical simulation, advanced sequential circuits and
+   full world-anchored gesture-controlled WebXR.
+
+This records approval of scope only; none of it was implemented in Batch G.
+The SDD §1.3 MVP note in AGENTS.md hard rule 5 is superseded for these
+items by this entry.
+
+## D034 — 2026-12-06 — Batch H: procedural component library (visual realism)
+
+**Decision:** all board components render from one procedural library in
+`src/scene/models/` (shared geometry/materials, no new assets or
+dependencies). The TRELLIS.2 GLB skins are no longer used by the scene
+(`useModelSkin.ts` and `public/models/*.glb` are left in place, unused).
+
+- **Logic modules (AND/OR/NOT/NAND/NOR/XOR/XNOR)** are *abstract
+  educational modules* drawn as a generic DIP-14 package. They do NOT
+  reproduce a physical 74-series pinout: one module = one gate; its
+  inputs/outputs are logical ports. The marking says so
+  ("EDU LOGIC MODULE · 1 GATE"). Free Lab (Batch I) consumes
+  `LogicChipModel` + `LOGIC_MODEL_TYPES`.
+- **Breadboard** is visual only: no hole-to-hole connectivity.
+- **Wires** (`Wire`, `wireCurve`) are generated from caller-supplied
+  endpoints and carry the evaluator's net value; never grabbable, no
+  physics/snapping/inventory. Batch I supplies endpoints from its graph.
+- **LED** lit state is the evaluator output bit only; glow is emissive +
+  additive sprites (no bloom, no extra lights).
+- Interaction hitboxes, socket anchors, staging/tray positions and camera
+  framing are unchanged; tests assert the visible geometry stays inside the
+  hitboxes.
+
+## D035 — 2026-12-06 — K0: Free Lab integration and ownership exception
+
+**Decision:** `upgrade/free-lab-integration` is created from
+`upgrade/final-hackathon` (b8291b4) and merges, with `--no-ff`, Member B's
+`upgrade/free-lab-engine` at 3c6224e and then Member A's
+`upgrade/free-lab-scene` at 7b61011. Both descend from the approved I0
+contract `96ccfa7` (PR #18).
+
+- **Ownership exception (approved by both members on PR #18):** Member A,
+  as integration captain, changes exactly one line in B-owned
+  `src/app/AppShell.tsx` on the integration branch, plus its import:
+  `<FreeLabView Scene={FreeLabScene} sceneHostsCamera onExit={...} />`.
+  Member B acknowledged this ("AppShell: ack") on PR #18, 2026-12-06.
+  Member A's acknowledgement: the I0 review and K0 plan comments on PR #18.
+  No other B-owned file is edited by A.
+- `FreeLabScene` uses B's `freeLab.contextLost` / `freeLab.reload` keys
+  (EN + BM, added by B in 3c6224e) for its context-lost alert.
+- Member B removes `TemporarySceneAdapter.tsx`, `previewGeometry.ts` and
+  the `scenePending` key after K0 by an ordinary merge of the integration
+  branch into the engine branch; A merges that cleanup back.
+- Ownership after K0 stays as in the execution plan: A owns
+  `src/freeLab/scene/`, `src/scene/`, `src/interaction/`, `src/camera/`,
+  `src/vision/`; B owns `src/freeLab/{contracts,engine,state,ui}`,
+  navigation and translations.
+- Not merged into `main` or `demo/professor-prototype`; not deployed.
+
+## D036 — 2026-12-06 — J1 hand occlusion and J2 point-to-learn (Free Lab)
+
+**Decision:** both optional D033 items ship in the Free Lab only, owned by
+Member A, with no change to the frozen contracts.
+
+- **Landmark side channel:** `src/vision/handLandmarkChannel.ts`. The
+  tracker publishes the 21 landmarks of each ACCEPTED observation (the
+  same one that produced the InteractionFrame) and clears them on hand
+  loss or teardown. `InteractionFrame` is unchanged.
+- **J1 occlusion** (`src/scene/HandOcclusionOverlay.tsx`): a 2D canvas
+  above the WebGL canvas redraws the live camera pixels inside a
+  hand-shaped mask. No depth estimation: the camera-relative scene always
+  has the real hand in front. It runs only while camera and tracking are
+  on, uses the same video→canvas mapping and mirroring as the hand
+  pointer, and has `pointer-events: none`.
+- **J2 point-to-learn** (`src/freeLab/scene/pointGesture.ts`):
+  - A pointing pose aims with the index fingertip.
+  - A steady 700 ms dwell on one part calls the contract's `onInspect`
+    once, with a filling ring as feedback.
+  - It is never active mid-pinch or mid-drag, or while input is disabled.
+  - Member B's J3 shows the explanation, with an "Explain" button as the
+    touch/mouse equivalent.
+- **MediaPipe telemetry:** while tracking runs, `@mediapipe/tasks-vision`
+  tries to POST usage logs to `odml.pa.googleapis.com`. The existing CSP
+  `connect-src` blocks it, and it stays blocked: no data leaves the page,
+  and the camera path stays first-party.
+- **Pending (K1):** real-hand calibration of the pointing thresholds and
+  the occlusion margin on phones and laptop cameras. Not yet performed.
+
+## D037 — 2026-12-07 — Final integration and repository cleanup
+
+**Decision:** the hackathon release is built on `release/final-integration`,
+branched from RC1 (`rc/free-lab-1`, 85dd117) with `main` merged in (f5546e0,
+README audience and proof of use). No history was rewritten.
+
+- **Removed (unused since D034):** `src/scene/useModelSkin.ts` and
+  `public/models/*.glb` + its README. Nothing imported the loader; the scene
+  renders only the procedural component library. The files remain
+  retrievable from tag `rc/free-lab-1`.
+- **Archived:** `docs/DATABASE.md` → `docs/archive/DATABASE.md`. The D1
+  database and auth API it describes were removed by D019 and do not exist
+  in the code.
+- **Line endings:** `.gitattributes` forces LF for text (explicitly
+  `public/_headers` and `public/xr-probe.html`) and marks binaries, so a
+  Windows checkout cannot introduce CRLF into served header files.
+- **`.gitignore`:** now also ignores `.dev.vars.*` (except the example),
+  `.env*`, key files and test/coverage output.
+- **Secrets audit (2026-12-07):** no `.dev.vars`/`.env` file has ever been
+  committed on any branch; the only secret-shaped strings in history are the
+  placeholder values in `.dev.vars.example` and fixed test fixtures. No key
+  rotation is required on account of the repository.
+- **Superseded branch work:** `feature/spatial-scene` 343f33b (its scene and
+  interaction files are identical in `feature/spatial-scene-v2`; the
+  remaining `GuidedLabScreen.tsx` was later replaced) and
+  `member4/q017-member2-prioritized-review` 099ef82 (an earlier draft of the
+  Q017 mailbox note; the final version is in `docs/questions/`).

@@ -5,25 +5,20 @@ four ILMUcode agents working on this repo. It also defines the agent-to-agent
 mailbox protocol so agents can route questions to each other instead of
 funneling everything through the human team.
 
-## Project status snapshot (2026-12-01, after PR #5 merge)
+## Project status snapshot (2026-12-07, branch `release/final-integration`)
 
-The deterministic core and hand-input wiring are DONE and merged to main
-(138 tests, clean build). The remaining work is concentrated in the areas
-below — check `docs/questions/` for open questions addressed to you, and
-`DECISIONS.md` for the reasoning behind prior choices.
+Hackathon release candidate: the guided AND → XOR laboratory and the Free
+Lab (seven gates, custom circuits, jumper wires, live evaluation, hand
+occlusion, point-to-learn, local component explanations) are integrated,
+with the ILMU-backed Worker tutor, its Durable Object rate limiter and the
+local fallback. See `README.md` for the feature list and known limitations,
+`DECISIONS.md` (latest D037) for reasoning, and
+`docs/reports/FREE_LAB_RC1_REPORT.md` for the release-candidate evidence.
 
-| Member | Owned-scope progress | What's left for THEM |
-|---|---|---|
-| 1 | **0% — critical path, nothing started** | Figma deliverables (SDD §5), Home/Lab Selection/Settings/tutorial/completion screens, Build/Test bottom sheet + inventory UI, floating AI tutor panel, `src/i18n/` EN/BM copy (SDD: non-negotiable), Clean Demo Mode, responsive/accessibility. Q001 has the harness handoff details. |
-| 2 | ~85% | Touch rotate control (SDD 7.3), workspace-handle browser verification, device testing. |
-| 3 | ~70% code, ~20% proven | Download MediaPipe binaries into `public/vision/` (see `public/vision/README.md`), execute `docs/member3-device-tests.md` on real phones, coordinate calibration with scene mapping (Q003). |
-| 4 | ~45% | Real Worker `/api/tutor` per SDD 9.4 (still a 501 stub), ILMU endpoint/model ID confirmation (blocks it — Q002), localStorage persistence (SDD 10.2 — zero in codebase), local fallback explanations (SDD 9.5), wire LessonEngine into the UI in place of the harness's transition logic. |
-| lead | — | Deployment to HTTPS (nothing deployed yet — camera needs it), doc upkeep. |
-
-**Integration health:** 5 PRs merged, no conflicts, contracts holding.
-`main` always buildable. The full touch lesson is browser-verified; hand
-tracking is wired end-to-end but unproven on hardware (needs the binaries +
-a real phone).
+| Area | Remaining |
+|---|---|
+| Device evidence | Real-phone checks of camera lifecycle, hand tracking, occlusion and pointing still need a person (see the RC1 report). |
+| Deployment | Owner-handled. Agents never deploy. |
 
 ## Reading order (every session)
 

@@ -13,7 +13,6 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
-import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import { useAppStore } from "../store/useAppStore";
 import { SIMULATOR_SURFACE } from "./palette";
@@ -43,9 +42,18 @@ import { CircuitBoard } from "./CircuitBoard";
 import { GateModule, type GateVisualState } from "./GateModule";
 import { InventoryTray, slotStateFor } from "./InventoryTray";
 import { WorkspaceHandle, type HandleVisualState } from "./WorkspaceHandle";
+import { ContactShadow } from "./ContactShadow";
+import { SceneLights, VideoBackdrop } from "./SceneBackdrop";
 import { useT } from "../i18n";
-import { bindContextLossRecovery, registerResource } from "./sceneResources";
+import { bindContextLossRecovery } from "./sceneResources";
 import { hoveredGateId, gateStateWithHover } from "./hoverLayout";
+import { framingFov } from "./cameraFraming";
+import { pickHitTarget, type RayHitCandidate } from "./hitPriority";
+import {
+  reconcileInventoryVisuals,
+  sceneGraphMembershipKey,
+  type SceneVisualComponent,
+} from "./inventoryVisuals";
 import {
   handFrameToViewport,
   hasValidDimensions,
@@ -54,15 +62,6 @@ import {
   type ViewportMapping,
 } from "./handViewport";
 
-interface SceneVisualComponent {
-  id: string;
-  gateType: "AND" | "XOR" | "OR" | "NOT";
-  position: [number, number, number];
-  yaw: number;
-  state: GateVisualState;
-  /** Live drag follow (no smoothing) vs eased motion (placement/return). */
-  dragging: boolean;
-}
 
 /**
  * Camera pose (Q008 usability pass): elevated position over the board with
@@ -372,32 +371,17 @@ export function LabScene({
     controller.syncInventory(trayPlacements, occupancy);
     // Mirror the controller's (possibly corrected) entity list into the
     // visual layer: add missing instances, drop strays the sync removed.
+    // G01: the reconcile is idempotent — it returns the SAME array when
+    // nothing meaningful changed, so React bails out (no commit). The
+    // visual list is deliberately NOT a dependency of this effect (it used
+    // to be, which re-ran the sync after every commit → render loop).
     const authoritative = controller.getState().components;
-    const byId = new Map(components.map((c) => [c.id, c]));
-    componentsVisualRef.current = authoritative.map((c) => {
-      const visual = byId.get(c.id);
-      return {
-        id: c.id,
-        gateType: c.gateType,
-        position: [...c.position] as [number, number, number],
-        yaw: c.yaw,
-        state: visual?.state ?? "idle",
-        dragging: visual?.dragging ?? false,
-      };
-    });
-    setComponents(componentsVisualRef.current.map((c) => ({ ...c })));
-    // A04 requirement 6: the announce fires AFTER this setState commits (the
-    // components-keyed effect below re-announces post-mount anyway).
-  }, [controller, trayPlacements, sockets, components]);
+    setComponents((prev) => reconcileInventoryVisuals(prev, authoritative) as SceneVisualComponent[]);
+  }, [controller, trayPlacements, sockets]);
 
-  // A04 requirement 6: newly spawned gates must be selectable IMMEDIATELY.
-  // This effect is keyed on the components list and runs AFTER React has
-  // mounted the new GateModule group into the three.js scene graph — the
-  // announce is therefore strictly post-mount (a pre-mount announce would
-  // refresh the cache against a scene that lacks the gate). The bridge's
-  // 1 s sweep remains as a backstop.
+  // Hover lookup reads the latest committed visual list from a ref.
   useEffect(() => {
-    canvasAnnounceRef.current?.();
+    componentsVisualRef.current = components;
   }, [components]);
 
   useEffect(() => {
@@ -602,14 +586,16 @@ export function LabScene({
   );
 
   // A04 requirement 6: newly spawned gates must be selectable IMMEDIATELY.
-  // This effect is keyed on the components list and runs AFTER React has
-  // mounted the new GateModule group into the three.js scene graph — the
-  // announce is therefore strictly post-mount (a pre-mount announce would
-  // refresh the cache against a scene that lacks the gate). The bridge's
-  // 1 s sweep remains as a backstop.
+  // This effect runs AFTER React has mounted the new GateModule group into
+  // the three.js scene graph — the announce is therefore strictly
+  // post-mount. G01: keyed on component MEMBERSHIP (ids), not the full
+  // list — drags, eases and visual-state changes reuse the same groups and
+  // never need a scene-graph traversal. The bridge's 1 s sweep remains as
+  // a backstop.
+  const membershipKey = sceneGraphMembershipKey(components);
   useEffect(() => {
     canvasAnnounceRef.current?.();
-  }, [components]);
+  }, [membershipKey]);
 
   // Expose the command channel + hand-frame entry point to the outside.
   useEffect(() => {
@@ -704,6 +690,7 @@ export function LabScene({
           // Tap on empty space: not an error; hover clears naturally.
         }}
       >
+        <CameraFraming />
         <SceneLights />
         <group
           position={workspace.position}
@@ -789,135 +776,31 @@ export function LabScene({
 }
 
 /**
- * Renders Member 3's live camera video element as the scene backdrop.
- * The element is owned by the bridge; we only mount it here. Front
- * (user-facing) cameras are mirrored for natural selfie presentation —
- * the same mirror the hand mapping applies (handViewport.ts), so the
- * reticle and the interaction ray stay aligned with the preview (D027).
- */
-function VideoBackdrop({ videoElement, mirrored }: { videoElement: HTMLVideoElement; mirrored: boolean }) {
-  const hostRef = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    const host = hostRef.current;
-    if (!host) return;
-    videoElement.className = "absolute inset-0 h-full w-full object-cover";
-    if (mirrored) videoElement.style.transform = "scaleX(-1)";
-    else videoElement.style.transform = "";
-    host.appendChild(videoElement);
-    return () => {
-      if (videoElement.parentElement === host) host.removeChild(videoElement);
-    };
-  }, [videoElement, mirrored]);
-  return <div ref={hostRef} className="absolute inset-0" />;
-}
-
-/** Batch E01: one shared soft contact-shadow texture (radial-gradient
- *  canvas). Cheap fake shadows ground the board and gates WITHOUT shadow
- *  maps — the SDD 7.5 performance budget stays intact. Registered in the
- *  scene resource registry for explicit disposal. */
-let CONTACT_SHADOW_TEXTURE: THREE.CanvasTexture | null = null;
-function contactShadowTexture(): THREE.CanvasTexture {
-  if (CONTACT_SHADOW_TEXTURE) return CONTACT_SHADOW_TEXTURE;
-  const canvas = document.createElement("canvas");
-  canvas.width = 128;
-  canvas.height = 128;
-  const ctx = canvas.getContext("2d");
-  if (ctx) {
-    const g = ctx.createRadialGradient(64, 64, 8, 64, 64, 62);
-    g.addColorStop(0, "rgba(0,0,0,0.38)");
-    g.addColorStop(0.55, "rgba(0,0,0,0.16)");
-    g.addColorStop(1, "rgba(0,0,0,0)");
-    ctx.fillStyle = g;
-    ctx.fillRect(0, 0, 128, 128);
-  }
-  CONTACT_SHADOW_TEXTURE = registerResource(new THREE.CanvasTexture(canvas));
-  return CONTACT_SHADOW_TEXTURE;
-}
-
-/** Shared shadow material — same lifetime as the shared texture (E04). */
-let CONTACT_SHADOW_MATERIAL: THREE.MeshBasicMaterial | null = null;
-function contactShadowMaterial(texture: THREE.CanvasTexture): THREE.MeshBasicMaterial {
-  if (CONTACT_SHADOW_MATERIAL) return CONTACT_SHADOW_MATERIAL;
-  CONTACT_SHADOW_MATERIAL = registerResource(
-    new THREE.MeshBasicMaterial({
-      map: texture,
-      transparent: true,
-      opacity: 0.42,
-      depthWrite: false,
-      toneMapped: false,
-    })
-  );
-  return CONTACT_SHADOW_MATERIAL;
-}
-
-/** One shadow blob: a horizontal plane slightly above the given surface.
- *  The material is SHARED (one per app, cached with the texture) — repeated
- *  scene mounts re-use it instead of leaking registry entries (E04 review
- *  fix). Per-instance opacity is applied through mesh-level color
- *  multiplication is not needed here: the single board shadow uses the
- *  shared default opacity. */
-function ContactShadow({
-  position,
-  size,
-}: {
-  position: [number, number, number];
-  size: [number, number];
-}) {
-  const texture = useMemo(() => contactShadowTexture(), []);
-  const material = useMemo(() => contactShadowMaterial(texture), [texture]);
-  return (
-    <mesh position={position} rotation={[-Math.PI / 2, 0, 0]} material={material} renderOrder={-1}>
-      <planeGeometry args={size} />
-    </mesh>
-  );
-}
-
-function SceneLights() {
-  return (
-    <>
-      {/* Phase C (P0.03): neutral studio lighting for the realistic
-          electronics palette — metallic pins/copper traces need an
-          environment map to render as metal. The env map is PMREM-filtered
-          from three's built-in RoomEnvironment, generated locally at
-          runtime (no network, no HDR fetch). Key light from the camera
-          side; soft ambient floor keeps the ivory breadboard readable.
-          Batch E01: contact shadows are FAKE (gradient planes), not shadow
-          maps — depth grounding without the SDD 7.5 shadow-budget cost. */}
-      <RoomEnvironmentSetup />
-      <hemisphereLight args={["#f2f4f5", "#3a3f42", 1.1]} />
-      <directionalLight position={[0, 6, 4]} intensity={1.3} />
-      <directionalLight position={[-4, 3, -2]} intensity={0.35} color="#e8dcc8" />
-    </>
-  );
-}
-
-/**
- * Applies a PMREM-processed RoomEnvironment as scene.environment (reflections
- * only — background stays transparent for the camera feed). drei's
- * <Environment> with no props fetches default cubemap files over the
- * network and crashes the app when they 404, so this is done manually
- * against the renderer instead.
- */
-function RoomEnvironmentSetup() {
-  const { gl, scene } = useThree();
-  useEffect(() => {
-    const pmrem = new THREE.PMREMGenerator(gl);
-    const roomEnv = pmrem.fromScene(new RoomEnvironment(), 0.04);
-    const previous = scene.environment;
-    scene.environment = roomEnv.texture;
-    return () => {
-      scene.environment = previous;
-      roomEnv.dispose();
-      pmrem.dispose();
-    };
-  }, [gl, scene]);
-  return null;
-}
-
-/**
  * Lives inside the Canvas: performs real raycast hit tests against cached
  * interactive objects and converts pointer events to InteractionFrames.
  */
+/**
+ * G02: responsive framing — adapts ONLY the vertical fov to the canvas size
+ * (pose fixed) so the board fills the HUD-free area on desktop and the A/B
+ * switches are not clipped on narrow phones. Picking raycasts through this
+ * same live camera, so interaction geometry stays in sync.
+ */
+function CameraFraming() {
+  const camera = useThree((s) => s.camera);
+  const width = useThree((s) => s.size.width);
+  const height = useThree((s) => s.size.height);
+  const invalidate = useThree((s) => s.invalidate);
+  useEffect(() => {
+    if (!(camera instanceof THREE.PerspectiveCamera)) return;
+    const fov = framingFov(width, height);
+    if (Math.abs(camera.fov - fov) < 0.01) return;
+    camera.fov = fov;
+    camera.updateProjectionMatrix();
+    invalidate();
+  }, [camera, width, height, invalidate]);
+  return null;
+}
+
 function SceneBridge({
   controller,
   boardMatrices,
@@ -1016,28 +899,45 @@ const BOARD_PLANE_TMP = new THREE.Plane();
     (pointer: { x: number; y: number }): HitTestResult | null => {
       raycaster.setFromCamera(new THREE.Vector2(pointer.x, pointer.y), camera);
       const hits = raycaster.intersectObjects(interactiveCache.current, true);
+      // H06: collect nearest-first candidates; a socket-locked gate's
+      // oversized hitbox must not shadow switch B behind it (hitPriority).
+      const lockedIds = new Set(
+        controller.getState().components.filter((c) => c.locked).map((c) => c.id)
+      );
+      const candidates: RayHitCandidate[] = [];
       for (const hit of hits) {
         let obj: THREE.Object3D | null = hit.object;
         while (obj && !obj.userData?.interactionKind) obj = obj.parent;
         if (!obj) continue;
         if (obj.userData.interactionKind === "workspace-handle") {
-          return { target: { kind: "workspace-handle", id: "workspace-perimeter" }, depth: hit.distance };
-        }
-        if (obj.userData.interactionKind === "component") {
-          return { target: { kind: "component", id: obj.userData.interactionId as string }, depth: hit.distance };
-        }
-        if (obj.userData.interactionKind === "input-switch") {
+          candidates.push({
+            result: { target: { kind: "workspace-handle", id: "workspace-perimeter" }, depth: hit.distance },
+            lockedComponent: false,
+          });
+        } else if (obj.userData.interactionKind === "component") {
+          const id = obj.userData.interactionId as string;
+          candidates.push({
+            result: { target: { kind: "component", id }, depth: hit.distance },
+            lockedComponent: lockedIds.has(id),
+          });
+        } else if (obj.userData.interactionKind === "input-switch") {
           // Batch C: the scene-local switch target (id "a" | "b" — from
           // userData, never trusted blindly; unknown ids hit nothing).
           const switchId = obj.userData.switchId;
           if (switchId === "a" || switchId === "b") {
-            return { target: { kind: "input-switch", id: switchId }, depth: hit.distance };
+            candidates.push({
+              result: { target: { kind: "input-switch", id: switchId }, depth: hit.distance },
+              lockedComponent: false,
+            });
           }
         }
+        // First non-locked candidate decides; stop scanning early.
+        const last = candidates[candidates.length - 1];
+        if (last && !last.lockedComponent) break;
       }
-      return null;
+      return pickHitTarget(candidates);
     },
-    [camera, raycaster]
+    [camera, raycaster, controller]
   );
 
   // Drag mapping (P0.02): the pointer ray intersects a HORIZONTAL world

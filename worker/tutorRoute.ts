@@ -65,6 +65,7 @@ import {
   type IpHashEnv,
 } from "./distributedLimiter";
 import { raceStop, safeCancel } from "./race";
+import { retryAfterSeconds } from "./tutorRateLimiter";
 
 export const TUTOR_MAX_BODY_BYTES = 8192;
 
@@ -270,13 +271,20 @@ export async function handleTutorRoute(
   } catch {
     return json({ error: "tutor-unavailable" }, 503);
   }
+  // G04: one clock reading shared by the limiter and Retry-After so the
+  // advertised wait matches the window the limiter actually evaluated.
+  const reserveNow = (deps.now ?? Date.now)();
   const outcome = await reserveWithDistributedLimiter(
-    { limiterBinding, now: deps.now },
+    { limiterBinding, now: () => reserveNow },
     ipHash
   );
   if (!outcome.ok) {
     if (outcome.kind === "denied") {
-      return json({ error: "tutor-rate-limited" }, 429);
+      const response = json({ error: "tutor-rate-limited" }, 429);
+      const decision = outcome.decision;
+      const retryAfter = decision.allowed ? null : retryAfterSeconds(decision.reason, reserveNow);
+      if (retryAfter !== null) response.headers.set("Retry-After", String(retryAfter));
+      return response;
     }
     return json({ error: "tutor-unavailable" }, 503);
   }

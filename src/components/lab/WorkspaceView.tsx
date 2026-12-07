@@ -54,7 +54,7 @@ export function WorkspaceView({ onExit }: { onExit: () => void }) {
   // releases media, and intents that survived navigation from setup/
   // tutorial REUSE the warm camera via the manager's deferred-release
   // lease instead of reacquiring.
-  const { intents, setTrackingOn } = useSessionIntents(true);
+  const { intents, setCameraOn, setTrackingOn } = useSessionIntents(true);
   const handActive = intents.cameraEnabled && intents.trackingEnabled;
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const handFrameEmitterRef = useRef<((frame: InteractionFrame) => void) | null>(null);
@@ -122,8 +122,9 @@ export function WorkspaceView({ onExit }: { onExit: () => void }) {
   const exitLesson = useCallback(() => {
     lessonFlow.retry();
     useAppStore.getState().resetLessonSession();
+    setCameraOn(false);
     onExit();
-  }, [lessonFlow, onExit]);
+  }, [lessonFlow, onExit, setCameraOn]);
 
   // SDD §3.5 completion actions (D021 Task D). "Review Circuit" dismisses
   // the overlay WITHOUT resetting the completed lesson (it must not
@@ -296,6 +297,8 @@ export function WorkspaceView({ onExit }: { onExit: () => void }) {
       <WorkspaceToolbar
         onExit={exitLesson}
         onReset={restartSession}
+        cameraActive={intents.cameraEnabled}
+        onToggleCamera={() => setCameraOn(!intents.cameraEnabled)}
         handActive={handActive}
         onToggleHand={() => setTrackingOn(!handActive)}
         repositionMode={repositionMode}
@@ -370,7 +373,8 @@ export function WorkspaceView({ onExit }: { onExit: () => void }) {
           (D021 Task D); TutorPanel consumes it once (B2-03). */}
       <div className="pointer-events-none absolute inset-x-2
         bottom-[calc(0.5rem+env(safe-area-inset-bottom))] z-10 flex w-auto flex-col-reverse items-start
-        gap-2 lg:inset-x-auto lg:left-3 lg:bottom-3 lg:max-w-[22rem]">
+        gap-2 lg:inset-x-auto lg:left-3 lg:bottom-3 lg:max-w-[22rem]
+        landscape:inset-x-auto landscape:left-3 landscape:max-w-[22rem]">
         <ComponentTray
           canvasHostRef={cameraHostRef}
           expandedContent={

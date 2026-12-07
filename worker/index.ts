@@ -18,6 +18,7 @@
  */
 
 import { handleTutorRoute } from "./tutorRoute";
+import { apiNotFound, withApiSecurityHeaders } from "./securityHeaders";
 import { TutorRateLimiter, type LifetimeLimitEnv } from "./tutorRateLimiter";
 import type { DurableObjectNamespace } from "./cloudflare-runtime";
 import type { IpHashEnv } from "./distributedLimiter";
@@ -63,8 +64,17 @@ const worker: ExportedHandlerShape = {
       // disabled but global limits still apply.
       clientIp: request.headers.get("CF-Connecting-IP"),
     });
-    if (tutorResponse) return tutorResponse;
+    if (tutorResponse) return withApiSecurityHeaders(tutorResponse);
 
+    // G04: unknown /api/* routes answer with a JSON 404 — never the SPA's
+    // index.html (which the asset layer's single-page fallback would serve
+    // with a misleading 200).
+    const { pathname } = new URL(request.url);
+    if (pathname === "/api" || pathname.startsWith("/api/")) {
+      return withApiSecurityHeaders(apiNotFound());
+    }
+
+    // Static assets carry their headers from public/_headers.
     return env.ASSETS.fetch(request);
   },
 };
