@@ -994,3 +994,31 @@ Member A, with no change to the frozen contracts.
   and the camera path stays first-party.
 - **Pending (K1):** real-hand calibration of the pointing thresholds and
   the occlusion margin on phones and laptop cameras. Not yet performed.
+
+## D037 — 2026-12-07 — Final integration and repository cleanup
+
+**Decision:** the hackathon release is built on `release/final-integration`,
+branched from RC1 (`rc/free-lab-1`, 85dd117) with `main` merged in (f5546e0,
+README audience and proof of use). No history was rewritten.
+
+- **Removed (unused since D034):** `src/scene/useModelSkin.ts` and
+  `public/models/*.glb` + its README. Nothing imported the loader; the scene
+  renders only the procedural component library. The files remain
+  retrievable from tag `rc/free-lab-1`.
+- **Archived:** `docs/DATABASE.md` → `docs/archive/DATABASE.md`. The D1
+  database and auth API it describes were removed by D019 and do not exist
+  in the code.
+- **Line endings:** `.gitattributes` forces LF for text (explicitly
+  `public/_headers` and `public/xr-probe.html`) and marks binaries, so a
+  Windows checkout cannot introduce CRLF into served header files.
+- **`.gitignore`:** now also ignores `.dev.vars.*` (except the example),
+  `.env*`, key files and test/coverage output.
+- **Secrets audit (2026-12-07):** no `.dev.vars`/`.env` file has ever been
+  committed on any branch; the only secret-shaped strings in history are the
+  placeholder values in `.dev.vars.example` and fixed test fixtures. No key
+  rotation is required on account of the repository.
+- **Superseded branch work:** `feature/spatial-scene` 343f33b (its scene and
+  interaction files are identical in `feature/spatial-scene-v2`; the
+  remaining `GuidedLabScreen.tsx` was later replaced) and
+  `member4/q017-member2-prioritized-review` 099ef82 (an earlier draft of the
+  Q017 mailbox note; the final version is in `docs/questions/`).

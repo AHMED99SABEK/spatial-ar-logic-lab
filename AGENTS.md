@@ -5,30 +5,20 @@ four ILMUcode agents working on this repo. It also defines the agent-to-agent
 mailbox protocol so agents can route questions to each other instead of
 funneling everything through the human team.
 
-## Project status snapshot (2026-12-06, branch `upgrade/final-hackathon`)
+## Project status snapshot (2026-12-07, branch `release/final-integration`)
 
-The guided AND → XOR laboratory is feature-complete and browser-verified
-with touch/mouse: full UI flow with EN/BM copy, pre-populated inventory
-tray, physical A/B switches, responsive workspace framing, camera +
-MediaPipe hand tracking (binaries committed), the ILMU-backed Worker tutor
-with a Durable Object rate limiter and local fallback, local persistence,
-and an isolated WebXR prototype (`?xr=surface`). Batch G (D032) fixed the
-idle render loop, workspace usability, the hidden-page camera lifecycle,
-and added security headers. Check `docs/questions/` for open questions and
-`DECISIONS.md` for prior reasoning.
-
-**Approved next scope (D033):** Free Lab (separate from the guided lab),
-seven basic gates, multiple instances in any order, functional pin-to-pin
-jumper wires with dynamic digital simulation, more realistic component
-models. Pointing and lightweight hand occlusion are optional. Full
-electrical simulation, advanced sequential circuits and full world-anchored
-gesture-controlled WebXR are postponed. The guided lab must keep working.
+Hackathon release candidate: the guided AND → XOR laboratory and the Free
+Lab (seven gates, custom circuits, jumper wires, live evaluation, hand
+occlusion, point-to-learn, local component explanations) are integrated,
+with the ILMU-backed Worker tutor, its Durable Object rate limiter and the
+local fallback. See `README.md` for the feature list and known limitations,
+`DECISIONS.md` (latest D037) for reasoning, and
+`docs/reports/FREE_LAB_RC1_REPORT.md` for the release-candidate evidence.
 
 | Area | Remaining |
 |---|---|
-| Device evidence | Hand tracking + camera lifecycle (tab switch, phone lock) on real phones; record results. |
-| Deployment | HTTPS deployment (camera requires it) — not done; needs explicit approval. |
-| Next scope | Batch H onward per D033 — not started. |
+| Device evidence | Real-phone checks of camera lifecycle, hand tracking, occlusion and pointing still need a person (see the RC1 report). |
+| Deployment | Owner-handled. Agents never deploy. |
 
 ## Reading order (every session)
 

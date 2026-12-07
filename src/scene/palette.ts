@@ -1,7 +1,7 @@
 /**
  * Realistic electronics palette — Member 2, Phase C (P0.03).
- * Single source for the restyled board/gate materials so the procedural
- * fallback and the TRELLIS.2 GLB skins share one visual language.
+ * Single source for the board/gate materials used by the procedural
+ * component library (D034).
  * Replaces the arcade neon scheme: matte lab-bench electronics instead of
  * emissive glow. State feedback moves to outline + wording + subtle
  * emissive tints (SDD 19.9 readability beyond color).
@@ -26,9 +26,9 @@ export const BREADBOARD = {
 } as const;
 
 export const IC = {
-  /** Graphite DIP package (matches and-ic.glb / xor-ic.glb body). */
+  /** Graphite DIP package body colour. */
   body: "#202C32",
-  /** Tin-silver leads (matches GLB pin material). */
+  /** Tin-silver leads. */
   pins: "#B9C3C6",
   roughness: 0.68,
 } as const;

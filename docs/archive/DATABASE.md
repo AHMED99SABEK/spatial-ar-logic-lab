@@ -1,3 +1,9 @@
+> **Archived — not part of the shipped app.** This describes a Cloudflare D1
+> database and auth API that was prototyped on 2026-12-02 and then removed
+> from scope by D019 (out-of-MVP auth/database removed). There is no D1
+> binding, no `migrations/` folder and no `/api/auth` route in the current
+> code. Kept only as a record of the decision history.
+
 # Spatial AR Logic Lab — Database Architecture (D014)
 
 Cloudflare **D1** (SQLite at the edge), bound as `DB` in `wrangler.jsonc`,
