@@ -53,7 +53,8 @@ signals update immediately. Two modes:
   student's circuit.
 - **Free Lab:** an open workbench with all seven basic gates, switches and
   LEDs for building any combinational circuit (for example a half adder),
-  with live evaluation and a plain-language explanation of every part.
+  with live evaluation, a plain-language explanation of every part and an
+  AI tutor that reads the circuit on the board.
 
 Touch and mouse always work. The camera and hand tracking are optional
 extras, never a requirement.
@@ -88,6 +89,11 @@ available in English and Bahasa Melayu.
 - Drag with a snapped preview, overlap checks, rotate parts, delete, reset.
 - **Explain:** for any selected part, a local EN/BM explanation of what the
   part does, its current inputs and output and where its signal goes.
+- **AI tutor (Tutor tab):** ask in your own words or tap a suggestion
+  ("What does my circuit do?", "Why is my LED off?", "Which connections are
+  missing?", half and full adders, NAND vs NOR, simplifying). Answers use
+  your actual parts, wires, switch positions, LED states and unresolved
+  signals. The tutor only explains; it never changes the board.
 
 **Camera and hands (optional)**
 - Live camera background with Auto / Mirrored / Unmirrored preview and
@@ -106,7 +112,7 @@ available in English and Bahasa Melayu.
   lock) and resume on return. If tracking is lost mid-drag, the gesture is
   cancelled after a short grace period.
 
-**AI tutor (Guided Lab)** — see [ILMU AI integration](#ilmu-ai-integration).
+**AI tutor (both labs)** — see [ILMU AI integration](#ilmu-ai-integration).
 
 **Security** — strict Content-Security-Policy and security headers on every
 response, provider keys only on the server, a rate-limited tutor endpoint
@@ -150,7 +156,7 @@ flowchart LR
   end
   subgraph CF["Cloudflare Worker"]
     W["worker/index.ts<br/>security headers · static assets"]
-    TR["POST /api/tutor<br/>validation · prompt building"]
+    TR["POST /api/tutor<br/>validation · Free Lab signal recomputation · prompt building"]
     RL["TutorRateLimiter<br/>Durable Object (SQLite)"]
   end
   ILMU["ILMU API<br/>ilmu-glm-5.3-flash"]
@@ -158,6 +164,7 @@ flowchart LR
   UI --> GL & FL
   CAM -->|hand frames| GL & FL
   GL --> TC -->|circuit state JSON| TR
+  FL -->|circuit snapshot| TC
   TR --> RL
   TR -->|server-side key| ILMU
   W --- TR
@@ -193,28 +200,48 @@ Exact pinned versions are in [`TECH_STACK.md`](TECH_STACK.md).
 
 ## ILMU AI integration
 
-The Guided Lab's tutor panel calls `POST /api/tutor` on our own Worker,
-which calls ILMU. The browser never talks to ILMU and never sees the key.
+Both labs' tutor panels call `POST /api/tutor` on our own Worker, which
+calls ILMU. The browser never talks to ILMU and never sees the key. Camera
+images, video and hand landmarks are never sent.
 
-- **Context-aware.** The request is the current circuit state, not free
-  text: which gates are placed, inputs A and B, the AND and final outputs,
-  the current lesson step, the last mistake and an optional short learner
-  question. The Worker builds the prompt from these fields, so replies refer
-  to what is actually on the student's board.
+- **Context-aware, Guided Lab.** The request is the current lesson state:
+  which gates are placed, inputs A and B, the AND and final outputs, the
+  current lesson step, the last mistake and an optional short learner
+  question. The Worker builds the prompt from these fields.
+- **Context-aware, Free Lab.** The request is a bounded snapshot of the
+  circuit's structure: up to 12 parts (type, label, switch position), up to
+  24 wires, the selected part, the last refused action and the learner's
+  question. The Worker **recomputes every signal** from it with the same
+  pure Free Lab engine the app uses, and gives ILMU each part's inputs and
+  output, LED states, inputs without a wire and an expression per LED.
+  Unresolved signals are sent as `UNRESOLVED`, never as LOW. The Free Lab
+  request is a separate variant (`lab: "free-lab"`); Guided Lab requests
+  are unchanged (decision D039).
 - **Bilingual.** Replies come back in the student's chosen language
   (English or Bahasa Melayu).
-- **Strict input validation.** Unknown fields are rejected, text fields are
-  trimmed and length-limited, replies are validated and length-capped.
+- **Strict input validation.** Unknown fields are rejected at every level,
+  ids and labels must match the app's own formats (so no text can hide in
+  them), wires must use real ports, text fields are trimmed and
+  length-limited, and replies are validated, length-capped and shown as
+  plain text. Learner text is passed to ILMU as quoted data under fixed,
+  server-side instructions; this reduces prompt-injection risk but cannot
+  rule it out.
 - **Rate limiting** in a Durable Object: 5 requests per minute per client
   (IP hashed with a server secret), 20 per minute and 200 per UTC day
   globally, plus a configurable lifetime cap to protect the credit budget.
   `429` responses include an accurate `Retry-After`.
 - **Fails closed.** Missing or invalid configuration returns `503` before
-  any upstream call; the app then shows a local, pre-written explanation so
-  the lesson still works.
+  any upstream call. On any failure (no credentials, network or provider
+  error, timeout, rate limit) the app answers with a deterministic local
+  explanation, labelled "Local guidance", so both labs keep working
+  offline. In the Free Lab it is built from the same engine facts.
+- **Only on request.** The tutor is called only when the learner asks, never
+  on circuit changes or hand-tracking frames. Leaving a lab cancels a
+  pending request, and an answer that arrives after the circuit changed is
+  marked as being about the earlier circuit.
 
-The Free Lab's explanations are generated locally from the engine's
-results (no AI call), so they work offline and cost nothing.
+The Free Lab's per-part **Explain** card is separate: it is generated
+locally from the engine's results (no AI call).
 
 ## Getting started
 
@@ -273,7 +300,7 @@ If any required value is missing or invalid, `/api/tutor` returns `503`.
 
 ```bash
 npm run typecheck   # tsc -b
-npm run test        # Vitest: 52 files, 1,238 tests
+npm run test        # Vitest: 56 files, 1,287 tests
 npm run build       # typecheck + tests + production build
 ```
 
@@ -281,8 +308,10 @@ The unit and integration tests cover the circuit evaluator and lesson
 engine, the Free Lab contracts, engine, store and explanations (EN and BM),
 3D layout and hit-box geometry, hand-gesture maths, the hands-free parts
 tray and hand-occlusion mask, camera and tracker
-lifecycles, the tutor client and validation, the Worker route, security
-headers and the Durable Object rate limiter.
+lifecycles, the tutor client and validation for both labs (including the
+Free Lab snapshot, prompt-injection and malformed requests), the local
+Free Lab tutor in EN and BM, the Worker route with a mocked ILMU upstream,
+security headers and the Durable Object rate limiter.
 
 Browser checks on the production build (headless Chrome at 390×844,
 844×390 and 1280×720) covered the Guided Lab to completion, a Free Lab half
@@ -342,8 +371,10 @@ The student team remained responsible for project decisions, integration, testin
   was tightened after one round of real-device feedback; the pointing pose,
   dwell times and the parts tray were tested with synthetic hand landmarks
   and a simulated camera only.
-- **The AI tutor is in the Guided Lab only.** Free Lab explanations are
-  local, pre-written text driven by the engine's results.
+- **The live Free Lab tutor has not been tested against the real ILMU
+  API.** Automated tests use a mocked provider; quality and wording of live
+  answers need checking after deployment. The local fallback recognises
+  questions by keywords (EN and BM) and answers a fixed set of topics.
 - **Free Lab scope:** combinational logic only — values are 0, 1 or
   unresolved; no timing, propagation delay, electrical simulation,
   flip-flops or feedback loops. Maximum 12 components. The breadboard is
