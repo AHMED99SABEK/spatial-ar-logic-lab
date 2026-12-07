@@ -59,6 +59,19 @@ repo is runnable from Day 1; Member 4 wraps/extends it in `src/logic/`.
 landmarks) and `TutorResponse`. Member 4 owns `POST /api/tutor` in `worker/`;
 Member 1 owns presentation. Requests are validated on client and Worker.
 
+**D039 (L2) — Free Lab variant.** `TutorRequest` is unchanged. The Free Lab
+sends `FreeLabTutorRequest` (`lab: "free-lab"`, `language`, `intent` ∈
+`explain-circuit | explain-selected | find-problems | user-question`,
+`circuit: { components: {id, type, label, value?}[] ≤ 12, connections:
+{from, to, port}[] ≤ 24 }`, optional `selectedId`, `recentError`,
+`userMessage` ≤ 500 chars). It carries structure only — no signals,
+positions or camera data. `AnyTutorRequest = TutorRequest |
+FreeLabTutorRequest`; `validateAnyTutorRequest` (src/services/
+tutorValidation.ts) routes on the presence of `lab`, so Guided Lab requests
+and their error codes are unaffected. Validation, snapshot and local
+fallback live in `src/freeLab/tutor/`; the Worker recomputes all signals
+with `evaluateFreeLab` before prompting. `TutorResponse` is unchanged.
+
 ## `src/store/useAppStore.ts` — global state
 
 Zustand store for low-frequency state only: settings, camera/tracking

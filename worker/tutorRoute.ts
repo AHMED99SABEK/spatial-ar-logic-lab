@@ -15,8 +15,9 @@
  *    a stalled, broken or lying stream can never delay the error response
  *    beyond the budget (W-04).
  *
- * Validation: structured validation of the frozen TutorRequest via the same
- * shared validator the client uses (src/services/tutorValidation.ts).
+ * Validation: structured validation of the frozen TutorRequest, or of the
+ * Free Lab variant (D039, `lab: "free-lab"`), via the same shared validator
+ * the client uses (src/services/tutorValidation.ts → validateAnyTutorRequest).
  *
  * Rate limiting (D024): AFTER validation and BEFORE the upstream attempt,
  * each request reserves atomically against the TUTOR_LIMITER Durable Object
@@ -46,10 +47,12 @@
  * logging is minimal (route + status code only, never question content).
  */
 
-import type { TutorResponse } from "../src/types/tutor";
-import { validateTutorRequest } from "../src/services/tutorValidation";
+import { isFreeLabTutorRequest, type TutorResponse } from "../src/types/tutor";
+import { validateAnyTutorRequest } from "../src/services/tutorValidation";
 import {
+  buildFreeLabTutorMessages,
   buildTutorMessages,
+  FREE_LAB_MAX_OUTPUT_TOKENS,
   chatCompletion,
   clampReply,
   providerConfigured,
@@ -232,7 +235,9 @@ export async function handleTutorRoute(
     return json({ error: "tutor-invalid-body" }, 400);
   }
 
-  const validation = validateTutorRequest(parsed);
+  // D039: Guided Lab requests (no `lab` field) use the unchanged validator;
+  // Free Lab requests (`lab: "free-lab"`) get strict nested validation.
+  const validation = validateAnyTutorRequest(parsed);
   if (!validation.ok) {
     return json({ error: validation.error }, 400);
   }
@@ -289,7 +294,10 @@ export async function handleTutorRoute(
     return json({ error: "tutor-unavailable" }, 503);
   }
 
-  const { systemPrompt, userPrompt } = buildTutorMessages(tutorRequest);
+  const freeLab = isFreeLabTutorRequest(tutorRequest);
+  const { systemPrompt, userPrompt } = freeLab
+    ? buildFreeLabTutorMessages(tutorRequest)
+    : buildTutorMessages(tutorRequest);
 
   // W-01: bound the upstream phase by the REMAINING Worker budget so body
   // read + limiter reserve + upstream call can never exceed the client's
@@ -310,7 +318,7 @@ export async function handleTutorRoute(
 
   const result = await chatCompletion(
     deps.env,
-    { systemPrompt, userPrompt, maxOutputTokens: 300 },
+    { systemPrompt, userPrompt, maxOutputTokens: freeLab ? FREE_LAB_MAX_OUTPUT_TOKENS : 300 },
     deps.upstreamFetch,
     upstreamBudgetMs,
     {

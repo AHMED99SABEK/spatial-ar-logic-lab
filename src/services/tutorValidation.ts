@@ -14,7 +14,8 @@
  *    application-computed outputs (INTEGRATION_CONTRACTS.md).
  */
 
-import type { TutorRequest, TutorResponse } from "../types/tutor";
+import type { AnyTutorRequest, TutorRequest, TutorResponse } from "../types/tutor";
+import { validateFreeLabTutorRequest } from "../freeLab/tutor/request";
 
 export const TUTOR_USER_MESSAGE_MAX_CHARS = 500;
 export const TUTOR_RECENT_MISTAKE_MAX_CHARS = 100;
@@ -120,6 +121,21 @@ export function validateTutorRequest(input: unknown): TutorRequestValidation {
       ...(userMessage !== undefined ? { userMessage } : {}),
     },
   };
+}
+
+export type AnyTutorRequestValidation = { ok: true; value: AnyTutorRequest } | { ok: false; error: string };
+
+/**
+ * D039: validates either request variant. A body with a `lab` field is a
+ * Free Lab request (strict nested validation in src/freeLab/tutor); any
+ * other body goes through the unchanged Guided Lab validator above, so
+ * existing Guided Lab clients and error codes are unaffected.
+ */
+export function validateAnyTutorRequest(input: unknown): AnyTutorRequestValidation {
+  if (typeof input === "object" && input !== null && !Array.isArray(input) && Object.prototype.hasOwnProperty.call(input, "lab")) {
+    return validateFreeLabTutorRequest(input);
+  }
+  return validateTutorRequest(input);
 }
 
 /** Validates a TutorResponse coming back from the Worker. */

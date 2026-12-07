@@ -55,10 +55,11 @@
  *    itself failed: show nothing or a generic "tutor unavailable" note.
  */
 
-import type { TutorRequest, TutorResponse } from "../types/tutor";
+import { isFreeLabTutorRequest, type AnyTutorRequest, type TutorResponse } from "../types/tutor";
 import { getLocalExplanation } from "../logic/LocalTutor";
+import { getFreeLabLocalExplanation } from "../freeLab/tutor/localTutor";
 import {
-  validateTutorRequest,
+  validateAnyTutorRequest,
   validateTutorResponse,
 } from "./tutorValidation";
 
@@ -80,7 +81,8 @@ export interface AskOptions {
 }
 
 export interface TutorClientInstance {
-  ask(request: TutorRequest, options?: AskOptions): Promise<TutorResponse>;
+  /** Guided Lab TutorRequest or (D039) the Free Lab variant. */
+  ask(request: AnyTutorRequest, options?: AskOptions): Promise<TutorResponse>;
   /** Aborts the in-flight request, if any. Idempotent. */
   cancel(): void;
   /** True while a request is in flight. */
@@ -132,9 +134,11 @@ function retiredError(entry: InFlight): string {
  * deliberately NOT marked with a tutor-fallback-* code, so it can never be
  * mistaken for a successful local explanation. Never throws.
  */
-function safeFallbackResponse(request: TutorRequest, reason: string): TutorResponse {
+function safeFallbackResponse(request: AnyTutorRequest, reason: string): TutorResponse {
   try {
-    return { ...getLocalExplanation(request), error: reason };
+    // D039: each lab has its own deterministic, circuit-aware local library.
+    const local = isFreeLabTutorRequest(request) ? getFreeLabLocalExplanation(request) : getLocalExplanation(request);
+    return { ...local, error: reason };
   } catch {
     return { reply: "", error: "tutor-error" };
   }
@@ -165,8 +169,8 @@ export function createTutorClient(options: TutorClientOptions = {}): TutorClient
   let inFlight: InFlight | null = null;
   let lastCompleted: { payloadKey: string; response: TutorResponse; at: number } | null = null;
 
-  function ask(request: TutorRequest, askOptions: AskOptions = {}): Promise<TutorResponse> {
-    const validation = validateTutorRequest(request);
+  function ask(request: AnyTutorRequest, askOptions: AskOptions = {}): Promise<TutorResponse> {
+    const validation = validateAnyTutorRequest(request);
     if (!validation.ok) {
       // Programming error: no safe local explanation exists for an invalid
       // request. Report it without any network call.
@@ -321,7 +325,7 @@ export function createTutorClient(options: TutorClientOptions = {}): TutorClient
 }
 
 async function runRequest(
-  request: TutorRequest,
+  request: AnyTutorRequest,
   entry: InFlight,
   fetchFn: FetchLike,
   timeoutMs: number
@@ -415,7 +419,7 @@ const defaultClient = createTutorClient();
  * use createTutorClient() directly.
  */
 export async function requestTutorExplanation(
-  request: TutorRequest
+  request: AnyTutorRequest
 ): Promise<TutorResponse> {
   return defaultClient.ask(request);
 }

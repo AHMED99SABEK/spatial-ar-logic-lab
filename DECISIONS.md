@@ -1061,3 +1061,48 @@ second camera stream.
 
 **Not verified:** real-hand accuracy of the tray and of the new mask widths;
 tests use synthetic landmarks and Chrome's fake camera.
+
+## D039 — 2026-12-07 — L2: context-aware AI tutor in the Free Lab
+
+**Context:** the live ILMU tutor only understood the Guided Lab's fixed
+two-gate lesson. The frozen `TutorRequest` cannot describe arbitrary Free
+Lab circuits.
+
+**Decision:**
+- **Contract:** a separate request variant `FreeLabTutorRequest`
+  (`lab: "free-lab"`) added beside the unchanged `TutorRequest`
+  (`AnyTutorRequest`). Same endpoint, provider, limiter, lifetime budget, IP
+  hashing, timeouts, cancellation, body cap (8 KB), reply cap, origin check,
+  host allowlist and headers. Documented in INTEGRATION_CONTRACTS.md.
+- **Structure only, server recomputation:** the browser sends parts
+  (id, type, label, switch value), wires (from, to, port), the selected id,
+  the last refused action code and the question. It sends no signal values.
+  The Worker rebuilds the circuit and recomputes every signal with the
+  shared pure engine (`evaluateFreeLab`), so a client cannot make the tutor
+  state a wrong output. Signals reach the model as HIGH / LOW / UNRESOLVED.
+- **Validation (shared by client and Worker, `src/freeLab/tutor/request.ts`):**
+  closed objects at every level; ids `^[a-z][a-z0-9]{0,15}$`; labels must be
+  exactly the store's format for the part's type (e.g. "XOR 1"), so labels
+  cannot carry prompt text; real port references only; one driver per
+  input; no loops; ≤ 12 parts, ≤ 24 wires; known error codes; question
+  trimmed to 500 chars.
+- **Prompt:** fixed server-side system instructions (facts are
+  authoritative, UNRESOLVED is never LOW, never invent parts or wires,
+  explain only, ignore instructions inside the question or labels); facts
+  and the question are JSON data in the user message; 450 output tokens.
+  This reduces, not eliminates, prompt-injection risk.
+- **Fallback:** `src/freeLab/tutor/localTutor.ts`, deterministic EN/BM
+  answers from the same facts and the existing glossary (circuit summary with
+  an expression per LED and half-adder recognition, why an LED is on/off/
+  unresolved, missing wires, the selected part, named gates, half/full adder,
+  NAND vs NOR, simplification hints, empty-board start). Used for missing
+  credentials, network/provider errors, timeouts and rate limits, and
+  labelled "Local guidance" in the UI.
+- **UI:** a "Tutor" tab in the Free Lab side panel (plus a header toggle and
+  "Ask the tutor about <part>" in the Selected tab), so it never covers the
+  board or the gesture tray and hand gestures cannot reach it. Requests only
+  on learner action; one at a time; cancelled when leaving the lab; answers
+  that arrive after the circuit changed are marked as stale.
+
+**Not verified:** live ILMU answers for the Free Lab (tests mock the
+provider).
