@@ -97,3 +97,16 @@ fallback must always keep the lesson completable.
 `AGENTS.md` for the full rules). Small reviewed merges, at least two
 integration checkpoints per day. Agent-to-agent questions go through the
 mailbox in `docs/questions/` — see `AGENTS.md`.
+## Who it's for
+
+Students taking the **Digital Logic** course at **Universiti Teknologi Malaysia (UTM)**.
+
+**Proof of use:** our test user, **Yahya Hammad**, is taking Digital Logic at UTM this semester.
+
+<img src="docs/assets/user-yahya-hammad.png" alt="Yahya Hammad using Spatial AR Logic Lab on a laptop" width="320">
+
+> "This app helped me so much to understand our digital logic subject this semester, the controls are very intuitive and the ai tutor is super helpful"
+>
+> — Yahya Hammad, Digital Logic student, UTM
+> <img width="332" height="447" alt="image" src="https://github.com/user-attachments/assets/290a6033-dd3b-4149-b282-dc07b168ced1" />
+
