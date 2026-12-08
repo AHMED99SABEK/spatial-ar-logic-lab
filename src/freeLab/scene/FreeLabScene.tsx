@@ -54,7 +54,7 @@ import { Breadboard } from "../../scene/models/Breadboard";
 import { Wire } from "../../scene/models/Wire";
 import { FreeLabInteraction, type HandPointerFrame } from "./FreeLabInteraction";
 import { FreeLabPart } from "./FreeLabParts";
-import { GestureTray, type TrayFlash } from "./GestureTray";
+import { GestureTray, type TrayFlash } from "./GestureTrayPanel";
 import { TRAY_CLOSED, expireTray, stepTray, trayLayout, type TrayHand, type TrayState } from "./gestureTray";
 import type { DragPreview, GestureEffect } from "./gestureMachine";
 import { FREE_LAB_TILT_RAD, freeLabFramingFov } from "./freeLabFraming";
